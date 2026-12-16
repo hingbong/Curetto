@@ -32,6 +32,8 @@ object CurettoDatabaseModule {
         Room.databaseBuilder<CurettoDatabase>(context, DATABASE_NAME)
             .setDriver(AndroidSQLiteDriver())
             .addCallback(CurettoDatabaseCallback())
+            // Early development: there is no stored data to migrate, so rebuild on schema change.
+            .fallbackToDestructiveMigration()
             .build()
 
     @Provides

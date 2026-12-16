@@ -79,12 +79,21 @@ interface PreferencesRepository {
     suspend fun setArtworkColorMode(mode: ArtworkColorMode)
 
     suspend fun setGridDensity(density: GridDensity)
+
+    suspend fun setPinyinFallbackForHan(enabled: Boolean)
 }
 
 interface PlayerGateway {
     val playbackState: StateFlow<PlaybackState>
 
-    suspend fun playTracks(tracks: List<TrackSummary>, startIndex: Int = 0)
+    suspend fun playTracks(
+        tracks: List<TrackSummary>,
+        startIndex: Int = 0,
+        isManualSelection: Boolean = true,
+        orderMode: PlayOrderMode? = null
+    )
+
+    suspend fun playRandom(tracks: List<TrackSummary>, smartPick: Boolean = false)
 
     suspend fun togglePlayPause()
 
@@ -97,6 +106,10 @@ interface PlayerGateway {
     suspend fun skipToQueueIndex(index: Int)
 
     suspend fun setShuffle(enabled: Boolean)
+
+    suspend fun setPlayOrderMode(mode: PlayOrderMode)
+
+    suspend fun cyclePlayOrderMode()
 
     suspend fun cycleRepeatMode()
 

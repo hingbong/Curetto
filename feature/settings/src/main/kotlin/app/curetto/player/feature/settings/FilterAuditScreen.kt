@@ -16,13 +16,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -50,6 +53,7 @@ import app.curetto.player.core.model.TrackSummary
 fun FilterAuditScreen(onBack: () -> Unit = {}, modifier: Modifier = Modifier) {
     val viewModel: FilterAuditViewModel = hiltViewModel()
     val excludedTracks by viewModel.excludedTracks.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -76,61 +80,104 @@ fun FilterAuditScreen(onBack: () -> Unit = {}, modifier: Modifier = Modifier) {
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
-        if (excludedTracks.isEmpty()) {
-            Box(
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = viewModel::onSearchQueryChange,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                singleLine = true,
+                placeholder = { Text(text = "搜索被过滤曲目、艺人或规则") },
+                leadingIcon = {
+                    Icon(imageVector = Icons.Filled.Search, contentDescription = null)
+                },
+                trailingIcon = if (searchQuery.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
+                            Icon(
+                                imageVector = Icons.Filled.Clear,
+                                contentDescription = "清除搜索"
+                            )
+                        }
+                    }
+                } else {
+                    null
+                }
+            )
+            if (excludedTracks.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.MusicNote,
+                            contentDescription = null,
+                            modifier = Modifier.size(48.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = if (searchQuery.isNotBlank()) {
+                                "没有找到匹配的被过滤曲目"
+                            } else {
+                                "暂无被过滤曲目"
+                            },
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = if (searchQuery.isNotBlank()) {
+                                "可尝试更换关键词；清空搜索可查看全部被过滤曲目。"
+                            } else {
+                                "被过滤规则屏蔽的歌曲会出现在这里，" +
+                                    "可对单曲执行豁免放行。"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.MusicNote,
-                        contentDescription = null,
-                        modifier = Modifier.size(48.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "暂无被过滤曲目",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = "被过滤规则屏蔽的歌曲会出现在这里，" +
-                            "可对单曲执行豁免放行。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item {
-                    Text(
-                        text = "共 ${excludedTracks.size} 首被过滤曲目，" +
-                            "豁免后会立即回到曲库。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                items(
-                    items = excludedTracks,
-                    key = { item -> item.track.fileId }
-                ) { item ->
-                    ExclusionAuditRow(
-                        item = item,
-                        onForceInclude = { viewModel.setForceIncluded(item.track) }
-                    )
+                    item {
+                        Text(
+                            text = if (searchQuery.isBlank()) {
+                                "共 ${excludedTracks.size} 首被过滤曲目，" +
+                                    "豁免后会立即回到曲库。"
+                            } else {
+                                "找到 ${excludedTracks.size} 首匹配的被过滤曲目，" +
+                                    "豁免后会立即回到曲库。"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    items(
+                        items = excludedTracks,
+                        key = { item -> item.track.fileId }
+                    ) { item ->
+                        ExclusionAuditRow(
+                            item = item,
+                            onForceInclude = { viewModel.setForceIncluded(item.track) }
+                        )
+                    }
                 }
             }
         }

@@ -15,12 +15,14 @@ object JapaneseSortText {
     private val COMBINING_MARKS = Regex("\\p{M}+")
 
     const val SECTION_KANJI = "漢"
+    const val SECTION_HANGUL = "한"
     const val SECTION_OTHER = "#"
 
     const val CATEGORY_LATIN = 0
     const val CATEGORY_KANA = 1
-    const val CATEGORY_KANJI = 2
-    const val CATEGORY_OTHER = 3
+    const val CATEGORY_HANGUL = 2
+    const val CATEGORY_KANJI = 3
+    const val CATEGORY_OTHER = 4
 
     fun containsKanji(text: String): Boolean {
         var index = 0
@@ -78,6 +80,7 @@ object JapaneseSortText {
         if (upper in 'A'.code..'Z'.code) return CATEGORY_LATIN
         val kana = toKatakanaCodePoint(first)
         if (kana in 0x30A1..0x30F6) return CATEGORY_KANA
+        if (isHangul(first)) return CATEGORY_HANGUL
         if (Character.UnicodeScript.of(first) == Character.UnicodeScript.HAN) {
             return CATEGORY_KANJI
         }
@@ -94,10 +97,18 @@ object JapaneseSortText {
         if (upper in 'A'.code..'Z'.code) return upper.toChar().toString()
         val kana = toKatakanaCodePoint(first)
         if (kana in 0x30A1..0x30F6) return kanaSection(kana.toChar())
+        if (isHangul(first)) return SECTION_HANGUL
         if (Character.UnicodeScript.of(first) == Character.UnicodeScript.HAN) {
             return SECTION_KANJI
         }
         return SECTION_OTHER
+    }
+
+    private fun isHangul(codePoint: Int): Boolean {
+        val block = Character.UnicodeBlock.of(codePoint)
+        return block == Character.UnicodeBlock.HANGUL_SYLLABLES ||
+            block == Character.UnicodeBlock.HANGUL_JAMO ||
+            block == Character.UnicodeBlock.HANGUL_COMPATIBILITY_JAMO
     }
 
     private fun leadingCodePoint(text: String): Int? {

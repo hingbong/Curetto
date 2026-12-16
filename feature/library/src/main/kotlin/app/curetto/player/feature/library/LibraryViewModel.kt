@@ -109,6 +109,13 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch { playerGateway.playTracks(list, index) }
     }
 
+    /** Plays a random pick (or smart pick) from the currently displayed tracks. */
+    fun playRandom(smartPick: Boolean) {
+        val list = tracks.value
+        if (list.isEmpty()) return
+        viewModelScope.launch { playerGateway.playRandom(list, smartPick = smartPick) }
+    }
+
     fun playTracks(tracks: List<TrackSummary>, startIndex: Int) {
         if (tracks.isEmpty()) return
         viewModelScope.launch {

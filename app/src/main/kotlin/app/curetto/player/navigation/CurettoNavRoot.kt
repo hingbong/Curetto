@@ -21,6 +21,9 @@ import androidx.compose.material3.adaptive.navigationsuite.rememberNavigationSui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -54,6 +57,7 @@ import app.curetto.player.feature.settings.FilterAuditScreen
 import app.curetto.player.feature.settings.SettingsScreen
 import app.curetto.player.feature.settings.navigation.FilterAuditKey
 import app.curetto.player.feature.stats.StatsScreen
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -73,13 +77,14 @@ data object SettingsHomeKey : NavKey
  */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-fun CurettoNavRoot() {
+fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
     val rootViewModel: RootViewModel = hiltViewModel()
     // Hoist the library state to the activity so tab switches and returning from Now Playing
     // reuse warm lists instead of rebuilding the library data on every visit.
     val libraryViewModel: LibraryViewModel = hiltViewModel()
     val currentTrack by rootViewModel.currentTrack.collectAsStateWithLifecycle()
     val preferences by rootViewModel.preferences.collectAsStateWithLifecycle()
+    val openNowPlayingSignal by openNowPlayingEvents.collectAsStateWithLifecycle()
 
     val artwork = currentTrack?.let { track ->
         AudioArtwork(contentUri = track.contentUri, albumKey = track.albumKey)
@@ -95,6 +100,16 @@ fun CurettoNavRoot() {
         val nowPlaying = backStack.lastOrNull() is NowPlayingKey
         val selectedRoot = backStack.firstOrNull { key ->
             key is LibraryHomeKey || key is StatsHomeKey || key is SettingsHomeKey
+        }
+        var handledOpenNowPlayingSignal by rememberSaveable { mutableStateOf(0L) }
+
+        LaunchedEffect(openNowPlayingSignal, currentTrack) {
+            if (openNowPlayingSignal > handledOpenNowPlayingSignal && currentTrack != null) {
+                handledOpenNowPlayingSignal = openNowPlayingSignal
+                if (backStack.lastOrNull() !is NowPlayingKey) {
+                    backStack.add(NowPlayingKey)
+                }
+            }
         }
 
         LaunchedEffect(nowPlaying) {

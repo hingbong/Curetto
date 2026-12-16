@@ -117,7 +117,8 @@ fun PlayEventEntity.toRecord(): PlayEventRecord = PlayEventRecord(
     listenedMs = listenedMs,
     trackDurationMs = trackDurationMs,
     isValidPlay = isValidPlay,
-    isHiRes = isHiRes
+    isHiRes = isHiRes,
+    isManualSelection = isManualSelection
 )
 
 fun PlayEventRecord.toEntity(): PlayEventEntity = PlayEventEntity(
@@ -133,5 +134,6 @@ fun PlayEventRecord.toEntity(): PlayEventEntity = PlayEventEntity(
     listenedMs = listenedMs,
     trackDurationMs = trackDurationMs,
     isValidPlay = isValidPlay,
-    isHiRes = isHiRes
+    isHiRes = isHiRes,
+    isManualSelection = isManualSelection
 )

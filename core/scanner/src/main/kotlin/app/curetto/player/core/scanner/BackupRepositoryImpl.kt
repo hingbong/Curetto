@@ -396,6 +396,7 @@ class BackupRepositoryImpl @Inject constructor(
         preferencesRepository.setGridDensity(
             parseEnum(preferences.gridDensity, GridDensity.STANDARD)
         )
+        preferencesRepository.setPinyinFallbackForHan(preferences.pinyinFallbackForHan)
     }
 
     /**
@@ -441,7 +442,8 @@ class BackupRepositoryImpl @Inject constructor(
         listenedMs = listenedMs,
         trackDurationMs = trackDurationMs,
         isValidPlay = isValidPlay,
-        isHiRes = isHiRes
+        isHiRes = isHiRes,
+        isManualSelection = isManualSelection
     )
 
     private fun BackupPlayEventDto.toRecord(): PlayEventRecord = PlayEventRecord(
@@ -457,7 +459,8 @@ class BackupRepositoryImpl @Inject constructor(
         listenedMs = listenedMs,
         trackDurationMs = trackDurationMs,
         isValidPlay = isValidPlay,
-        isHiRes = isHiRes
+        isHiRes = isHiRes,
+        isManualSelection = isManualSelection
     )
 
     private fun FilterRule.toDto(): BackupFilterRuleDto = BackupFilterRuleDto(
@@ -493,7 +496,8 @@ class BackupRepositoryImpl @Inject constructor(
         whitelistPaths = whitelistPaths,
         audioOffloading = audioOffloading,
         artworkColorMode = artworkColorMode.name,
-        gridDensity = gridDensity.name
+        gridDensity = gridDensity.name,
+        pinyinFallbackForHan = pinyinFallbackForHan
     )
 
     companion object {

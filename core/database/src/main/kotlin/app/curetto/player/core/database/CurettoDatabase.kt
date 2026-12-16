@@ -27,7 +27,7 @@ import app.curetto.player.core.database.entity.TrackSortKeyEntity
         TrackSortKeyEntity::class,
         PlayEventEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @ColumnTypeConverters(StringListConverter::class)

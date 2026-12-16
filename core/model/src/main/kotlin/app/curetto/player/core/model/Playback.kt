@@ -12,6 +12,12 @@ enum class RepeatMode {
     ONE
 }
 
+enum class PlayOrderMode {
+    SEQUENTIAL,
+    SHUFFLE,
+    SMART_PICK
+}
+
 enum class GridDensity {
     COMPACT,
     STANDARD,
@@ -27,7 +33,8 @@ data class UserPreferences(
     val whitelistPaths: List<String> = listOf("Music/sync/"),
     val audioOffloading: Boolean = true,
     val artworkColorMode: ArtworkColorMode = ArtworkColorMode.VIBRANT_FIRST,
-    val gridDensity: GridDensity = GridDensity.STANDARD
+    val gridDensity: GridDensity = GridDensity.STANDARD,
+    val pinyinFallbackForHan: Boolean = false
 )
 
 data class SleepTimerState(
@@ -43,7 +50,8 @@ data class PlaybackState(
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
+    val playOrderMode: PlayOrderMode = PlayOrderMode.SEQUENTIAL,
+    val shuffleEnabled: Boolean = playOrderMode != PlayOrderMode.SEQUENTIAL,
     val sleepTimer: SleepTimerState = SleepTimerState()
 )

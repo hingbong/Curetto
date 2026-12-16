@@ -36,7 +36,8 @@ class PreferencesRepositoryImpl @Inject constructor(
                     ?: DEFAULT_WHITELIST_PATHS,
                 audioOffloading = preferences[AUDIO_OFFLOADING] ?: true,
                 artworkColorMode = parseArtworkColorMode(preferences[ARTWORK_COLOR_MODE]),
-                gridDensity = parseGridDensity(preferences[GRID_DENSITY])
+                gridDensity = parseGridDensity(preferences[GRID_DENSITY]),
+                pinyinFallbackForHan = preferences[PINYIN_FALLBACK_FOR_HAN] ?: false
             )
         }
 
@@ -64,11 +65,18 @@ class PreferencesRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun setPinyinFallbackForHan(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PINYIN_FALLBACK_FOR_HAN] = enabled
+        }
+    }
+
     private companion object {
         val WHITELIST_PATHS = stringSetPreferencesKey("whitelist_paths")
         val AUDIO_OFFLOADING = booleanPreferencesKey("audio_offloading")
         val ARTWORK_COLOR_MODE = stringPreferencesKey("artwork_color_mode")
         val GRID_DENSITY = stringPreferencesKey("grid_density")
+        val PINYIN_FALLBACK_FOR_HAN = booleanPreferencesKey("pinyin_fallback_for_han")
         val DEFAULT_WHITELIST_PATHS = listOf("Music/sync/")
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MusicNote
@@ -24,6 +25,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -34,8 +36,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.curetto.player.core.designsystem.format.formatArtists
 import app.curetto.player.core.designsystem.format.formatDurationMs
+import app.curetto.player.core.model.PlayOrderMode
 import app.curetto.player.core.model.SleepTimerState
 import app.curetto.player.core.model.TrackSummary
+
+internal fun PlayOrderMode.displayLabel(): String = when (this) {
+    PlayOrderMode.SEQUENTIAL -> "顺序"
+    PlayOrderMode.SHUFFLE -> "随机"
+    PlayOrderMode.SMART_PICK -> "优选随机"
+}
 
 /** Queue sheet listing the gateway queue; clicking an item calls `skipToQueueIndex`. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -43,6 +52,7 @@ import app.curetto.player.core.model.TrackSummary
 internal fun QueueBottomSheet(
     queue: List<TrackSummary>,
     currentIndex: Int,
+    playOrderMode: PlayOrderMode,
     onDismiss: () -> Unit,
     onSelect: (Int) -> Unit,
     onRemove: (Int) -> Unit
@@ -52,11 +62,29 @@ internal fun QueueBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState
     ) {
-        Text(
-            text = "播放队列（${queue.size}）",
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "播放队列（${queue.size}）",
+                style = MaterialTheme.typography.titleMedium
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+            ) {
+                Text(
+                    text = playOrderMode.displayLabel(),
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
+        }
         if (queue.isEmpty()) {
             Text(
                 text = "播放队列是空的",

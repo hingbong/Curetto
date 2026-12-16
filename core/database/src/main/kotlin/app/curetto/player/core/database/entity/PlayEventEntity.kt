@@ -26,5 +26,6 @@ data class PlayEventEntity(
     val listenedMs: Long,
     val trackDurationMs: Long,
     val isValidPlay: Boolean,
-    val isHiRes: Boolean
+    val isHiRes: Boolean,
+    val isManualSelection: Boolean = false
 )

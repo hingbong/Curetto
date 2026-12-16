@@ -138,6 +138,8 @@ fun LibraryScreen(
                                 tracks = tracks,
                                 query = query,
                                 onPlay = viewModel::playAt,
+                                onPlayRandom = { viewModel.playRandom(smartPick = false) },
+                                onSmartPick = { viewModel.playRandom(smartPick = true) },
                                 onEnqueueNext = viewModel::enqueueNext,
                                 onAddToPlaylist = { track -> addToPlaylistTarget = track }
                             )

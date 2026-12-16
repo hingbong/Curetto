@@ -72,4 +72,18 @@ class SortKeyGeneratorTest {
         assertTrue(SortKeyGenerator.compareSortKeys(null, "123") < 0)
         assertEquals(0, SortKeyGenerator.compareSortKeys(null, ""))
     }
+
+    @Test
+    fun effectiveSortKeyKeepsStoredKeyAndHonorsPinyinToggle() {
+        assertEquals(
+            "bridge-key",
+            SortKeyGenerator.effectiveSortKey("bridge-key", "夜に駆ける", true)
+        )
+        assertNull(SortKeyGenerator.effectiveSortKey(null, "夜に駆ける", false))
+    }
+
+    @Test
+    fun effectiveSortKeyReturnsNullForBlankTitle() {
+        assertNull(SortKeyGenerator.effectiveSortKey(null, "   ", true))
+    }
 }

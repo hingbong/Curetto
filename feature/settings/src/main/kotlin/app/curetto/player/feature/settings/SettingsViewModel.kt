@@ -173,6 +173,12 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun setPinyinFallbackForHan(enabled: Boolean) {
+        updatePreference("保存拼音归类设置失败") {
+            preferencesRepository.setPinyinFallbackForHan(enabled)
+        }
+    }
+
     fun exportBackup(outputUriString: String) {
         if (_operationStatus.value != BackupOperationStatus.IDLE) return
         _operationStatus.value = BackupOperationStatus.EXPORTING

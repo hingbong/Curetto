@@ -239,4 +239,34 @@ class PlayEventTrackerTest {
         assertEquals(listOf("アーティスト", "Second Artist"), record.artistsSnapshot)
         assertFalse(record.isHiRes)
     }
+
+    @Test
+    fun `manual selection is recorded only for the selected session`() {
+        val tracker = newTracker()
+        tracker.onTrackChanged(snapshot(), isManualSelection = true)
+        tracker.onPlayingChanged(true)
+        advance(31_000L)
+        tracker.onTrackChanged(
+            snapshot(fingerprint = "fp-track-b", semanticKey = "semantic-b", title = "B")
+        )
+        advance(31_000L)
+        tracker.onDestroy()
+
+        assertEquals(2, records.size)
+        assertTrue(records[0].isManualSelection)
+        assertFalse(records[1].isManualSelection)
+    }
+
+    @Test
+    fun `marking a pending session manual applies when playback starts`() {
+        val tracker = newTracker()
+        tracker.onTrackChanged(snapshot())
+        tracker.markCurrentSessionManual()
+        tracker.onPlayingChanged(true)
+        advance(31_000L)
+        tracker.onDestroy()
+
+        assertEquals(1, records.size)
+        assertTrue(records.single().isManualSelection)
+    }
 }

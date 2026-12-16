@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,8 +27,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -39,19 +42,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.curetto.player.core.designsystem.component.HiResBadge
 import app.curetto.player.core.designsystem.image.CurettoArtwork
 import app.curetto.player.core.model.AlbumSummary
@@ -61,9 +59,9 @@ import app.curetto.player.core.model.GridDensity
 import app.curetto.player.core.model.PlaylistSummary
 import app.curetto.player.core.model.TrackSummary
 import app.curetto.player.feature.library.components.CreatePlaylistDialog
+import app.curetto.player.feature.library.components.DraggableFastIndexBar
 import app.curetto.player.feature.library.components.TrackOverflowMenu
 import app.curetto.player.feature.library.components.TrackRow
-import kotlinx.coroutines.launch
 
 internal fun GridDensity.gridCellMinSize(): Dp = when (this) {
     GridDensity.COMPACT -> 132.dp
@@ -96,6 +94,8 @@ internal fun SongsTab(
     tracks: List<TrackSummary>,
     query: String,
     onPlay: (Int) -> Unit,
+    onPlayRandom: () -> Unit,
+    onSmartPick: () -> Unit,
     onEnqueueNext: (TrackSummary) -> Unit,
     onAddToPlaylist: (TrackSummary) -> Unit
 ) {
@@ -119,82 +119,76 @@ internal fun SongsTab(
         }
         starts
     }
+    val sections = remember(grouped) { grouped.keys.toList() }
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    val haptics = LocalHapticFeedback.current
-    Box(modifier = Modifier.fillMaxSize()) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize()
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            grouped.forEach { (key, indices) ->
-                item(key = "header_$key") {
-                    Text(
-                        text = key,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
-                    )
-                }
-                listItems(items = indices, key = { index -> tracks[index].fileId }) { index ->
-                    val track = tracks[index]
-                    TrackRow(
-                        track = track,
-                        onClick = { onPlay(index) },
-                        trailing = {
-                            TrackOverflowMenu(
-                                onEnqueueNext = { onEnqueueNext(track) },
-                                onAddToPlaylist = { onAddToPlaylist(track) }
-                            )
-                        }
-                    )
-                }
+            FilledTonalButton(onClick = onPlayRandom) {
+                Icon(imageVector = Icons.Filled.Shuffle, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("随机播放")
             }
-            item(key = "songs_end_spacer") {
-                Spacer(modifier = Modifier.height(96.dp))
+            FilledTonalButton(onClick = onSmartPick) {
+                Icon(imageVector = Icons.Filled.AutoAwesome, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("优选播放")
             }
         }
-        AlphabetIndexBar(
-            letters = grouped.keys.toList(),
-            onLetterClick = { key ->
-                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                val target = sectionStarts[key] ?: 0
-                scope.launch { listState.animateScrollToItem(index = target) }
-            },
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 2.dp)
-        )
-    }
-}
-
-@Composable
-private fun AlphabetIndexBar(
-    letters: List<String>,
-    onLetterClick: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    if (letters.isEmpty()) return
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        letters.forEach { letter ->
-            Text(
-                text = letter,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    lineHeight = 12.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                grouped.forEach { (key, indices) ->
+                    item(key = "header_$key") {
+                        Text(
+                            text = key,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = 12.dp,
+                                    bottom = 4.dp
+                                )
+                        )
+                    }
+                    listItems(
+                        items = indices,
+                        key = { index -> tracks[index].fileId }
+                    ) { index ->
+                        val track = tracks[index]
+                        TrackRow(
+                            track = track,
+                            onClick = { onPlay(index) },
+                            trailing = {
+                                TrackOverflowMenu(
+                                    onEnqueueNext = { onEnqueueNext(track) },
+                                    onAddToPlaylist = { onAddToPlaylist(track) }
+                                )
+                            }
+                        )
+                    }
+                }
+                item(key = "songs_end_spacer") {
+                    Spacer(modifier = Modifier.height(96.dp))
+                }
+            }
+            DraggableFastIndexBar(
+                sections = sections,
+                sectionStarts = sectionStarts,
+                listState = listState,
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable { onLetterClick(letter) }
-                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .padding(top = 8.dp, bottom = 92.dp, end = 4.dp)
             )
         }
     }

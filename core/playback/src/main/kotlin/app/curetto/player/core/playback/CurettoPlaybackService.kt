@@ -1,5 +1,6 @@
 package app.curetto.player.core.playback
 
+import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.OptIn
@@ -14,9 +15,13 @@ import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import app.curetto.player.core.model.PlayEventRecord
 import app.curetto.player.core.model.PreferencesRepository
 import app.curetto.player.core.model.StatsRepository
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -49,15 +54,24 @@ class CurettoPlaybackService : MediaLibraryService() {
     @Inject
     lateinit var sleepTimerCoordinator: SleepTimerCoordinator
 
+    @Inject
+    lateinit var sessionActivityIntentFactory: SessionActivityIntentFactory
+
     private lateinit var exoPlayer: ExoPlayer
     private lateinit var playEventTracker: PlayEventTracker
     private var mediaSession: MediaLibrarySession? = null
+    private var pendingManualSelection = false
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val eventWriterScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val playerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            playEventTracker.onTrackChanged(mediaItem?.toPlaybackTrackSnapshot())
+            val manualSelection = !isNaturalTransition(reason) && pendingManualSelection
+            pendingManualSelection = false
+            playEventTracker.onTrackChanged(
+                mediaItem?.toPlaybackTrackSnapshot(),
+                isManualSelection = manualSelection
+            )
             if (isNaturalTransition(reason)) {
                 if (sleepTimerCoordinator.consumeStopAfterCurrentTrack()) {
                     exoPlayer.pause()
@@ -110,6 +124,7 @@ class CurettoPlaybackService : MediaLibraryService() {
         applyAudioOffloadPreference(enabled = true)
         mediaSession = MediaLibrarySession.Builder(this, exoPlayer, sessionCallback)
             .setBitmapLoader(ArtworkBitmapLoader(this))
+            .setSessionActivity(sessionActivityIntentFactory.createNowPlayingPendingIntent())
             .build()
         setMediaNotificationProvider(createNotificationProvider())
         observePreferences()
@@ -130,7 +145,36 @@ class CurettoPlaybackService : MediaLibraryService() {
         super.onDestroy()
     }
 
-    private val sessionCallback = object : MediaLibrarySession.Callback {}
+    private val sessionCallback = object : MediaLibrarySession.Callback {
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo
+        ): MediaSession.ConnectionResult {
+            val sessionCommands = MediaSession.ConnectionResult
+                .DEFAULT_SESSION_AND_LIBRARY_COMMANDS
+                .buildUpon()
+                .add(SessionCommand(CMD_MARK_MANUAL_SELECTION, Bundle.EMPTY))
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+                .setAvailableSessionCommands(sessionCommands)
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.commandCode == SessionCommand.COMMAND_CODE_CUSTOM &&
+                customCommand.customAction == CMD_MARK_MANUAL_SELECTION
+            ) {
+                pendingManualSelection = true
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            return super.onCustomCommand(session, controller, customCommand, args)
+        }
+    }
 
     private fun observePreferences() {
         serviceScope.launch {

@@ -13,7 +13,8 @@ data class PlayEventRecord(
     val listenedMs: Long,
     val trackDurationMs: Long,
     val isValidPlay: Boolean,
-    val isHiRes: Boolean
+    val isHiRes: Boolean,
+    val isManualSelection: Boolean = false
 )
 
 sealed interface StatsPeriod {

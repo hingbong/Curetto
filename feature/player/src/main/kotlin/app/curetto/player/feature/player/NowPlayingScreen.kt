@@ -1,11 +1,14 @@
 package app.curetto.player.feature.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -19,17 +22,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.ShuffleOn
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Timer
@@ -42,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,11 +60,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,8 +80,11 @@ import app.curetto.player.core.designsystem.image.AudioArtwork
 import app.curetto.player.core.designsystem.image.CurettoArtwork
 import app.curetto.player.core.designsystem.theme.CurettoTheme
 import app.curetto.player.core.model.LrcLine
+import app.curetto.player.core.model.PlayOrderMode
 import app.curetto.player.core.model.PlaybackState
 import app.curetto.player.core.model.RepeatMode
+import app.curetto.player.core.model.TrackSummary
+import kotlinx.coroutines.delay
 
 /**
  * Full-screen now playing destination. It owns [NowPlayingViewModel], derives cover colors through
@@ -94,7 +110,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit, modifier: Modifier = Modifier) {
             onSeek = viewModel::seekTo,
             onSkipNext = viewModel::skipNext,
             onSkipPrevious = viewModel::skipPrevious,
-            onSetShuffle = viewModel::setShuffle,
+            onCyclePlayOrderMode = viewModel::cyclePlayOrderMode,
             onCycleRepeatMode = viewModel::cycleRepeatMode,
             onSkipToQueueIndex = viewModel::skipToQueueIndex,
             onRemoveFromQueue = viewModel::removeFromQueue,
@@ -115,7 +131,7 @@ private fun NowPlayingContent(
     onSeek: (Long) -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
-    onSetShuffle: (Boolean) -> Unit,
+    onCyclePlayOrderMode: () -> Unit,
     onCycleRepeatMode: () -> Unit,
     onSkipToQueueIndex: (Int) -> Unit,
     onRemoveFromQueue: (Int) -> Unit,
@@ -126,7 +142,9 @@ private fun NowPlayingContent(
 ) {
     var showQueue by rememberSaveable { mutableStateOf(false) }
     var showSleepTimer by rememberSaveable { mutableStateOf(false) }
+    var isLyricsExpanded by rememberSaveable { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
+    val scrollState = rememberScrollState()
     val backgroundBrush = Brush.verticalGradient(
         colors = listOf(
             scheme.primary.copy(alpha = 0.55f),
@@ -134,288 +152,270 @@ private fun NowPlayingContent(
             scheme.surfaceContainerLowest
         )
     )
+    val track = state.currentTrack
+    val durationMs = state.durationMs.takeIf { it > 0L } ?: track?.durationMs ?: 0L
+    val positionMs = if (durationMs > 0L) {
+        state.positionMs.coerceIn(0L, durationMs)
+    } else {
+        0L
+    }
+    var dragFraction by remember(track?.fileId) { mutableStateOf<Float?>(null) }
+    val baseFraction = if (durationMs > 0L) {
+        positionMs.toFloat() / durationMs.toFloat()
+    } else {
+        0f
+    }
+    val shownFraction = dragFraction ?: baseFraction
+    val shownPositionMs = if (dragFraction != null && durationMs > 0L) {
+        (shownFraction * durationMs).toLong()
+    } else {
+        positionMs
+    }
+    val onDragUpdate: (Float?) -> Unit = { dragFraction = it }
+    val onSeekToFraction: (Float) -> Unit = { fraction ->
+        if (durationMs > 0L) onSeek((fraction * durationMs).toLong())
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(backgroundBrush)
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(
+        if (track != null && isLyricsExpanded) {
+            ExpandedLyricsContent(
+                state = state,
+                track = track,
+                lyrics = lyrics,
+                durationMs = durationMs,
+                shownPositionMs = shownPositionMs,
+                shownFraction = shownFraction,
+                onCollapseLyrics = { isLyricsExpanded = false },
+                onTogglePlayPause = onTogglePlayPause,
+                onSeek = onSeek,
+                onDragUpdate = onDragUpdate,
+                onSeekToFraction = onSeekToFraction,
+                onSkipNext = onSkipNext,
+                onSkipPrevious = onSkipPrevious,
+                onCyclePlayOrderMode = onCyclePlayOrderMode,
+                onOpenQueue = { showQueue = true }
+            )
+        } else {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                IconButton(onClick = onCollapse) {
-                    Icon(
-                        imageVector = Icons.Filled.KeyboardArrowDown,
-                        contentDescription = "收起播放页"
-                    )
-                }
-                Text(
-                    text = "正在播放",
-                    style = MaterialTheme.typography.titleMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.weight(1f)
-                )
-                // Keeps the title visually centered against the leading icon.
-                Spacer(modifier = Modifier.width(48.dp))
-            }
-
-            val track = state.currentTrack
-            if (track == null) {
-                Spacer(modifier = Modifier.height(48.dp))
-                Text(
-                    text = "暂无正在播放的歌曲",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = scheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(48.dp))
-                return@Column
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-            CurettoArtwork(
-                contentUri = track.contentUri,
-                albumKey = track.albumKey,
-                contentDescription = track.title,
-                modifier = Modifier
-                    .widthIn(max = 320.dp)
-                    .fillMaxWidth()
-                    .aspectRatio(1f),
-                shape = RoundedCornerShape(28.dp)
-            )
-            Spacer(modifier = Modifier.height(20.dp))
-            Text(
-                text = track.title,
-                style = MaterialTheme.typography.headlineSmall,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Text(
-                text = formatArtists(track),
-                style = MaterialTheme.typography.titleMedium,
-                color = scheme.primary,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp)
-            )
-            val audioSpec = formatAudioSpec(track)
-            if (track.isHiRes || audioSpec.isNotEmpty()) {
                 Row(
-                    modifier = Modifier.padding(top = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (track.isHiRes) {
-                        HiResBadge()
-                        if (audioSpec.isNotEmpty()) Spacer(modifier = Modifier.width(8.dp))
-                    }
-                    if (audioSpec.isNotEmpty()) {
-                        Text(
-                            text = audioSpec,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = scheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            val durationMs = state.durationMs.takeIf { it > 0L } ?: track.durationMs
-            val positionMs = if (durationMs > 0L) {
-                state.positionMs.coerceIn(0L, durationMs)
-            } else {
-                0L
-            }
-            var dragFraction by remember(track.fileId) { mutableStateOf<Float?>(null) }
-            var barWidthPx by remember { mutableIntStateOf(0) }
-            val fractionAt: (Float) -> Float = { x ->
-                if (barWidthPx > 0) (x / barWidthPx.toFloat()).coerceIn(0f, 1f) else 0f
-            }
-            val baseFraction = if (durationMs > 0L) {
-                positionMs.toFloat() / durationMs.toFloat()
-            } else {
-                0f
-            }
-            val shownFraction = dragFraction ?: baseFraction
-            val shownPositionMs = if (dragFraction != null && durationMs > 0L) {
-                (shownFraction * durationMs).toLong()
-            } else {
-                positionMs
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .onSizeChanged { barWidthPx = it.width }
-                    .pointerInput(durationMs) {
-                        detectHorizontalDragGestures(
-                            onDragStart = { offset -> dragFraction = fractionAt(offset.x) },
-                            onHorizontalDrag = { change, _ ->
-                                dragFraction = fractionAt(change.position.x)
-                            },
-                            onDragEnd = {
-                                val fraction = dragFraction
-                                dragFraction = null
-                                if (fraction != null && durationMs > 0L) {
-                                    onSeek((fraction * durationMs).toLong())
-                                }
-                            },
-                            onDragCancel = { dragFraction = null }
-                        )
-                    }
-                    .pointerInput(durationMs) {
-                        detectTapGestures { offset ->
-                            if (durationMs > 0L) {
-                                onSeek((fractionAt(offset.x) * durationMs).toLong())
-                            }
-                        }
-                    }
-            ) {
-                LinearWavyProgressIndicator(
-                    progress = { shownFraction },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp),
-                    color = scheme.primary,
-                    trackColor = scheme.surfaceVariant
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = formatDurationMs(shownPositionMs),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant
-                )
-                Text(
-                    text = formatDurationMs(durationMs),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = { onSetShuffle(!state.shuffleEnabled) }) {
-                    Icon(
-                        imageVector = Icons.Filled.Shuffle,
-                        contentDescription = if (state.shuffleEnabled) "关闭随机播放" else "开启随机播放",
-                        tint = if (state.shuffleEnabled) scheme.primary else scheme.onSurfaceVariant
-                    )
-                }
-                IconButton(onClick = onSkipPrevious) {
-                    Icon(
-                        imageVector = Icons.Filled.SkipPrevious,
-                        contentDescription = "上一首",
-                        modifier = Modifier.size(36.dp)
-                    )
-                }
-                FilledIconButton(
-                    onClick = onTogglePlayPause,
-                    modifier = Modifier.size(72.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = scheme.primary,
-                        contentColor = scheme.onPrimary
-                    )
+                        .padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = if (state.isPlaying) {
-                            Icons.Filled.Pause
-                        } else {
-                            Icons.Filled.PlayArrow
-                        },
-                        contentDescription = if (state.isPlaying) "暂停" else "播放",
-                        modifier = Modifier.size(36.dp)
-                    )
-                }
-                IconButton(onClick = onSkipNext) {
-                    Icon(
-                        imageVector = Icons.Filled.SkipNext,
-                        contentDescription = "下一首",
-                        modifier = Modifier.size(36.dp)
-                    )
-                }
-                IconButton(onClick = onCycleRepeatMode) {
-                    Icon(
-                        imageVector = if (state.repeatMode == RepeatMode.ONE) {
-                            Icons.Filled.RepeatOne
-                        } else {
-                            Icons.Filled.Repeat
-                        },
-                        contentDescription = when (state.repeatMode) {
-                            RepeatMode.OFF -> "开启列表循环"
-                            RepeatMode.ALL -> "切换单曲循环"
-                            RepeatMode.ONE -> "关闭循环"
-                        },
-                        tint = if (state.repeatMode == RepeatMode.OFF) {
-                            scheme.onSurfaceVariant
-                        } else {
-                            scheme.primary
-                        }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-            TwoLineLyricsView(
-                lines = lyrics,
-                currentTimeMs = shownPositionMs,
-                onLineClick = { line -> onSeek(line.startTimeMs) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp)
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(onClick = { showQueue = true }) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                        contentDescription = null
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("播放队列 (${state.queue.size})")
-                }
-                TextButton(onClick = { showSleepTimer = true }) {
-                    Icon(imageVector = Icons.Filled.Timer, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
+                    IconButton(onClick = onCollapse) {
+                        Icon(
+                            imageVector = Icons.Filled.KeyboardArrowDown,
+                            contentDescription = "收起播放页"
+                        )
+                    }
                     Text(
-                        text = when {
-                            state.sleepTimer.stopAfterCurrentTrack -> "播完当前曲目停止"
-                            state.sleepTimer.isActive ->
-                                "定时 ${formatDurationMs(state.sleepTimer.remainingMs)}"
-                            else -> "睡眠定时"
+                        text = "正在播放",
+                        style = MaterialTheme.typography.titleMedium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { isLyricsExpanded = true },
+                        enabled = track != null
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Lyrics,
+                            contentDescription = "展开歌词"
+                        )
+                    }
+                }
+
+                if (track == null) {
+                    Spacer(modifier = Modifier.height(48.dp))
+                    Text(
+                        text = "暂无正在播放的歌曲",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(48.dp))
+                    return@Column
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                CurettoArtwork(
+                    contentUri = track.contentUri,
+                    albumKey = track.albumKey,
+                    contentDescription = track.title,
+                    modifier = Modifier
+                        .widthIn(max = 320.dp)
+                        .fillMaxWidth()
+                        .aspectRatio(1f),
+                    shape = RoundedCornerShape(28.dp)
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = formatArtists(track),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = scheme.primary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                )
+                val audioSpec = formatAudioSpec(track)
+                if (track.isHiRes || audioSpec.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.padding(top = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (track.isHiRes) {
+                            HiResBadge()
+                            if (audioSpec.isNotEmpty()) Spacer(modifier = Modifier.width(8.dp))
                         }
+                        if (audioSpec.isNotEmpty()) {
+                            Text(
+                                text = audioSpec,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = scheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+                PlaybackProgressSection(
+                    durationMs = durationMs,
+                    shownPositionMs = shownPositionMs,
+                    shownFraction = shownFraction,
+                    isPlaying = state.isPlaying,
+                    onDragUpdate = onDragUpdate,
+                    onSeekToFraction = onSeekToFraction
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PlayOrderButton(
+                        mode = state.playOrderMode,
+                        onClick = onCyclePlayOrderMode
+                    )
+                    IconButton(onClick = onSkipPrevious) {
+                        Icon(
+                            imageVector = Icons.Filled.SkipPrevious,
+                            contentDescription = "上一首",
+                            modifier = Modifier.size(36.dp)
+                        )
+                    }
+                    PlayPauseButton(
+                        isPlaying = state.isPlaying,
+                        onClick = onTogglePlayPause,
+                        size = 72.dp,
+                        iconSize = 36.dp
+                    )
+                    IconButton(onClick = onSkipNext) {
+                        Icon(
+                            imageVector = Icons.Filled.SkipNext,
+                            contentDescription = "下一首",
+                            modifier = Modifier.size(36.dp)
+                        )
+                    }
+                    IconButton(onClick = onCycleRepeatMode) {
+                        Icon(
+                            imageVector = if (state.repeatMode == RepeatMode.ONE) {
+                                Icons.Filled.RepeatOne
+                            } else {
+                                Icons.Filled.Repeat
+                            },
+                            contentDescription = when (state.repeatMode) {
+                                RepeatMode.OFF -> "开启列表循环"
+                                RepeatMode.ALL -> "切换单曲循环"
+                                RepeatMode.ONE -> "关闭循环"
+                            },
+                            tint = if (state.repeatMode == RepeatMode.OFF) {
+                                scheme.onSurfaceVariant
+                            } else {
+                                scheme.primary
+                            }
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { isLyricsExpanded = true }
+                        .background(scheme.surfaceContainerLow.copy(alpha = 0.6f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    TwoLineLyricsView(
+                        lines = lyrics,
+                        currentTimeMs = shownPositionMs,
+                        onLineClick = { line -> onSeek(line.startTimeMs) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "点击展开歌词",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp)
                     )
                 }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = { showQueue = true }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                            contentDescription = null
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("播放队列 (${state.queue.size})")
+                    }
+                    TextButton(onClick = { showSleepTimer = true }) {
+                        Icon(imageVector = Icons.Filled.Timer, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = when {
+                                state.sleepTimer.stopAfterCurrentTrack -> "播完当前曲目停止"
+                                state.sleepTimer.isActive ->
+                                    "定时 ${formatDurationMs(state.sleepTimer.remainingMs)}"
+                                else -> "睡眠定时"
+                            }
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(24.dp))
             }
-            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 
@@ -423,6 +423,7 @@ private fun NowPlayingContent(
         QueueBottomSheet(
             queue = state.queue,
             currentIndex = state.currentIndex,
+            playOrderMode = state.playOrderMode,
             onDismiss = { showQueue = false },
             onSelect = { index ->
                 showQueue = false
@@ -447,6 +448,426 @@ private fun NowPlayingContent(
                 showSleepTimer = false
                 onCancelSleepTimer()
             }
+        )
+    }
+}
+
+/**
+ * Full-bleed lyrics page shown on top of the player. It owns a `LazyColumn` so it must never be
+ * placed inside a vertically scrolling container. Auto-scroll pauses while the user drags the list
+ * and for a short grace period after the drag ends.
+ */
+@Composable
+private fun ExpandedLyricsContent(
+    state: PlaybackState,
+    track: TrackSummary,
+    lyrics: List<LrcLine>,
+    durationMs: Long,
+    shownPositionMs: Long,
+    shownFraction: Float,
+    onCollapseLyrics: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onDragUpdate: (Float?) -> Unit,
+    onSeekToFraction: (Float) -> Unit,
+    onSkipNext: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onCyclePlayOrderMode: () -> Unit,
+    onOpenQueue: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onCollapseLyrics) {
+                Icon(
+                    imageVector = Icons.Filled.KeyboardArrowDown,
+                    contentDescription = "返回封面"
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = formatArtists(track),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            IconButton(onClick = onCollapseLyrics) {
+                Icon(
+                    imageVector = Icons.Filled.Lyrics,
+                    contentDescription = "收起歌词"
+                )
+            }
+        }
+        FullLyricsPane(
+            lines = lyrics,
+            currentTimeMs = shownPositionMs,
+            onLineClick = { line -> onSeek(line.startTimeMs) },
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        )
+        PlaybackProgressSection(
+            durationMs = durationMs,
+            shownPositionMs = shownPositionMs,
+            shownFraction = shownFraction,
+            isPlaying = state.isPlaying,
+            onDragUpdate = onDragUpdate,
+            onSeekToFraction = onSeekToFraction
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PlayOrderButton(
+                mode = state.playOrderMode,
+                onClick = onCyclePlayOrderMode
+            )
+            IconButton(onClick = onSkipPrevious) {
+                Icon(
+                    imageVector = Icons.Filled.SkipPrevious,
+                    contentDescription = "上一首"
+                )
+            }
+            PlayPauseButton(
+                isPlaying = state.isPlaying,
+                onClick = onTogglePlayPause,
+                size = 56.dp,
+                iconSize = 30.dp
+            )
+            IconButton(onClick = onSkipNext) {
+                Icon(
+                    imageVector = Icons.Filled.SkipNext,
+                    contentDescription = "下一首"
+                )
+            }
+            IconButton(onClick = onOpenQueue) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                    contentDescription = "播放队列"
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Lyrics list with an active-line highlight. Untimed lyrics (every `startTimeMs == 0L`) stay plain
+ * and never fake a highlighted line or scroll themselves.
+ */
+@Composable
+private fun FullLyricsPane(
+    lines: List<LrcLine>,
+    currentTimeMs: Long,
+    onLineClick: (LrcLine) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    if (lines.isEmpty()) {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            Text(
+                text = "暂无歌词",
+                style = MaterialTheme.typography.bodyLarge,
+                color = scheme.onSurfaceVariant
+            )
+        }
+        return
+    }
+    val isTimed = remember(lines) { lines.any { it.startTimeMs > 0L } }
+    val activeIndex = remember(lines, currentTimeMs, isTimed) {
+        if (!isTimed) {
+            -1
+        } else {
+            lines.indexOfLast { it.startTimeMs <= currentTimeMs }.coerceAtLeast(0)
+        }
+    }
+    val listState = rememberLazyListState()
+    val isDragged by listState.interactionSource.collectIsDraggedAsState()
+    var autoScrollPaused by remember { mutableStateOf(false) }
+    LaunchedEffect(isDragged) {
+        if (isDragged) {
+            autoScrollPaused = true
+        } else if (autoScrollPaused) {
+            delay(3_000L)
+            autoScrollPaused = false
+        }
+    }
+    LaunchedEffect(activeIndex, autoScrollPaused, lines, isTimed) {
+        if (!isTimed || activeIndex < 0 || autoScrollPaused) return@LaunchedEffect
+        val viewportHeight = listState.layoutInfo.viewportSize.height
+        val centerOffset = if (viewportHeight > 0) -(viewportHeight / 2) else 0
+        listState.animateScrollToItem(index = activeIndex, scrollOffset = centerOffset)
+    }
+    LazyColumn(
+        state = listState,
+        modifier = modifier,
+        contentPadding = PaddingValues(vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        itemsIndexed(lines) { index, line ->
+            FullLyricLine(
+                line = line,
+                isActive = isTimed && index == activeIndex,
+                isTimed = isTimed,
+                onClick = { onLineClick(line) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun FullLyricLine(
+    line: LrcLine,
+    isActive: Boolean,
+    isTimed: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val primaryColor = when {
+        !isTimed -> scheme.onSurface
+        isActive -> scheme.primary
+        else -> scheme.onSurface.copy(alpha = 0.45f)
+    }
+    val secondaryColor = when {
+        !isTimed -> scheme.onSurfaceVariant
+        isActive -> scheme.onSurfaceVariant
+        else -> scheme.onSurfaceVariant.copy(alpha = 0.45f)
+    }
+    val secondary = line.secondaryText?.takeIf { it.isNotBlank() }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(enabled = isTimed, onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = line.primaryText,
+            style = if (isActive) {
+                MaterialTheme.typography.titleLarge
+            } else {
+                MaterialTheme.typography.bodyLarge
+            },
+            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+            color = primaryColor,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (secondary != null) {
+            Text(
+                text = secondary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = secondaryColor,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaybackProgressSection(
+    durationMs: Long,
+    shownPositionMs: Long,
+    shownFraction: Float,
+    isPlaying: Boolean,
+    onDragUpdate: (Float?) -> Unit,
+    onSeekToFraction: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(modifier = modifier.fillMaxWidth()) {
+        PlaybackScrubber(
+            durationMs = durationMs,
+            shownFraction = shownFraction,
+            isPlaying = isPlaying,
+            onDragUpdate = onDragUpdate,
+            onSeekToFraction = onSeekToFraction
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = formatDurationMs(shownPositionMs),
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant
+            )
+            Text(
+                text = formatDurationMs(durationMs),
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaybackScrubber(
+    durationMs: Long,
+    shownFraction: Float,
+    isPlaying: Boolean,
+    onDragUpdate: (Float?) -> Unit,
+    onSeekToFraction: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    var barWidthPx by remember { mutableIntStateOf(0) }
+    val fractionAt: (Float) -> Float = { x ->
+        if (barWidthPx > 0) (x / barWidthPx.toFloat()).coerceIn(0f, 1f) else 0f
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .onSizeChanged { barWidthPx = it.width }
+            .pointerInput(durationMs) {
+                var currentFraction: Float? = null
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        val fraction = fractionAt(offset.x)
+                        currentFraction = fraction
+                        onDragUpdate(fraction)
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        val fraction = fractionAt(change.position.x)
+                        currentFraction = fraction
+                        onDragUpdate(fraction)
+                    },
+                    onDragEnd = {
+                        val fraction = currentFraction
+                        currentFraction = null
+                        onDragUpdate(null)
+                        if (fraction != null && durationMs > 0L) onSeekToFraction(fraction)
+                    },
+                    onDragCancel = {
+                        currentFraction = null
+                        onDragUpdate(null)
+                    }
+                )
+            }
+            .pointerInput(durationMs) {
+                detectTapGestures { offset ->
+                    if (durationMs > 0L) onSeekToFraction(fractionAt(offset.x))
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        LinearWavyProgressIndicator(
+            progress = { shownFraction },
+            modifier = Modifier.fillMaxWidth(),
+            color = scheme.primary,
+            trackColor = scheme.surfaceVariant,
+            amplitude = { if (isPlaying) 1f else 0f }
+        )
+    }
+}
+
+@Composable
+private fun PlayOrderButton(
+    mode: PlayOrderMode,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    val icon = when (mode) {
+        PlayOrderMode.SEQUENTIAL -> Icons.Filled.Shuffle
+        PlayOrderMode.SHUFFLE -> Icons.Filled.ShuffleOn
+        PlayOrderMode.SMART_PICK -> Icons.Filled.AutoAwesome
+    }
+    val description = when (mode) {
+        PlayOrderMode.SEQUENTIAL -> "顺序播放（点击切换随机）"
+        PlayOrderMode.SHUFFLE -> "随机播放（点击切换优选）"
+        PlayOrderMode.SMART_PICK -> "优选播放（点击切换顺序）"
+    }
+    val badge = when (mode) {
+        PlayOrderMode.SEQUENTIAL -> null
+        PlayOrderMode.SHUFFLE -> "随机"
+        PlayOrderMode.SMART_PICK -> "优选"
+    }
+    val tint = if (mode == PlayOrderMode.SEQUENTIAL) {
+        scheme.onSurfaceVariant
+    } else {
+        scheme.primary
+    }
+    Box(
+        modifier = modifier.size(48.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = description,
+                tint = tint,
+                modifier = Modifier.padding(bottom = if (badge != null) 8.dp else 0.dp)
+            )
+        }
+        if (badge != null) {
+            Text(
+                text = badge,
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.primary,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayPauseButton(
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 72.dp,
+    iconSize: Dp = 36.dp
+) {
+    FilledIconButton(
+        onClick = onClick,
+        modifier = modifier.size(size),
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = MaterialTheme.colorScheme.primary,
+            contentColor = MaterialTheme.colorScheme.onPrimary
+        )
+    ) {
+        Icon(
+            imageVector = if (isPlaying) {
+                Icons.Filled.Pause
+            } else {
+                Icons.Filled.PlayArrow
+            },
+            contentDescription = if (isPlaying) "暂停" else "播放",
+            modifier = Modifier.size(iconSize)
         )
     }
 }

@@ -175,6 +175,8 @@ fun SettingsScreen(onOpenFilterAudit: () -> Unit, modifier: Modifier = Modifier)
             }
             item {
                 LibraryToolsSection(
+                    pinyinFallbackForHan = preferences.pinyinFallbackForHan,
+                    onPinyinFallbackForHanChange = viewModel::setPinyinFallbackForHan,
                     onOpenFilterAudit = onOpenFilterAudit,
                     onOpenBridge = { openBridge(context) }
                 )
@@ -726,11 +728,16 @@ private fun ChoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun LibraryToolsSection(onOpenFilterAudit: () -> Unit, onOpenBridge: () -> Unit) {
+private fun LibraryToolsSection(
+    pinyinFallbackForHan: Boolean,
+    onPinyinFallbackForHanChange: (Boolean) -> Unit,
+    onOpenFilterAudit: () -> Unit,
+    onOpenBridge: () -> Unit
+) {
     Column {
         SectionHeader(
             title = "曲库与排序",
-            subtitle = "过滤审计与 Curetto Bridge 排序键补全"
+            subtitle = "过滤审计、Curetto Bridge 排序键补全与拼音归类"
         )
         Card(
             modifier = Modifier
@@ -749,6 +756,29 @@ private fun LibraryToolsSection(onOpenFilterAudit: () -> Unit, onOpenBridge: () 
                     subtitle = "通过 Open Minis MCP 补全汉字/假名排序键",
                     onClick = onOpenBridge
                 )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "未标注汉字按拼音归类",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = "适合华语或中英混排曲库；仅影响展示排序，不改写桥接标记",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = pinyinFallbackForHan,
+                        onCheckedChange = onPinyinFallbackForHanChange
+                    )
+                }
             }
         }
     }

@@ -7,6 +7,14 @@ import androidx.room3.Query
 import app.curetto.player.core.database.entity.PlayEventEntity
 import kotlinx.coroutines.flow.Flow
 
+data class PlaySignalProjection(
+    val trackFingerprint: String,
+    val semanticKey: String,
+    val startedAtMs: Long,
+    val isValidPlay: Boolean,
+    val isManualSelection: Boolean
+)
+
 @Dao
 interface PlayEventDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -29,4 +37,10 @@ interface PlayEventDao {
 
     @Query("SELECT * FROM play_events WHERE eventUuid = :eventUuid LIMIT 1")
     suspend fun getByUuid(eventUuid: String): PlayEventEntity?
+
+    @Query(
+        "SELECT trackFingerprint, semanticKey, startedAtMs, isValidPlay, isManualSelection " +
+            "FROM play_events"
+    )
+    suspend fun getSmartPickSignals(): List<PlaySignalProjection>
 }

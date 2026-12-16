@@ -25,6 +25,7 @@ class PlayEventTracker(
     private val newEventUuid: () -> String = { UUID.randomUUID().toString() }
 ) {
     private var pendingSnapshot: PlaybackTrackSnapshot? = null
+    private var pendingManualSelection: Boolean = false
     private var activeSession: ActiveSession? = null
     private var listeningSinceMs: Long? = null
     private var playing: Boolean = false
@@ -33,11 +34,22 @@ class PlayEventTracker(
      * Reports the track now selected by the player, or `null` when the queue became empty.
      * Finalizes the previous session (if one is active) and arms the next one.
      */
-    fun onTrackChanged(snapshot: PlaybackTrackSnapshot?) {
+    fun onTrackChanged(snapshot: PlaybackTrackSnapshot?, isManualSelection: Boolean = false) {
         finalizeActive()
         pendingSnapshot = snapshot
+        pendingManualSelection = snapshot != null && isManualSelection
         if (snapshot != null && playing) {
             startSession(snapshot)
+        }
+    }
+
+    /** Marks the currently armed or active session as initiated by the user. */
+    fun markCurrentSessionManual() {
+        val session = activeSession
+        if (session != null) {
+            session.isManualSelection = true
+        } else if (pendingSnapshot != null) {
+            pendingManualSelection = true
         }
     }
 
@@ -89,8 +101,10 @@ class PlayEventTracker(
     private fun startSession(snapshot: PlaybackTrackSnapshot) {
         activeSession = ActiveSession(
             snapshot = snapshot,
-            startedAtMs = currentTimeMs()
+            startedAtMs = currentTimeMs(),
+            isManualSelection = pendingManualSelection
         )
+        pendingManualSelection = false
         listeningSinceMs = if (playing) elapsedRealtimeMs() else null
     }
 
@@ -127,7 +141,8 @@ class PlayEventTracker(
                 listenedMs = listenedMs,
                 trackDurationMs = trackDurationMs,
                 isValidPlay = PlayValidity.isValidPlayback(listenedMs, trackDurationMs),
-                isHiRes = snapshot.isHiRes
+                isHiRes = snapshot.isHiRes,
+                isManualSelection = session.isManualSelection
             )
         )
     }
@@ -135,6 +150,9 @@ class PlayEventTracker(
     private class ActiveSession(
         val snapshot: PlaybackTrackSnapshot,
         val startedAtMs: Long,
+        isManualSelection: Boolean = false,
         var listenedMs: Long = 0L
-    )
+    ) {
+        var isManualSelection: Boolean = isManualSelection
+    }
 }

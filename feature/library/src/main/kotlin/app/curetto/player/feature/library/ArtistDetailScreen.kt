@@ -1,8 +1,10 @@
 package app.curetto.player.feature.library
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -92,6 +95,12 @@ class ArtistDetailViewModel @AssistedInject constructor(
         val list = tracks.value
         if (list.isEmpty()) return
         viewModelScope.launch { playerGateway.playTracks(list, 0) }
+    }
+
+    fun playRandom() {
+        val list = tracks.value
+        if (list.isEmpty()) return
+        viewModelScope.launch { playerGateway.playRandom(list) }
     }
 
     fun enqueueNext(track: TrackSummary) {
@@ -187,10 +196,26 @@ fun ArtistDetailScreen(
                             modifier = Modifier.padding(top = 2.dp)
                         )
                         Spacer(modifier = Modifier.height(12.dp))
-                        FilledTonalButton(onClick = viewModel::playAll) {
-                            Icon(imageVector = Icons.Filled.PlayArrow, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("播放全部")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilledTonalButton(onClick = viewModel::playAll) {
+                                Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = null
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("播放全部")
+                            }
+                            FilledTonalButton(onClick = viewModel::playRandom) {
+                                Icon(
+                                    imageVector = Icons.Filled.Shuffle,
+                                    contentDescription = null
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("随机播放")
+                            }
                         }
                     }
                 }

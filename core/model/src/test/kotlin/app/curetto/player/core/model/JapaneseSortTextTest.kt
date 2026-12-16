@@ -2,6 +2,7 @@ package app.curetto.player.core.model
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,6 +36,21 @@ class JapaneseSortTextTest {
         )
         assertTrue(
             JapaneseSortText.sortCategory(null) < JapaneseSortText.sortCategory("123")
+        )
+    }
+
+    @Test
+    fun hangulGroupsAfterKanaAndBeforeKanjiFallback() {
+        assertFalse(JapaneseSortText.containsKanji("사랑"))
+        assertNotNull(JapaneseSortText.localSortKey("사랑"))
+        assertEquals(JapaneseSortText.SECTION_HANGUL, JapaneseSortText.sectionKey("사랑"))
+        assertTrue(
+            JapaneseSortText.sortCategory("あいう") <
+                JapaneseSortText.sortCategory("사랑")
+        )
+        assertTrue(
+            JapaneseSortText.sortCategory("사랑") <
+                JapaneseSortText.sortCategory(null)
         )
     }
 }

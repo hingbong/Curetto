@@ -75,8 +75,8 @@ class NowPlayingViewModel @Inject constructor(
         viewModelScope.launch { playerGateway.skipPrevious() }
     }
 
-    fun setShuffle(enabled: Boolean) {
-        viewModelScope.launch { playerGateway.setShuffle(enabled) }
+    fun cyclePlayOrderMode() {
+        viewModelScope.launch { playerGateway.cyclePlayOrderMode() }
     }
 
     fun cycleRepeatMode() {
