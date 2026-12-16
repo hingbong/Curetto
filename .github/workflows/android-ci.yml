@@ -45,13 +45,38 @@ jobs:
         uses: gradle/actions/setup-gradle@v6.5.0
 
       - name: Spotless check
-        run: ./gradlew spotlessCheck --stacktrace
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/ci-logs
+          ./gradlew spotlessCheck --stacktrace 2>&1 | tee /tmp/ci-logs/spotless.log
 
       - name: Unit tests
-        run: ./gradlew testDebugUnitTest --stacktrace
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/ci-logs
+          ./gradlew testDebugUnitTest --stacktrace 2>&1 | tee /tmp/ci-logs/tests.log
 
       - name: Android lint
-        run: ./gradlew lintDebug --stacktrace
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/ci-logs
+          ./gradlew lintDebug --stacktrace 2>&1 | tee /tmp/ci-logs/lint.log
 
       - name: Assemble release
-        run: ./gradlew assembleRelease --stacktrace
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/ci-logs
+          ./gradlew assembleRelease --stacktrace 2>&1 | tee /tmp/ci-logs/release.log
+
+      - name: Report Gradle failure details
+        if: failure()
+        run: |
+          for log in /tmp/ci-logs/*.log; do
+            [ -f "$log" ] || continue
+            grep -E '^e: |Unresolved reference|FAILED|FAILURE|Execution failed|Caused by:|error:|Could not|AssertionError|expected:|but was:' "$log" \
+              | head -80 \
+              | while IFS= read -r line; do
+                  clean=$(printf '%s' "$line" | tr '\r\n' '  ' | sed 's/%/%25/g' | cut -c1-900)
+                  echo "::error title=${log##*/}::$clean"
+                done
+          done
