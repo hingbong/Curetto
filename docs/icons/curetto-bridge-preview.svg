@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="512" height="512">
+  <defs>
+    <clipPath id="squircleBridge">
+      <rect x="6" y="6" width="96" height="96" rx="24" ry="24" />
+    </clipPath>
+    <linearGradient id="bridgeBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B132B" />
+      <stop offset="55%" stop-color="#1E40AF" />
+      <stop offset="100%" stop-color="#06B6D4" />
+    </linearGradient>
+    <linearGradient id="bridgeFg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#CFFAFE" />
+    </linearGradient>
+  </defs>
+
+  <g clip-path="url(#squircleBridge)">
+    <!-- Background -->
+    <rect width="108" height="108" fill="url(#bridgeBg)" />
+    <path d="M 38 0 L 108 0 L 108 72 Z" fill="#818CF8" fill-opacity="0.16" />
+    <path d="M 0 60 L 58 108 L 0 108 Z" fill="#22D3EE" fill-opacity="0.14" />
+
+    <!-- Foreground: Twin Rings + Bridge Arch + Data Bars + Starlight -->
+    <!-- Bridge Arch -->
+    <path fill="url(#bridgeFg)"
+      d="M 32.2 53 C 33 26 75 26 75.8 53 L 70.2 53 C 69.6 33.5 38.4 33.5 37.8 53 Z" />
+
+    <!-- Left Node (Curetto Music Ring) -->
+    <path fill="url(#bridgeFg)" fill-rule="evenodd"
+      d="M 35 50.5 A 10.5 10.5 0 1 0 35 71.5 A 10.5 10.5 0 1 0 35 50.5 Z
+         M 35 56.2 A 4.8 4.8 0 1 1 35 65.8 A 4.8 4.8 0 1 1 35 56.2 Z" />
+
+    <!-- Right Node (Open Minis Agent Ring) -->
+    <path fill="url(#bridgeFg)" fill-rule="evenodd"
+      d="M 73 50.5 A 10.5 10.5 0 1 0 73 71.5 A 10.5 10.5 0 1 0 73 50.5 Z
+         M 73 56.2 A 4.8 4.8 0 1 1 73 65.8 A 4.8 4.8 0 1 1 73 56.2 Z" />
+
+    <!-- Bidirectional Data Sync Bars -->
+    <rect x="48.5" y="57.8" width="11" height="2.4" rx="1.2" fill="#67E8F9" />
+    <rect x="48.5" y="62.2" width="11" height="2.4" rx="1.2" fill="#FFFFFF" fill-opacity="0.9" />
+
+    <!-- Central Starlight under the Bridge Arch -->
+    <path fill="#FFD166"
+      d="M 54 41.2 Q 54 47.5 60.3 47.5 Q 54 47.5 54 53.8 Q 54 47.5 47.7 47.5 Q 54 47.5 54 41.2 Z" />
+
+    <!-- Right Node Inner Mini Sparkle -->
+    <path fill="#67E8F9"
+      d="M 73 57.6 Q 73 61 76.4 61 Q 73 61 73 64.4 Q 73 61 69.6 61 Q 73 61 73 57.6 Z" />
+  </g>
+</svg>

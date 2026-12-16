@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <path fill="#FFFFFF"
+    d="M 32.2 53 C 33 26 75 26 75.8 53 L 70.2 53 C 69.6 33.5 38.4 33.5 37.8 53 Z" />
+  <path fill="#FFFFFF" fill-rule="evenodd"
+    d="M 35 50.5 A 10.5 10.5 0 1 0 35 71.5 A 10.5 10.5 0 1 0 35 50.5 Z
+       M 35 56.2 A 4.8 4.8 0 1 1 35 65.8 A 4.8 4.8 0 1 1 35 56.2 Z" />
+  <path fill="#FFFFFF" fill-rule="evenodd"
+    d="M 73 50.5 A 10.5 10.5 0 1 0 73 71.5 A 10.5 10.5 0 1 0 73 50.5 Z
+       M 73 56.2 A 4.8 4.8 0 1 1 73 65.8 A 4.8 4.8 0 1 1 73 56.2 Z" />
+  <rect x="48.5" y="57.8" width="11" height="2.4" rx="1.2" fill="#67E8F9" />
+  <rect x="48.5" y="62.2" width="11" height="2.4" rx="1.2" fill="#FFFFFF" fill-opacity="0.9" />
+  <path fill="#FFD166"
+    d="M 54 41.2 Q 54 47.5 60.3 47.5 Q 54 47.5 54 53.8 Q 54 47.5 47.7 47.5 Q 54 47.5 54 41.2 Z" />
+  <path fill="#67E8F9"
+    d="M 73 57.6 Q 73 61 76.4 61 Q 73 61 73 64.4 Q 73 61 69.6 61 Q 73 61 73 57.6 Z" />
+</svg>

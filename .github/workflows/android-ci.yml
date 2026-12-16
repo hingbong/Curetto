@@ -149,8 +149,8 @@ jobs:
 
             Old APKs in this release are replaced on every build.
           artifacts: |
-            dist/app-release.apk
-            dist/bridge-app-release.apk
+            dist/Curetto-release.apk
+            dist/Curetto-Bridge-release.apk
           allowUpdates: true
           removeArtifacts: true
           replacesArtifacts: true
