@@ -166,3 +166,33 @@ jobs:
         run: |
           git tag --force curetto-latest "$GITHUB_SHA"
           git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/curetto-latest"
+
+  # setup-gradle saves its caches in post-job steps, which run after all steps in
+  # the build job. A dependent job is the earliest point that can see the caches
+  # this run just saved, so prune old entries from here instead of inside the
+  # build job.
+  cleanup-caches:
+    name: Prune old Actions caches
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Keep the newest cache in each family
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          CACHE_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          python3 scripts/prune-actions-caches.py \
+            --repo "$REPOSITORY" \
+            --ref "$CACHE_REF"
