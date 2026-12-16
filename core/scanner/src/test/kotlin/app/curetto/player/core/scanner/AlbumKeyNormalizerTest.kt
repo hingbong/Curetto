@@ -8,7 +8,7 @@ class AlbumKeyNormalizerTest {
     @Test
     fun normalizesAlbumName() {
         assertEquals("best album", AlbumKeyNormalizer.normalize("  Best   Album "))
-        assertEquals("ｂｅｓｔ", AlbumKeyNormalizer.normalize("ＢＥＳＴ"))
+        assertEquals("best", AlbumKeyNormalizer.normalize("ＢＥＳＴ"))
         assertEquals("", AlbumKeyNormalizer.normalize("   "))
     }
 
