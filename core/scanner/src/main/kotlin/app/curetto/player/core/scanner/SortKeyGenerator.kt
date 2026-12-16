@@ -59,11 +59,7 @@ object SortKeyGenerator {
      * otherwise an optional pinyin fallback transliterates Han characters for display ordering
      * without ever writing back to Room.
      */
-    fun effectiveSortKey(
-        trackSortKey: String?,
-        title: String,
-        pinyinFallback: Boolean
-    ): String? {
+    fun effectiveSortKey(trackSortKey: String?, title: String, pinyinFallback: Boolean): String? {
         if (trackSortKey != null) return trackSortKey
         if (!pinyinFallback) return null
         val transliterated = runCatching {

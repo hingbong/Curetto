@@ -10,47 +10,44 @@ import org.junit.Test
 class SmartQueueRankerTest {
     private val nowMs = 1_700_000_000_000L
 
-    private fun ranker(vararg randomValues: Double): SmartQueueRanker =
-        SmartQueueRanker(
-            nowMs = { nowMs },
-            random = if (randomValues.isEmpty()) {
-                FixedRandom(0.5)
-            } else {
-                SequenceRandom(randomValues.toList())
-            }
-        )
-
-    private fun track(
-        fingerprint: String,
-        title: String = fingerprint
-    ): TrackSummary = TrackSummary(
-        fileId = fingerprint.hashCode().toLong(),
-        trackFingerprint = fingerprint,
-        semanticKey = "semantic-$fingerprint",
-        contentUri = "content://$fingerprint",
-        relativePath = "Music/sync/$fingerprint.flac",
-        fileName = "$fingerprint.flac",
-        title = title,
-        sortKey = fingerprint,
-        albumKey = "album",
-        albumName = "Album",
-        albumArtists = listOf("Artist"),
-        artists = listOf("Artist"),
-        genres = emptyList(),
-        year = null,
-        trackNumber = null,
-        discNumber = null,
-        durationMs = 180_000L,
-        format = "flac",
-        sampleRate = 44_100,
-        bitRate = 1_000,
-        bitDepth = 16,
-        hasArtwork = false,
-        isHiRes = false,
-        dateAddedMs = 0L,
-        isExcluded = false,
-        isForceIncluded = false
+    private fun ranker(vararg randomValues: Double): SmartQueueRanker = SmartQueueRanker(
+        nowMs = { nowMs },
+        random = if (randomValues.isEmpty()) {
+            FixedRandom(0.5)
+        } else {
+            SequenceRandom(randomValues.toList())
+        }
     )
+
+    private fun track(fingerprint: String, title: String = fingerprint): TrackSummary =
+        TrackSummary(
+            fileId = fingerprint.hashCode().toLong(),
+            trackFingerprint = fingerprint,
+            semanticKey = "semantic-$fingerprint",
+            contentUri = "content://$fingerprint",
+            relativePath = "Music/sync/$fingerprint.flac",
+            fileName = "$fingerprint.flac",
+            title = title,
+            sortKey = fingerprint,
+            albumKey = "album",
+            albumName = "Album",
+            albumArtists = listOf("Artist"),
+            artists = listOf("Artist"),
+            genres = emptyList(),
+            year = null,
+            trackNumber = null,
+            discNumber = null,
+            durationMs = 180_000L,
+            format = "flac",
+            sampleRate = 44_100,
+            bitRate = 1_000,
+            bitDepth = 16,
+            hasArtwork = false,
+            isHiRes = false,
+            dateAddedMs = 0L,
+            isExcluded = false,
+            isForceIncluded = false
+        )
 
     private fun signal(
         fingerprint: String,

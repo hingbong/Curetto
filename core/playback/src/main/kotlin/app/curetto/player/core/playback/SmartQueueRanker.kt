@@ -71,11 +71,9 @@ class SmartQueueRanker(
         }
     }
 
-    private fun PlaySignalProjection.signalKey(): String =
-        trackFingerprint.ifBlank { semanticKey }
+    private fun PlaySignalProjection.signalKey(): String = trackFingerprint.ifBlank { semanticKey }
 
-    private fun TrackSummary.signalKey(): String =
-        trackFingerprint.ifBlank { semanticKey }
+    private fun TrackSummary.signalKey(): String = trackFingerprint.ifBlank { semanticKey }
 
     private companion object {
         const val BASE_WEIGHT = 0.35

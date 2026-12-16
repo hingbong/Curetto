@@ -180,8 +180,10 @@ internal fun thinnedSections(sections: List<String>, slots: Int): List<String> {
     fun slotForSection(sectionIndex: Int): Int = if (sections.size <= 1) {
         0
     } else {
-        ((sectionIndex.toLong() * (slotCount - 1) + sections.lastIndex / 2) /
-            sections.lastIndex).toInt().coerceIn(0, slotCount - 1)
+        (
+            (sectionIndex.toLong() * (slotCount - 1) + sections.lastIndex / 2) /
+                sections.lastIndex
+            ).toInt().coerceIn(0, slotCount - 1)
     }
     display[0] = sections.first()
     if (slotCount > 1) display[slotCount - 1] = sections.last()
