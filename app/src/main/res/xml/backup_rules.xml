@@ -5,5 +5,8 @@
         path="curetto.db" />
     <include
         domain="file"
-        path="datastore/user_preferences.preferences_pb" />
+        path="datastore/" />
+    <exclude
+        domain="file"
+        path="datastore/local_device_state.preferences_pb" />
 </full-backup-content>
