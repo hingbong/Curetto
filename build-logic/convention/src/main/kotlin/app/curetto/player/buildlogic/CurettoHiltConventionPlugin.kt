@@ -17,6 +17,10 @@ class CurettoHiltConventionPlugin : Plugin<Project> {
             dependencies {
                 add("implementation", "com.google.dagger:hilt-android:2.61")
                 add("ksp", "com.google.dagger:hilt-compiler:2.61")
+                // Hilt 2.61's processor bundles an older kotlin-metadata-jvm that
+                // only understands up to Kotlin 2.4 metadata. Keep it aligned with
+                // the Kotlin compiler so Hilt can read Kotlin 2.5 class files.
+                add("ksp", "org.jetbrains.kotlin:kotlin-metadata-jvm:2.5.0")
             }
         }
     }
