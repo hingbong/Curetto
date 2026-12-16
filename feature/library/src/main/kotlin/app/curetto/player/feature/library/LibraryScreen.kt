@@ -46,7 +46,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,17 +66,10 @@ fun LibraryScreen(
     onOpenFolder: (String) -> Unit,
     onOpenPlaylist: (Long) -> Unit,
     onOpenSettings: () -> Unit,
+    viewModel: LibraryViewModel,
     modifier: Modifier = Modifier
 ) {
-    val viewModel: LibraryViewModel = hiltViewModel()
-    val tracks by viewModel.tracks.collectAsStateWithLifecycle()
     val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
-    val albums by viewModel.albums.collectAsStateWithLifecycle()
-    val artists by viewModel.artists.collectAsStateWithLifecycle()
-    val albumArtists by viewModel.albumArtists.collectAsStateWithLifecycle()
-    val folders by viewModel.folders.collectAsStateWithLifecycle()
-    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
-    val genres by viewModel.genres.collectAsStateWithLifecycle()
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val scanProgress by viewModel.scanProgress.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -140,43 +132,64 @@ fun LibraryScreen(
                     )
                 } else {
                     when (selectedTab) {
-                        LibraryTab.SONGS -> SongsTab(
-                            tracks = tracks,
-                            query = query,
-                            onPlay = viewModel::playAt,
-                            onEnqueueNext = viewModel::enqueueNext,
-                            onAddToPlaylist = { track -> addToPlaylistTarget = track }
-                        )
-                        LibraryTab.ALBUMS -> AlbumsTab(
-                            albums = albums,
-                            gridMinSize = gridMinSize,
-                            onOpenAlbum = onOpenAlbum
-                        )
-                        LibraryTab.ARTISTS -> ArtistsTab(
-                            artists = artists,
-                            gridMinSize = gridMinSize,
-                            onOpenArtist = onOpenArtist
-                        )
-                        LibraryTab.ALBUM_ARTISTS -> ArtistsTab(
-                            artists = albumArtists,
-                            gridMinSize = gridMinSize,
-                            onOpenArtist = onOpenArtist
-                        )
-                        LibraryTab.FOLDERS -> FoldersTab(
-                            folders = folders,
-                            onOpenFolder = onOpenFolder
-                        )
-                        LibraryTab.PLAYLISTS -> PlaylistsTab(
-                            playlists = playlists,
-                            gridMinSize = gridMinSize,
-                            onOpenPlaylist = onOpenPlaylist,
-                            onCreatePlaylist = viewModel::createPlaylist
-                        )
-                        LibraryTab.GENRES -> GenresTab(
-                            genres = genres,
-                            allTracks = allTracks,
-                            onPlayTracks = viewModel::playTracks
-                        )
+                        LibraryTab.SONGS -> {
+                            val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+                            SongsTab(
+                                tracks = tracks,
+                                query = query,
+                                onPlay = viewModel::playAt,
+                                onEnqueueNext = viewModel::enqueueNext,
+                                onAddToPlaylist = { track -> addToPlaylistTarget = track }
+                            )
+                        }
+                        LibraryTab.ALBUMS -> {
+                            val albums by viewModel.albums.collectAsStateWithLifecycle()
+                            AlbumsTab(
+                                albums = albums,
+                                gridMinSize = gridMinSize,
+                                onOpenAlbum = onOpenAlbum
+                            )
+                        }
+                        LibraryTab.ARTISTS -> {
+                            val artists by viewModel.artists.collectAsStateWithLifecycle()
+                            ArtistsTab(
+                                artists = artists,
+                                gridMinSize = gridMinSize,
+                                onOpenArtist = onOpenArtist
+                            )
+                        }
+                        LibraryTab.ALBUM_ARTISTS -> {
+                            val artists by viewModel.albumArtists.collectAsStateWithLifecycle()
+                            ArtistsTab(
+                                artists = artists,
+                                gridMinSize = gridMinSize,
+                                onOpenArtist = onOpenArtist
+                            )
+                        }
+                        LibraryTab.FOLDERS -> {
+                            val folders by viewModel.folders.collectAsStateWithLifecycle()
+                            FoldersTab(
+                                folders = folders,
+                                onOpenFolder = onOpenFolder
+                            )
+                        }
+                        LibraryTab.PLAYLISTS -> {
+                            val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+                            PlaylistsTab(
+                                playlists = playlists,
+                                gridMinSize = gridMinSize,
+                                onOpenPlaylist = onOpenPlaylist,
+                                onCreatePlaylist = viewModel::createPlaylist
+                            )
+                        }
+                        LibraryTab.GENRES -> {
+                            val genres by viewModel.genres.collectAsStateWithLifecycle()
+                            GenresTab(
+                                genres = genres,
+                                allTracks = allTracks,
+                                onPlayTracks = viewModel::playTracks
+                            )
+                        }
                     }
                 }
             }
@@ -185,6 +198,7 @@ fun LibraryScreen(
 
     val target = addToPlaylistTarget
     if (target != null) {
+        val playlists by viewModel.playlists.collectAsStateWithLifecycle()
         AddToPlaylistDialog(
             playlists = playlists,
             onDismiss = { addToPlaylistTarget = null },

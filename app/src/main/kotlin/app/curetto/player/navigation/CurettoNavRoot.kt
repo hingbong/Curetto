@@ -41,6 +41,7 @@ import app.curetto.player.feature.library.AlbumDetailScreen
 import app.curetto.player.feature.library.ArtistDetailScreen
 import app.curetto.player.feature.library.FolderDetailScreen
 import app.curetto.player.feature.library.LibraryScreen
+import app.curetto.player.feature.library.LibraryViewModel
 import app.curetto.player.feature.library.PlaylistDetailScreen
 import app.curetto.player.feature.library.navigation.AlbumDetailKey
 import app.curetto.player.feature.library.navigation.ArtistDetailKey
@@ -74,6 +75,9 @@ data object SettingsHomeKey : NavKey
 @Composable
 fun CurettoNavRoot() {
     val rootViewModel: RootViewModel = hiltViewModel()
+    // Hoist the library state to the activity so tab switches and returning from Now Playing
+    // reuse warm lists instead of rebuilding the library data on every visit.
+    val libraryViewModel: LibraryViewModel = hiltViewModel()
     val currentTrack by rootViewModel.currentTrack.collectAsStateWithLifecycle()
     val preferences by rootViewModel.preferences.collectAsStateWithLifecycle()
 
@@ -147,6 +151,7 @@ fun CurettoNavRoot() {
                             metadata = ListDetailSceneStrategy.listPane()
                         ) {
                             LibraryScreen(
+                                viewModel = libraryViewModel,
                                 onOpenAlbum = { backStack.openLibraryDetail(AlbumDetailKey(it)) },
                                 onOpenArtist = {
                                     backStack.openLibraryDetail(ArtistDetailKey(it))

@@ -26,10 +26,16 @@ import java.io.IOException
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.withContext
 
 @Singleton
@@ -40,13 +46,43 @@ class LibraryRepositoryImpl @Inject constructor(
     private val playlistDao: PlaylistDao,
     private val scanner: LibraryScanner
 ) : LibraryRepository {
-    override fun observeVisibleTracks(query: String): Flow<List<TrackSummary>> =
-        trackDao.observeVisibleTracks(query).map { projections ->
+    private val computationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** One watched query shared by every library surface, retained briefly for warm returns. */
+    private val visibleTrackProjections: SharedFlow<List<TrackSummaryProjection>> =
+        trackDao.observeVisibleTrackProjections().shareIn(
+            scope = computationScope,
+            started = SharingStarted.WhileSubscribed(CACHE_TTL_MS),
+            replay = 1
+        )
+
+    private val visibleTrackSummaries: SharedFlow<List<TrackSummary>> =
+        visibleTrackProjections.map { projections ->
             projections.map { it.toSummary() }
+        }.shareIn(
+            scope = computationScope,
+            started = SharingStarted.WhileSubscribed(CACHE_TTL_MS),
+            replay = 1
+        )
+
+    private val allTrackProjections: SharedFlow<List<TrackSummaryProjection>> =
+        trackDao.observeAllTrackProjections().shareIn(
+            scope = computationScope,
+            started = SharingStarted.WhileSubscribed(CACHE_TTL_MS),
+            replay = 1
+        )
+
+    override fun observeVisibleTracks(query: String): Flow<List<TrackSummary>> =
+        if (query.isEmpty()) {
+            visibleTrackSummaries
+        } else {
+            trackDao.observeVisibleTracks(query).map { projections ->
+                projections.map { it.toSummary() }
+            }.flowOn(Dispatchers.Default)
         }
 
     override fun observeAlbums(): Flow<List<AlbumSummary>> =
-        trackDao.observeVisibleTrackProjections().map { projections ->
+        visibleTrackProjections.map { projections ->
             projections.groupBy { it.albumKey }.map { (albumKey, tracks) ->
                 val first = tracks.first()
                 val albumName = tracks.firstNotNullOfOrNull { track ->
@@ -72,15 +108,15 @@ class LibraryRepositoryImpl @Inject constructor(
                     IcuTransliterator.transliterate(it)
                 }
             }
-        }
+        }.flowOn(Dispatchers.Default)
 
     override fun observeAlbumTracks(albumKey: String): Flow<List<TrackSummary>> =
-        trackDao.observeVisibleTrackProjections().map { projections ->
+        visibleTrackProjections.map { projections ->
             projections.filter { it.albumKey == albumKey }.map { it.toSummary() }
-        }
+        }.flowOn(Dispatchers.Default)
 
     override fun observeArtists(): Flow<List<ArtistSummary>> =
-        trackDao.observeVisibleTrackProjections().map { projections ->
+        visibleTrackProjections.map { projections ->
             val accumulators = LinkedHashMap<String, ArtistAccumulator>()
             for (track in projections) {
                 for (artist in track.artists) {
@@ -98,15 +134,15 @@ class LibraryRepositoryImpl @Inject constructor(
                     artworkUri = accumulator.artworkUri ?: accumulator.fallbackArtworkUri
                 )
             }.sortedBy { it.sortKey }
-        }
+        }.flowOn(Dispatchers.Default)
 
     override fun observeArtistTracks(artistName: String): Flow<List<TrackSummary>> =
-        trackDao.observeVisibleTrackProjections().map { projections ->
+        visibleTrackProjections.map { projections ->
             projections.filter { artistName in it.artists }.map { it.toSummary() }
-        }
+        }.flowOn(Dispatchers.Default)
 
     override fun observeFolders(): Flow<List<FolderSummary>> =
-        trackDao.observeVisibleTrackProjections().map { projections ->
+        visibleTrackProjections.map { projections ->
             projections.groupBy { it.relativePath }.map { (relativePath, tracks) ->
                 FolderSummary(
                     relativePath = relativePath,
@@ -114,17 +150,17 @@ class LibraryRepositoryImpl @Inject constructor(
                     trackCount = tracks.size
                 )
             }.sortedBy { it.relativePath.lowercase() }
-        }
+        }.flowOn(Dispatchers.Default)
 
     override fun observeFolderTracks(relativePath: String): Flow<List<TrackSummary>> =
-        trackDao.observeVisibleTrackProjections().map { projections ->
+        visibleTrackProjections.map { projections ->
             projections.filter { it.relativePath == relativePath }.map { it.toSummary() }
-        }
+        }.flowOn(Dispatchers.Default)
 
     override fun observePlaylists(): Flow<List<PlaylistSummary>> = combine(
         playlistDao.observePlaylists(),
         playlistDao.observeAllEntries(),
-        trackDao.observeAllTrackProjections()
+        allTrackProjections
     ) { playlists, entries, tracks ->
         val index = TrackIndex(tracks)
         val entriesByPlaylist = entries.groupBy { it.playlistId }
@@ -146,11 +182,11 @@ class LibraryRepositoryImpl @Inject constructor(
                 updatedAtMs = playlist.updatedAtMs
             )
         }
-    }
+    }.flowOn(Dispatchers.Default)
 
     override fun observePlaylistEntries(playlistId: Long): Flow<List<PlaylistEntry>> = combine(
         playlistDao.observeEntries(playlistId),
-        trackDao.observeAllTrackProjections()
+        allTrackProjections
     ) { entries, tracks ->
         val index = TrackIndex(tracks)
         entries.map { entry ->
@@ -164,7 +200,7 @@ class LibraryRepositoryImpl @Inject constructor(
                     ?.toSummary()
             )
         }
-    }
+    }.flowOn(Dispatchers.Default)
 
     override suspend fun getTrackDetail(fileId: Long): TrackDetail? = withContext(Dispatchers.IO) {
         trackDao.getEntity(fileId)?.toDetail()
@@ -324,6 +360,7 @@ class LibraryRepositoryImpl @Inject constructor(
     }
 
     companion object {
+        private const val CACHE_TTL_MS = 5_000L
         private const val DEFAULT_PLAYLIST_NAME = "New Playlist"
     }
 }
