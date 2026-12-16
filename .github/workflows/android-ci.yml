@@ -77,19 +77,19 @@ jobs:
         uses: gradle/actions/setup-gradle@v6.5.0
 
       - name: Spotless check
-        run: bash scripts/ci-gradle.sh spotless spotlessCheck :bridge-app:spotlessCheck
+        run: ./gradlew spotlessCheck :bridge-app:spotlessCheck --stacktrace
 
       - name: Unit tests
-        run: bash scripts/ci-gradle.sh tests testDebugUnitTest
+        run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Android lint
-        run: bash scripts/ci-gradle.sh lint lintDebug :bridge-app:lintDebug
+        run: ./gradlew lintDebug :bridge-app:lintDebug --stacktrace
 
       - name: Assemble release
-        run: bash scripts/ci-gradle.sh assemble assembleRelease
+        run: ./gradlew assembleRelease --stacktrace
 
       - name: Assemble bridge app release
-        run: bash scripts/ci-gradle.sh bridge-assemble :bridge-app:assembleRelease
+        run: ./gradlew :bridge-app:assembleRelease --stacktrace
 
       - name: Stage release APKs (main only)
         if: github.ref == 'refs/heads/main'
