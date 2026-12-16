@@ -45,7 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${APK_SIGN_KEYSTORE_BASE64:-}" ]; then
-            echo "Release signing variables are not configured; release build will be unsigned."
+            echo "::warning title=Release signing::APK_SIGN_KEYSTORE_BASE64 is not configured; release build will be unsigned."
             exit 0
           fi
           for name in APK_SIGN_KEYSTORE_PASSWORD APK_SIGN_KEY_ALIAS APK_SIGN_KEY_PASSWORD; do
@@ -58,6 +58,7 @@ jobs:
           printf '%s' "$APK_SIGN_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
           chmod 600 "$KEYSTORE_PATH"
           echo "APK_SIGN_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "::notice title=Release signing::Release signing keystore prepared."
 
       - name: Install Android platform
         run: |
