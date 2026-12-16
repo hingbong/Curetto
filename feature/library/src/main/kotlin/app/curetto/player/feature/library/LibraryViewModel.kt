@@ -1,0 +1,199 @@
+package app.curetto.player.feature.library
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.curetto.player.core.model.AlbumSummary
+import app.curetto.player.core.model.ArtistSummary
+import app.curetto.player.core.model.FolderSummary
+import app.curetto.player.core.model.LibraryRepository
+import app.curetto.player.core.model.PlayerGateway
+import app.curetto.player.core.model.PlaylistSummary
+import app.curetto.player.core.model.PreferencesRepository
+import app.curetto.player.core.model.ScanProgress
+import app.curetto.player.core.model.TrackSummary
+import app.curetto.player.core.model.UserPreferences
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.Locale
+import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class LibraryTab(val label: String) {
+    SONGS("歌曲"),
+    ALBUMS("专辑"),
+    ARTISTS("艺人"),
+    ALBUM_ARTISTS("专辑艺人"),
+    FOLDERS("文件夹"),
+    PLAYLISTS("歌单"),
+    GENRES("流派")
+}
+
+/** A genre name with the number of visible tracks carrying it (no genre repository exists). */
+data class GenreSummary(val name: String, val trackCount: Int)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@HiltViewModel
+class LibraryViewModel @Inject constructor(
+    private val libraryRepository: LibraryRepository,
+    preferencesRepository: PreferencesRepository,
+    private val playerGateway: PlayerGateway
+) : ViewModel() {
+
+    private val query = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = query.asStateFlow()
+
+    val preferences: StateFlow<UserPreferences> = preferencesRepository.observePreferences()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserPreferences())
+
+    val scanProgress: StateFlow<ScanProgress> = libraryRepository.observeScanProgress()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ScanProgress())
+
+    val albums: StateFlow<List<AlbumSummary>> = libraryRepository.observeAlbums()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val artists: StateFlow<List<ArtistSummary>> = libraryRepository.observeArtists()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val folders: StateFlow<List<FolderSummary>> = libraryRepository.observeFolders()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val playlists: StateFlow<List<PlaylistSummary>> = libraryRepository.observePlaylists()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** All visible tracks, unaffected by the search query, used for derived lists. */
+    val allTracks: StateFlow<List<TrackSummary>> = libraryRepository.observeVisibleTracks("")
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Visible tracks filtered by the search query and sorted by sortKey. */
+    val tracks: StateFlow<List<TrackSummary>> = query
+        .map { it.trim() }
+        .distinctUntilChanged()
+        .flatMapLatest { text -> libraryRepository.observeVisibleTracks(text) }
+        .map { list -> list.sortedBy { it.sortKey } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val albumArtists: StateFlow<List<ArtistSummary>> = allTracks
+        .map(::deriveAlbumArtists)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val genres: StateFlow<List<GenreSummary>> = allTracks
+        .map(::deriveGenres)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    fun onQueryChange(value: String) {
+        query.value = value
+    }
+
+    /** Plays tracks[index] of the currently displayed (query-filtered, sorted) song list. */
+    fun playAt(index: Int) {
+        val list = tracks.value
+        if (index !in list.indices) return
+        viewModelScope.launch { playerGateway.playTracks(list, index) }
+    }
+
+    fun playTracks(tracks: List<TrackSummary>, startIndex: Int) {
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            playerGateway.playTracks(tracks, startIndex.coerceIn(0, tracks.lastIndex))
+        }
+    }
+
+    fun enqueueNext(track: TrackSummary) {
+        viewModelScope.launch { playerGateway.enqueueNext(track) }
+    }
+
+    fun addToPlaylist(playlistId: Long, playlistName: String, track: TrackSummary) {
+        viewModelScope.launch {
+            runCatching { libraryRepository.addTracksToPlaylist(playlistId, listOf(track)) }
+                .onSuccess { _messages.tryEmit("已添加到「$playlistName」") }
+                .onFailure { _messages.tryEmit("添加到歌单失败") }
+        }
+    }
+
+    fun createPlaylistAndAdd(name: String, track: TrackSummary) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            runCatching {
+                val playlistId = libraryRepository.createPlaylist(trimmed)
+                libraryRepository.addTracksToPlaylist(playlistId, listOf(track))
+            }.onSuccess {
+                _messages.tryEmit("已创建「$trimmed」并添加歌曲")
+            }.onFailure {
+                _messages.tryEmit("新建歌单失败")
+            }
+        }
+    }
+
+    fun createPlaylist(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            runCatching { libraryRepository.createPlaylist(trimmed) }
+                .onSuccess { _messages.tryEmit("已创建歌单「$trimmed」") }
+                .onFailure { _messages.tryEmit("新建歌单失败") }
+        }
+    }
+
+    fun onPermissionGranted() {
+        triggerScan()
+    }
+
+    fun triggerScan() {
+        viewModelScope.launch {
+            runCatching { libraryRepository.triggerIncrementalScan() }
+                .onFailure { _messages.tryEmit("无法启动扫描") }
+        }
+    }
+}
+
+/** Album artists derived from the visible tracks' albumArtists lists, sorted by name. */
+internal fun deriveAlbumArtists(tracks: List<TrackSummary>): List<ArtistSummary> = tracks
+    .flatMap { track ->
+        track.albumArtists.asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .map { name -> name to track }
+            .toList()
+    }
+    .groupBy({ it.first }, { it.second })
+    .map { (name, artistTracks) ->
+        ArtistSummary(
+            name = name,
+            sortKey = name.lowercase(Locale.ROOT),
+            trackCount = artistTracks.size,
+            albumCount = artistTracks.map { it.albumKey }.distinct().size,
+            artworkUri = artistTracks.firstOrNull { it.hasArtwork }?.contentUri
+                ?: artistTracks.firstOrNull()?.contentUri
+        )
+    }
+    .sortedBy { it.sortKey }
+
+/** Genres derived from the visible tracks, sorted by name. */
+internal fun deriveGenres(tracks: List<TrackSummary>): List<GenreSummary> = tracks
+    .flatMap { track ->
+        track.genres.asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .map { name -> name to track }
+            .toList()
+    }
+    .groupBy({ it.first }, { it.second })
+    .map { (name, genreTracks) -> GenreSummary(name = name, trackCount = genreTracks.size) }
+    .sortedBy { it.name.lowercase(Locale.ROOT) }

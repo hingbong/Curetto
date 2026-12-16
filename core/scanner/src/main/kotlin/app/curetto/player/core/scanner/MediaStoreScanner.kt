@@ -1,0 +1,217 @@
+package app.curetto.player.core.scanner
+
+import android.content.ContentUris
+import android.content.Context
+import android.database.Cursor
+import android.os.Build
+import android.provider.MediaStore
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.Locale
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** One audio row read from MediaStore; optional columns are null on API 29. */
+data class MediaStoreTrack(
+    val fileId: Long,
+    val displayName: String,
+    val title: String?,
+    val artist: String?,
+    val album: String?,
+    val albumArtist: String?,
+    val genre: String?,
+    val year: Int?,
+    val trackNumber: Int?,
+    val discNumber: Int?,
+    val durationMs: Long,
+    val bitRate: Int?,
+    val relativePath: String,
+    val dateAddedSec: Long,
+    val dateModifiedSec: Long,
+    val sizeBytes: Long,
+    val mimeType: String?,
+    val contentUri: String
+)
+
+/**
+ * Queries MediaStore for the whitelisted audio files.
+ *
+ * The mandatory projection only uses columns available on API 29 (`_id`, `_display_name`,
+ * `title`, `artist`, `album`, `year`, `track`, `duration`, `relative_path`, `date_added`,
+ * `date_modified`, `_size`, `mime_type`). `genre`, `album_artist`, `disc_number` and `bitrate`
+ * are added only on API 30+ where they exist (and remain optional/tag-derived on API 29).
+ */
+@Singleton
+class MediaStoreScanner @Inject constructor(@ApplicationContext private val context: Context) {
+    fun queryTracks(whitelistPaths: List<String>): List<MediaStoreTrack> {
+        val prefixes = whitelistPaths
+            .mapNotNull { LibraryPathMatcher.normalizeDirectoryPrefix(it) }
+            .distinct()
+        if (prefixes.isEmpty()) return emptyList()
+        val projection = buildProjection()
+        val selection = buildSelection(prefixes)
+        val rows = ArrayList<MediaStoreTrack>()
+        context.contentResolver.query(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            selection.first,
+            selection.second,
+            null
+        )?.use { cursor ->
+            val idIndex = cursor.getColumnIndexOrThrow("_id")
+            val displayIndex = cursor.getColumnIndexOrThrow("_display_name")
+            val titleIndex = cursor.getColumnIndexOrThrow("title")
+            val artistIndex = cursor.getColumnIndexOrThrow("artist")
+            val albumIndex = cursor.getColumnIndexOrThrow("album")
+            val yearIndex = cursor.getColumnIndexOrThrow("year")
+            val trackIndex = cursor.getColumnIndexOrThrow("track")
+            val durationIndex = cursor.getColumnIndexOrThrow("duration")
+            val relativeIndex = cursor.getColumnIndexOrThrow("relative_path")
+            val dateAddedIndex = cursor.getColumnIndexOrThrow("date_added")
+            val dateModifiedIndex = cursor.getColumnIndexOrThrow("date_modified")
+            val sizeIndex = cursor.getColumnIndexOrThrow("_size")
+            val mimeIndex = cursor.getColumnIndexOrThrow("mime_type")
+            val genreIndex = cursor.getColumnIndex("genre")
+            val albumArtistIndex = cursor.getColumnIndex("album_artist")
+            val discIndex = cursor.getColumnIndex("disc_number")
+            val bitrateIndex = cursor.getColumnIndex("bitrate")
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(idIndex)
+                val displayName = cursor.getStringOrNull(displayIndex) ?: "track_$id"
+                rows.add(
+                    MediaStoreTrack(
+                        fileId = id,
+                        displayName = displayName,
+                        title = cursor.getStringOrNull(titleIndex),
+                        artist = cursor.getStringOrNull(artistIndex),
+                        album = cursor.getStringOrNull(albumIndex),
+                        albumArtist = cursor.getStringOrNull(albumArtistIndex),
+                        genre = cursor.getStringOrNull(genreIndex),
+                        year = cursor.getIntOrNull(yearIndex)?.takeIf { it > 0 },
+                        trackNumber = cursor.getIntOrNull(trackIndex)?.takeIf { it > 0 },
+                        discNumber = cursor.getIntOrNull(discIndex)?.takeIf { it > 0 },
+                        durationMs = cursor.getLongOrNull(durationIndex) ?: 0L,
+                        bitRate = cursor.getIntOrNull(bitrateIndex)?.takeIf { it > 0 },
+                        relativePath = cursor.getStringOrNull(relativeIndex) ?: "",
+                        dateAddedSec = cursor.getLongOrNull(dateAddedIndex) ?: 0L,
+                        dateModifiedSec = cursor.getLongOrNull(dateModifiedIndex) ?: 0L,
+                        sizeBytes = cursor.getLongOrNull(sizeIndex) ?: 0L,
+                        mimeType = cursor.getStringOrNull(mimeIndex),
+                        contentUri = ContentUris.withAppendedId(
+                            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                            id
+                        ).toString()
+                    )
+                )
+            }
+        }
+        return rows
+    }
+
+    /**
+     * Finds `.lrc` files under the whitelist folders. Returns a map of `directory|basename`
+     * (lowercase basename without extension) to content URI, or null when the Files collection
+     * could not be queried (for example missing permission), so the caller keeps old bindings.
+     */
+    @Suppress("DEPRECATION")
+    fun queryLrcFiles(whitelistPaths: List<String>): Map<String, String>? {
+        val prefixes = whitelistPaths
+            .mapNotNull { LibraryPathMatcher.normalizeDirectoryPrefix(it) }
+            .distinct()
+        if (prefixes.isEmpty()) return emptyMap()
+        return try {
+            val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            val projection = arrayOf("_id", "_display_name", "relative_path")
+            val allMatch = prefixes.any { it.isEmpty() }
+            val pathClause: String
+            val args: Array<String>
+            if (allMatch) {
+                pathClause = "1=1"
+                args = emptyArray()
+            } else {
+                pathClause = prefixes.joinToString(" OR ") {
+                    "relative_path LIKE ? ESCAPE '\\'"
+                }
+                args = prefixes.map { LibraryPathMatcher.likePattern(it) }.toTypedArray()
+            }
+            val selection = "_display_name LIKE '%.lrc' AND ($pathClause)"
+            val result = HashMap<String, String>()
+            context.contentResolver.query(
+                collection,
+                projection,
+                selection,
+                args,
+                null
+            )?.use { cursor ->
+                val idIndex = cursor.getColumnIndexOrThrow("_id")
+                val nameIndex = cursor.getColumnIndexOrThrow("_display_name")
+                val pathIndex = cursor.getColumnIndexOrThrow("relative_path")
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idIndex)
+                    val name = cursor.getStringOrNull(nameIndex) ?: continue
+                    val path = cursor.getStringOrNull(pathIndex) ?: continue
+                    val uri = ContentUris.withAppendedId(collection, id).toString()
+                    val key = lrcKey(path, name)
+                    if (!result.containsKey(key)) result[key] = uri
+                }
+            }
+            result
+        } catch (e: SecurityException) {
+            null
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+    }
+
+    fun lrcKey(relativePath: String, displayName: String): String {
+        val directory = LibraryPathMatcher.normalizeRelativePath(relativePath)
+        val baseName = displayName.substringBeforeLast('.').lowercase(Locale.ROOT)
+        return "$directory|$baseName"
+    }
+
+    private fun buildProjection(): Array<String> {
+        val columns = mutableListOf(
+            "_id",
+            "_display_name",
+            "title",
+            "artist",
+            "album",
+            "year",
+            "track",
+            "duration",
+            "relative_path",
+            "date_added",
+            "date_modified",
+            "_size",
+            "mime_type"
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            columns.add("genre")
+            columns.add("album_artist")
+            columns.add("disc_number")
+            columns.add("bitrate")
+        }
+        return columns.toTypedArray()
+    }
+
+    private fun buildSelection(prefixes: List<String>): Pair<String, Array<String>> {
+        val musicClause = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        if (prefixes.any { it.isEmpty() }) {
+            return musicClause to emptyArray()
+        }
+        val pathClause = prefixes.joinToString(" OR ") {
+            "relative_path LIKE ? ESCAPE '\\'"
+        }
+        val selection = "$musicClause AND relative_path IS NOT NULL AND ($pathClause)"
+        val args = prefixes.map { LibraryPathMatcher.likePattern(it) }.toTypedArray()
+        return selection to args
+    }
+
+    private fun Cursor.getStringOrNull(index: Int): String? =
+        if (index < 0 || isNull(index)) null else getString(index)
+
+    private fun Cursor.getLongOrNull(index: Int): Long? =
+        if (index < 0 || isNull(index)) null else getLong(index)
+
+    private fun Cursor.getIntOrNull(index: Int): Int? =
+        if (index < 0 || isNull(index)) null else getInt(index)
+}

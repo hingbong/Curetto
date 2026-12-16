@@ -1,0 +1,41 @@
+package app.curetto.player.core.database
+
+import androidx.room3.ColumnTypeConverters
+import androidx.room3.Database
+import androidx.room3.RoomDatabase
+import app.curetto.player.core.database.dao.FilterRuleDao
+import app.curetto.player.core.database.dao.PlayEventDao
+import app.curetto.player.core.database.dao.PlaylistDao
+import app.curetto.player.core.database.dao.TrackDao
+import app.curetto.player.core.database.dao.TrackOverrideDao
+import app.curetto.player.core.database.entity.FilterRuleEntity
+import app.curetto.player.core.database.entity.PlayEventEntity
+import app.curetto.player.core.database.entity.PlaylistEntity
+import app.curetto.player.core.database.entity.PlaylistTrackEntity
+import app.curetto.player.core.database.entity.TrackEntity
+import app.curetto.player.core.database.entity.TrackOverrideEntity
+
+@Database(
+    entities = [
+        TrackEntity::class,
+        PlaylistEntity::class,
+        PlaylistTrackEntity::class,
+        FilterRuleEntity::class,
+        TrackOverrideEntity::class,
+        PlayEventEntity::class
+    ],
+    version = 1,
+    exportSchema = false
+)
+@ColumnTypeConverters(StringListConverter::class)
+abstract class CurettoDatabase : RoomDatabase() {
+    abstract fun trackDao(): TrackDao
+
+    abstract fun playlistDao(): PlaylistDao
+
+    abstract fun filterRuleDao(): FilterRuleDao
+
+    abstract fun trackOverrideDao(): TrackOverrideDao
+
+    abstract fun playEventDao(): PlayEventDao
+}

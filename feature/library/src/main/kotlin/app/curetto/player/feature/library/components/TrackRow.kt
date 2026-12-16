@@ -1,0 +1,134 @@
+package app.curetto.player.feature.library.components
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.curetto.player.core.designsystem.component.HiResBadge
+import app.curetto.player.core.designsystem.format.formatArtists
+import app.curetto.player.core.designsystem.format.formatDurationMs
+import app.curetto.player.core.designsystem.image.CurettoArtwork
+import app.curetto.player.core.model.TrackSummary
+
+/** Standard song row: cover, title, artists, Hi-Res badge and duration. */
+@Composable
+internal fun TrackRow(
+    track: TrackSummary,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CurettoArtwork(
+            contentUri = track.contentUri,
+            albumKey = track.albumKey,
+            contentDescription = null,
+            modifier = Modifier.size(48.dp),
+            shape = RoundedCornerShape(12.dp)
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp)
+        ) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = formatArtists(track),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (track.isHiRes) {
+                    HiResBadge(modifier = Modifier.padding(start = 6.dp))
+                }
+            }
+        }
+        Text(
+            text = formatDurationMs(track.durationMs),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        trailing?.invoke()
+    }
+}
+
+/** Overflow menu for a song with "play next" and "add to playlist". */
+@Composable
+internal fun TrackOverflowMenu(
+    onEnqueueNext: () -> Unit,
+    modifier: Modifier = Modifier,
+    onAddToPlaylist: (() -> Unit)? = null
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = modifier) {
+        IconButton(onClick = { expanded = true }) {
+            Icon(imageVector = Icons.Filled.MoreVert, contentDescription = "更多操作")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text("下一首播放") },
+                onClick = {
+                    expanded = false
+                    onEnqueueNext()
+                },
+                leadingIcon = {
+                    Icon(imageVector = Icons.Filled.PlayArrow, contentDescription = null)
+                }
+            )
+            if (onAddToPlaylist != null) {
+                DropdownMenuItem(
+                    text = { Text("添加到歌单") },
+                    onClick = {
+                        expanded = false
+                        onAddToPlaylist()
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                            contentDescription = null
+                        )
+                    }
+                )
+            }
+        }
+    }
+}

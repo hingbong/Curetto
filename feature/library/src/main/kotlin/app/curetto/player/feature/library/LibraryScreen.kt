@@ -1,0 +1,310 @@
+package app.curetto.player.feature.library
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.curetto.player.core.model.ScanProgress
+import app.curetto.player.core.model.TrackSummary
+import app.curetto.player.feature.library.components.AddToPlaylistDialog
+
+/**
+ * Top-level library destination with chips for 歌曲 / 专辑 / 艺人 / 专辑艺人 / 文件夹 / 歌单 / 流派.
+ *
+ * The app root is expected to show this as the list pane of a Nav3 list-detail scene and open the
+ * detail screens for the keys built from these callbacks.
+ */
+@Composable
+fun LibraryScreen(
+    onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+    onOpenFolder: (String) -> Unit,
+    onOpenPlaylist: (Long) -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val viewModel: LibraryViewModel = hiltViewModel()
+    val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+    val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
+    val albums by viewModel.albums.collectAsStateWithLifecycle()
+    val artists by viewModel.artists.collectAsStateWithLifecycle()
+    val albumArtists by viewModel.albumArtists.collectAsStateWithLifecycle()
+    val folders by viewModel.folders.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val genres by viewModel.genres.collectAsStateWithLifecycle()
+    val preferences by viewModel.preferences.collectAsStateWithLifecycle()
+    val scanProgress by viewModel.scanProgress.collectAsStateWithLifecycle()
+    val query by viewModel.searchQuery.collectAsStateWithLifecycle()
+
+    var selectedTab by rememberSaveable { mutableStateOf(LibraryTab.SONGS) }
+    var addToPlaylistTarget by remember { mutableStateOf<TrackSummary?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(viewModel, snackbarHostState) {
+        viewModel.messages.collect { message -> snackbarHostState.showSnackbar(message) }
+    }
+    val gridMinSize = preferences.gridDensity.gridCellMinSize()
+
+    Scaffold(
+        modifier = modifier,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            Text(
+                text = "曲库",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
+            )
+            OutlinedTextField(
+                value = query,
+                onValueChange = viewModel::onQueryChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                singleLine = true,
+                placeholder = { Text("搜索歌曲") },
+                leadingIcon = {
+                    Icon(imageVector = Icons.Filled.Search, contentDescription = null)
+                },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { viewModel.onQueryChange("") }) {
+                            Icon(imageVector = Icons.Filled.Clear, contentDescription = "清除搜索")
+                        }
+                    }
+                } else {
+                    null
+                }
+            )
+            LibraryTabChips(selected = selectedTab, onSelect = { selectedTab = it })
+            Box(modifier = Modifier.fillMaxSize()) {
+                if (allTracks.isEmpty()) {
+                    EmptyLibraryCard(
+                        scanProgress = scanProgress,
+                        onTriggerScan = viewModel::triggerScan,
+                        onOpenSettings = onOpenSettings,
+                        onPermissionGranted = viewModel::onPermissionGranted,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp)
+                    )
+                } else {
+                    when (selectedTab) {
+                        LibraryTab.SONGS -> SongsTab(
+                            tracks = tracks,
+                            query = query,
+                            onPlay = viewModel::playAt,
+                            onEnqueueNext = viewModel::enqueueNext,
+                            onAddToPlaylist = { track -> addToPlaylistTarget = track }
+                        )
+                        LibraryTab.ALBUMS -> AlbumsTab(
+                            albums = albums,
+                            gridMinSize = gridMinSize,
+                            onOpenAlbum = onOpenAlbum
+                        )
+                        LibraryTab.ARTISTS -> ArtistsTab(
+                            artists = artists,
+                            gridMinSize = gridMinSize,
+                            onOpenArtist = onOpenArtist
+                        )
+                        LibraryTab.ALBUM_ARTISTS -> ArtistsTab(
+                            artists = albumArtists,
+                            gridMinSize = gridMinSize,
+                            onOpenArtist = onOpenArtist
+                        )
+                        LibraryTab.FOLDERS -> FoldersTab(
+                            folders = folders,
+                            onOpenFolder = onOpenFolder
+                        )
+                        LibraryTab.PLAYLISTS -> PlaylistsTab(
+                            playlists = playlists,
+                            gridMinSize = gridMinSize,
+                            onOpenPlaylist = onOpenPlaylist,
+                            onCreatePlaylist = viewModel::createPlaylist
+                        )
+                        LibraryTab.GENRES -> GenresTab(
+                            genres = genres,
+                            allTracks = allTracks,
+                            onPlayTracks = viewModel::playTracks
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val target = addToPlaylistTarget
+    if (target != null) {
+        AddToPlaylistDialog(
+            playlists = playlists,
+            onDismiss = { addToPlaylistTarget = null },
+            onSelectPlaylist = { playlistId ->
+                val playlistName = playlists.firstOrNull { it.id == playlistId }?.name ?: "歌单"
+                addToPlaylistTarget = null
+                viewModel.addToPlaylist(playlistId, playlistName, target)
+            },
+            onCreatePlaylist = { name ->
+                addToPlaylistTarget = null
+                viewModel.createPlaylistAndAdd(name, target)
+            }
+        )
+    }
+}
+
+@Composable
+private fun LibraryTabChips(selected: LibraryTab, onSelect: (LibraryTab) -> Unit) {
+    LazyRow(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(items = LibraryTab.entries.toList(), key = { it.name }) { tab ->
+            FilterChip(
+                selected = tab == selected,
+                onClick = { onSelect(tab) },
+                label = { Text(tab.label) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyLibraryCard(
+    scanProgress: ScanProgress,
+    onTriggerScan: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onPermissionGranted: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val permission = remember { audioReadPermission() }
+    var hasPermission by remember { mutableStateOf(hasAudioPermission(context, permission)) }
+    val launcher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            val nowGranted = granted || hasAudioPermission(context, permission)
+            hasPermission = nowGranted
+            if (nowGranted) onPermissionGranted()
+        }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        hasPermission = hasAudioPermission(context, permission)
+    }
+    Card(modifier = modifier) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.LibraryMusic,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+            Text(text = "曲库还是空的", style = MaterialTheme.typography.titleLarge)
+            Text(
+                text = "Curetto 需要读取本机音频，并扫描白名单目录里的音乐文件。默认白名单是 Music/sync/。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (!hasPermission) {
+                Button(onClick = { launcher.launch(permission) }) {
+                    Text("授予媒体访问权限")
+                }
+                TextButton(onClick = onOpenSettings) {
+                    Text("先设置白名单目录")
+                }
+            } else {
+                Text(
+                    text = "权限已授予。若曲库仍为空，请确认白名单目录里有音乐文件，然后重新扫描。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(onClick = onTriggerScan, enabled = !scanProgress.isScanning) {
+                        Text(if (scanProgress.isScanning) "扫描中…" else "重新扫描")
+                    }
+                    OutlinedButton(onClick = onOpenSettings) {
+                        Text("重新选择音乐目录")
+                    }
+                }
+            }
+            if (scanProgress.isScanning) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text(
+                    text = "已扫描 ${scanProgress.scannedCount} / ${scanProgress.totalFound}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            val error = scanProgress.lastScanError
+            if (!error.isNullOrBlank()) {
+                Text(
+                    text = "扫描失败：$error",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+    }
+}
+
+@Suppress("DEPRECATION")
+private fun audioReadPermission(): String =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+
+private fun hasAudioPermission(context: Context, permission: String): Boolean =
+    ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED

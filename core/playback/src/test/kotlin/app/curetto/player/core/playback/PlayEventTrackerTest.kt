@@ -1,0 +1,242 @@
+package app.curetto.player.core.playback
+
+import app.curetto.player.core.model.PlayEventRecord
+import java.time.Instant
+import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlayEventTrackerTest {
+    private val fixedZone = ZoneId.of("UTC")
+    private var elapsedMs = 0L
+    private var wallMs = Instant.parse("2026-01-15T22:30:00Z").toEpochMilli()
+    private val records = mutableListOf<PlayEventRecord>()
+    private var uuidCounter = 0
+
+    private fun newTracker(): PlayEventTracker = PlayEventTracker(
+        elapsedRealtimeMs = { elapsedMs },
+        currentTimeMs = { wallMs },
+        onRecord = { record -> records += record },
+        zoneId = fixedZone,
+        newEventUuid = {
+            uuidCounter += 1
+            "event-$uuidCounter"
+        }
+    )
+
+    private fun advance(millis: Long) {
+        elapsedMs += millis
+        wallMs += millis
+    }
+
+    private fun snapshot(
+        fingerprint: String = "fp-track-a",
+        semanticKey: String = "semantic-a",
+        title: String = "Track A",
+        albumKey: String = "album-a",
+        albumName: String = "Album A",
+        artists: List<String> = listOf("Artist A"),
+        durationMs: Long = 180_000L,
+        isHiRes: Boolean = true
+    ): PlaybackTrackSnapshot = PlaybackTrackSnapshot(
+        trackFingerprint = fingerprint,
+        semanticKey = semanticKey,
+        title = title,
+        albumKey = albumKey,
+        albumName = albumName,
+        artists = artists,
+        durationMs = durationMs,
+        isHiRes = isHiRes
+    )
+
+    @Test
+    fun `paused time is excluded and one event is recorded`() {
+        val tracker = newTracker()
+        val trackA = snapshot()
+        val trackB = snapshot(fingerprint = "fp-track-b", semanticKey = "semantic-b", title = "B")
+        tracker.onTrackChanged(trackA)
+        tracker.onPlayingChanged(true)
+        advance(10_000L)
+        tracker.onPlayingChanged(false)
+        advance(60_000L)
+        tracker.onPlayingChanged(true)
+        advance(25_000L)
+        tracker.onTrackChanged(trackB)
+
+        assertEquals(1, records.size)
+        val record = records.single()
+        assertEquals("event-1", record.eventUuid)
+        assertEquals("fp-track-a", record.trackFingerprint)
+        assertEquals("semantic-a", record.semanticKey)
+        assertEquals("Track A", record.titleSnapshot)
+        assertEquals("album-a", record.albumKeySnapshot)
+        assertEquals("Album A", record.albumNameSnapshot)
+        assertEquals(listOf("Artist A"), record.artistsSnapshot)
+        assertEquals(35_000L, record.listenedMs)
+        assertEquals(180_000L, record.trackDurationMs)
+        assertTrue(record.isValidPlay)
+        assertTrue(record.isHiRes)
+        assertEquals(22, record.hourOfDay)
+        assertEquals(
+            Instant.parse("2026-01-15T22:30:00Z").toEpochMilli(),
+            record.startedAtMs
+        )
+
+        advance(10_000L)
+        tracker.onDestroy()
+        assertEquals(2, records.size)
+        val second = records[1]
+        assertEquals("fp-track-b", second.trackFingerprint)
+        assertEquals(10_000L, second.listenedMs)
+        assertFalse(second.isValidPlay)
+    }
+
+    @Test
+    fun `repeated seeks neither split the session nor add position jumps`() {
+        val tracker = newTracker()
+        tracker.onTrackChanged(snapshot())
+        tracker.onPlayingChanged(true)
+        advance(5_000L)
+        tracker.onSeek()
+        tracker.onSeek()
+        advance(3_000L)
+        tracker.onSeek()
+        tracker.onTrackChanged(null)
+
+        assertEquals(1, records.size)
+        assertEquals(8_000L, records.single().listenedMs)
+        assertFalse(records.single().isValidPlay)
+    }
+
+    @Test
+    fun `short track becomes valid at eighty percent listened`() {
+        val tracker = newTracker()
+        tracker.onTrackChanged(snapshot(durationMs = 20_000L))
+        tracker.onPlayingChanged(true)
+        advance(16_000L)
+        tracker.onPlaybackStopped()
+
+        assertEquals(1, records.size)
+        assertTrue(records.single().isValidPlay)
+        assertEquals(16_000L, records.single().listenedMs)
+    }
+
+    @Test
+    fun `short track below eighty percent is recorded as invalid`() {
+        val tracker = newTracker()
+        tracker.onTrackChanged(snapshot(durationMs = 20_000L))
+        tracker.onPlayingChanged(true)
+        advance(15_999L)
+        tracker.onPlaybackStopped()
+
+        assertEquals(1, records.size)
+        assertFalse(records.single().isValidPlay)
+    }
+
+    @Test
+    fun `zero listened sessions are skipped`() {
+        val tracker = newTracker()
+        tracker.onTrackChanged(snapshot())
+        tracker.onPlaybackStopped()
+        tracker.onDestroy()
+        tracker.onPlayingChanged(true)
+        tracker.onPlayingChanged(false)
+
+        assertTrue(records.isEmpty())
+    }
+
+    @Test
+    fun `finalizing repeatedly records the session exactly once`() {
+        val tracker = newTracker()
+        tracker.onTrackChanged(snapshot())
+        tracker.onPlayingChanged(true)
+        advance(31_000L)
+        tracker.onPlaybackStopped()
+        tracker.onPlaybackStopped()
+        tracker.onDestroy()
+        tracker.onPlayingChanged(false)
+        tracker.onDestroy()
+
+        assertEquals(1, records.size)
+        assertEquals(31_000L, records.single().listenedMs)
+        assertTrue(records.single().isValidPlay)
+    }
+
+    @Test
+    fun `each natural transition starts a fresh session`() {
+        val tracker = newTracker()
+        val trackA = snapshot()
+        val trackB = snapshot(fingerprint = "fp-track-b", semanticKey = "semantic-b", title = "B")
+        tracker.onTrackChanged(trackA)
+        tracker.onPlayingChanged(true)
+        advance(31_000L)
+        tracker.onTrackChanged(trackB)
+        advance(31_000L)
+        tracker.onTrackChanged(trackA)
+        advance(31_000L)
+        tracker.onDestroy()
+
+        assertEquals(3, records.size)
+        assertEquals(
+            listOf("fp-track-a", "fp-track-b", "fp-track-a"),
+            records.map { it.trackFingerprint }
+        )
+        assertEquals(listOf("event-1", "event-2", "event-3"), records.map { it.eventUuid })
+        assertTrue(records.all { it.listenedMs == 31_000L })
+        assertTrue(records.all { it.isValidPlay })
+    }
+
+    @Test
+    fun `session start time is when playback actually starts`() {
+        val tracker = newTracker()
+        val selectionWallMs = wallMs
+        tracker.onTrackChanged(snapshot())
+        advance(5_000L)
+        tracker.onPlayingChanged(true)
+        advance(30_000L)
+        tracker.onDestroy()
+
+        assertEquals(1, records.size)
+        assertEquals(selectionWallMs + 5_000L, records.single().startedAtMs)
+        assertEquals(30_000L, records.single().listenedMs)
+    }
+
+    @Test
+    fun `resuming after playback stopped opens a new session`() {
+        val tracker = newTracker()
+        tracker.onTrackChanged(snapshot())
+        tracker.onPlayingChanged(true)
+        advance(31_000L)
+        tracker.onPlaybackStopped()
+        tracker.onPlayingChanged(false)
+        tracker.onPlayingChanged(true)
+        advance(4_000L)
+        tracker.onDestroy()
+
+        assertEquals(2, records.size)
+        assertEquals(31_000L, records[0].listenedMs)
+        assertTrue(records[0].isValidPlay)
+        assertEquals(4_000L, records[1].listenedMs)
+        assertFalse(records[1].isValidPlay)
+    }
+
+    @Test
+    fun `last snapshot metadata is used for the event`() {
+        val tracker = newTracker()
+        tracker.onTrackChanged(
+            snapshot(
+                artists = listOf("アーティスト", "Second Artist"),
+                isHiRes = false
+            )
+        )
+        tracker.onPlayingChanged(true)
+        advance(30_000L)
+        tracker.onDestroy()
+
+        val record = records.single()
+        assertEquals(listOf("アーティスト", "Second Artist"), record.artistsSnapshot)
+        assertFalse(record.isHiRes)
+    }
+}

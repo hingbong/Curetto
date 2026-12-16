@@ -1,0 +1,627 @@
+package app.curetto.player.core.stats
+
+import app.curetto.player.core.model.StatsPeriod
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StatsCalculatorTest {
+    @Test
+    fun `invalid events are excluded from every metric`() {
+        val events = listOf(
+            buildEvent(
+                fingerprint = "fp-a",
+                uuid = "a-valid",
+                albumKeySnapshot = "album-1",
+                albumNameSnapshot = "Album 1",
+                artistsSnapshot = listOf("Artist A"),
+                startedAtMs = 1_000L,
+                hourOfDay = 9,
+                listenedMs = 60_000L,
+                isHiRes = true
+            ),
+            buildEvent(
+                fingerprint = "fp-a",
+                uuid = "a-invalid",
+                startedAtMs = 2_000L,
+                hourOfDay = 23,
+                listenedMs = 900_000L,
+                isValidPlay = false,
+                isHiRes = false
+            ),
+            buildEvent(
+                fingerprint = "fp-b",
+                uuid = "b-invalid",
+                albumKeySnapshot = "album-2",
+                startedAtMs = 3_000L,
+                hourOfDay = 20,
+                listenedMs = 500_000L,
+                isValidPlay = false
+            )
+        )
+        val tracks = listOf(
+            buildTrack(
+                fileId = 1L,
+                fingerprint = "fp-a",
+                semanticKey = "sem-a",
+                albumKey = "album-1",
+                albumName = "Album 1"
+            ),
+            buildTrack(
+                fileId = 2L,
+                fingerprint = "fp-b",
+                semanticKey = "sem-b",
+                albumKey = "album-2",
+                albumName = "Album 2"
+            )
+        )
+
+        val report = StatsCalculator.calculate(
+            period = StatsPeriod.Last7Days,
+            events = events,
+            currentTracks = tracks,
+            generatedAtMs = 777L
+        )
+
+        assertEquals(StatsPeriod.Last7Days, report.period)
+        assertEquals(777L, report.generatedAtMs)
+        assertEquals(60_000L, report.totalListenedMs)
+        assertEquals(1, report.totalValidPlays)
+        assertEquals(1, report.distinctTracksPlayed)
+        assertEquals(1f, report.hiResPlayRatio, 0.0001f)
+        assertEquals("07:00 - 10:00", report.peakHourRangeLabel)
+
+        assertEquals(1, report.topTracks.size)
+        val topTrack = report.topTracks.single()
+        assertEquals("fp-a", topTrack.trackFingerprint)
+        assertEquals(1, topTrack.validPlayCount)
+        assertEquals(60_000L, topTrack.totalListenedMs)
+        assertNotNull(topTrack.resolvedTrack)
+        assertEquals(1L, topTrack.resolvedTrack?.fileId)
+
+        assertEquals(1, report.topArtists.size)
+        val topArtist = report.topArtists.single()
+        assertEquals("Artist A", topArtist.artistName)
+        assertEquals(1, topArtist.validPlayCount)
+        assertEquals(60_000L, topArtist.totalListenedMs)
+        assertNull(topArtist.artworkUri)
+
+        assertEquals(1, report.topAlbums.size)
+        val topAlbum = report.topAlbums.single()
+        assertEquals("album-1", topAlbum.albumKey)
+        assertEquals("Album 1", topAlbum.albumName)
+        assertEquals(1, topAlbum.validPlayCount)
+        assertEquals(1, topAlbum.distinctTracksPlayed)
+        assertEquals(60_000L, topAlbum.totalListenedMs)
+    }
+
+    @Test
+    fun `top tracks sort by valid plays then listened time then title`() {
+        val events = listOf(
+            buildEvent(
+                "fp-c",
+                uuid = "c-1",
+                titleSnapshot = "Alpha",
+                startedAtMs = 1,
+                listenedMs = 60_000
+            ),
+            buildEvent(
+                "fp-c",
+                uuid = "c-2",
+                titleSnapshot = "Alpha",
+                startedAtMs = 2,
+                listenedMs = 60_000
+            ),
+            buildEvent(
+                "fp-b",
+                uuid = "b-1",
+                titleSnapshot = "Beta",
+                startedAtMs = 3,
+                listenedMs = 50_000
+            ),
+            buildEvent(
+                "fp-b",
+                uuid = "b-2",
+                titleSnapshot = "Beta",
+                startedAtMs = 4,
+                listenedMs = 50_000
+            ),
+            buildEvent(
+                "fp-a",
+                uuid = "a-1",
+                titleSnapshot = "Zeta",
+                startedAtMs = 5,
+                listenedMs = 30_000
+            ),
+            buildEvent(
+                "fp-a",
+                uuid = "a-2",
+                titleSnapshot = "Zeta",
+                startedAtMs = 6,
+                listenedMs = 40_000
+            ),
+            buildEvent(
+                "fp-d",
+                uuid = "d-1",
+                titleSnapshot = "Delta",
+                startedAtMs = 7,
+                listenedMs = 200_000
+            ),
+            buildEvent(
+                "fp-e",
+                uuid = "e-1",
+                titleSnapshot = "Echo",
+                startedAtMs = 8,
+                listenedMs = 200_000
+            ),
+            buildEvent(
+                "fp-f",
+                uuid = "f-1",
+                titleSnapshot = "Foxtrot",
+                startedAtMs = 9,
+                listenedMs = 10_000
+            )
+        )
+
+        val report = StatsCalculator.calculate(
+            period = StatsPeriod.AllTime,
+            events = events,
+            currentTracks = emptyList(),
+            generatedAtMs = 0L
+        )
+
+        assertEquals(
+            listOf("Alpha", "Beta", "Zeta", "Delta", "Echo"),
+            report.topTracks.map { it.title }
+        )
+        assertEquals(
+            listOf(2, 2, 2, 1, 1),
+            report.topTracks.map { it.validPlayCount }
+        )
+        assertEquals(
+            listOf(120_000L, 100_000L, 70_000L, 200_000L, 200_000L),
+            report.topTracks.map { it.totalListenedMs }
+        )
+        assertTrue(report.topTracks.none { it.title == "Foxtrot" })
+        assertEquals(9, report.totalValidPlays)
+        assertEquals(700_000L, report.totalListenedMs)
+        assertEquals(6, report.distinctTracksPlayed)
+    }
+
+    @Test
+    fun `top artists split snapshots and fall back to unknown artist`() {
+        val events = listOf(
+            buildEvent(
+                "fp-1",
+                uuid = "e1",
+                artistsSnapshot = listOf("A", "B"),
+                startedAtMs = 1,
+                listenedMs = 60_000
+            ),
+            buildEvent(
+                "fp-2",
+                uuid = "e2",
+                artistsSnapshot = listOf("A", "A"),
+                startedAtMs = 2,
+                listenedMs = 40_000
+            ),
+            buildEvent(
+                "fp-3",
+                uuid = "e3",
+                artistsSnapshot = emptyList(),
+                startedAtMs = 3,
+                listenedMs = 50_000
+            ),
+            buildEvent(
+                "fp-4",
+                uuid = "e4",
+                artistsSnapshot = listOf("B", "C"),
+                startedAtMs = 4,
+                listenedMs = 50_000
+            )
+        )
+
+        val report = StatsCalculator.calculate(
+            period = StatsPeriod.AllTime,
+            events = events,
+            currentTracks = emptyList(),
+            generatedAtMs = 0L
+        )
+
+        assertEquals(
+            listOf("B", "A", "C", "Unknown Artist"),
+            report.topArtists.map { it.artistName }
+        )
+        assertEquals(listOf(2, 2, 1, 1), report.topArtists.map { it.validPlayCount })
+        assertEquals(
+            listOf(110_000L, 100_000L, 50_000L, 50_000L),
+            report.topArtists.map { it.totalListenedMs }
+        )
+        assertTrue(report.topArtists.all { it.artworkUri == null })
+    }
+
+    @Test
+    fun `top artists are limited to five`() {
+        val events = listOf(
+            buildEvent(
+                "fp-1",
+                artistsSnapshot = listOf("A", "B", "C", "D", "E", "F"),
+                listenedMs = 30_000
+            )
+        )
+
+        val report = StatsCalculator.calculate(
+            period = StatsPeriod.AllTime,
+            events = events,
+            currentTracks = emptyList(),
+            generatedAtMs = 0L
+        )
+
+        assertEquals(listOf("A", "B", "C", "D", "E"), report.topArtists.map { it.artistName })
+    }
+
+    @Test
+    fun `top albums require two tracks unless the library album has one track`() {
+        val events = listOf(
+            buildEvent(
+                "fp-s",
+                uuid = "s1",
+                albumKeySnapshot = "album-single",
+                albumNameSnapshot = "Single Album",
+                artistsSnapshot = listOf("Artist S"),
+                startedAtMs = 1,
+                listenedMs = 30_000
+            ),
+            buildEvent(
+                "fp-s",
+                uuid = "s2",
+                albumKeySnapshot = "album-single",
+                albumNameSnapshot = "Single Album",
+                artistsSnapshot = listOf("Artist S"),
+                startedAtMs = 2,
+                listenedMs = 40_000
+            ),
+            buildEvent(
+                "fp-m1",
+                uuid = "m1",
+                albumKeySnapshot = "album-multi",
+                albumNameSnapshot = "Multi Album",
+                artistsSnapshot = listOf("Artist M"),
+                startedAtMs = 3,
+                listenedMs = 50_000
+            ),
+            buildEvent(
+                "fp-m2",
+                uuid = "m2",
+                albumKeySnapshot = "album-multi",
+                albumNameSnapshot = "Multi Album",
+                artistsSnapshot = listOf("Artist M"),
+                startedAtMs = 4,
+                listenedMs = 60_000
+            ),
+            buildEvent(
+                "fp-m2",
+                uuid = "m-invalid",
+                albumKeySnapshot = "album-multi",
+                albumNameSnapshot = "Multi Album",
+                artistsSnapshot = listOf("Artist M"),
+                startedAtMs = 5,
+                listenedMs = 100_000,
+                isValidPlay = false
+            ),
+            buildEvent(
+                "fp-x",
+                uuid = "x1",
+                albumKeySnapshot = "album-missing",
+                albumNameSnapshot = "Missing Album",
+                startedAtMs = 6,
+                listenedMs = 90_000
+            ),
+            buildEvent(
+                "fp-q1",
+                uuid = "q1",
+                albumKeySnapshot = "album-two",
+                albumNameSnapshot = "Two Album",
+                startedAtMs = 7,
+                listenedMs = 200_000
+            ),
+            buildEvent(
+                "fp-p1",
+                uuid = "p1",
+                albumKeySnapshot = "album-third",
+                albumNameSnapshot = "Third Album",
+                startedAtMs = 8,
+                listenedMs = 20_000
+            ),
+            buildEvent(
+                "fp-p2",
+                uuid = "p2",
+                albumKeySnapshot = "album-third",
+                albumNameSnapshot = "Third Album",
+                startedAtMs = 9,
+                listenedMs = 20_000
+            )
+        )
+        val tracks = listOf(
+            buildTrack(1L, fingerprint = "fp-s", semanticKey = "sem-s", albumKey = "album-single"),
+            buildTrack(2L, fingerprint = "fp-m1", semanticKey = "sem-m1", albumKey = "album-multi"),
+            buildTrack(3L, fingerprint = "fp-m2", semanticKey = "sem-m2", albumKey = "album-multi"),
+            buildTrack(4L, fingerprint = "fp-q1", semanticKey = "sem-q1", albumKey = "album-two"),
+            buildTrack(5L, fingerprint = "fp-q2", semanticKey = "sem-q2", albumKey = "album-two"),
+            buildTrack(6L, fingerprint = "fp-p1", semanticKey = "sem-p1", albumKey = "album-third"),
+            buildTrack(7L, fingerprint = "fp-p2", semanticKey = "sem-p2", albumKey = "album-third")
+        )
+
+        val report = StatsCalculator.calculate(
+            period = StatsPeriod.AllTime,
+            events = events,
+            currentTracks = tracks,
+            generatedAtMs = 0L
+        )
+
+        assertEquals(
+            listOf("album-multi", "album-single", "album-third"),
+            report.topAlbums.map { it.albumKey }
+        )
+        val multi = report.topAlbums[0]
+        assertEquals("Multi Album", multi.albumName)
+        assertEquals(2, multi.distinctTracksPlayed)
+        assertEquals(2, multi.validPlayCount)
+        assertEquals(110_000L, multi.totalListenedMs)
+
+        val single = report.topAlbums[1]
+        assertEquals("album-single", single.albumKey)
+        assertEquals(1, single.distinctTracksPlayed)
+        assertEquals(2, single.validPlayCount)
+        assertEquals(70_000L, single.totalListenedMs)
+
+        val third = report.topAlbums[2]
+        assertEquals("album-third", third.albumKey)
+        assertEquals(2, third.distinctTracksPlayed)
+        assertEquals(40_000L, third.totalListenedMs)
+    }
+
+    @Test
+    fun `latest event snapshot and resolved track drive the rankings`() {
+        val events = listOf(
+            buildEvent(
+                "fp-a",
+                uuid = "a1",
+                semanticKey = "sem-a",
+                titleSnapshot = "First Title",
+                albumKeySnapshot = "album-a",
+                albumNameSnapshot = "First Album",
+                artistsSnapshot = listOf("Latest Artist", "Featured"),
+                startedAtMs = 1_000,
+                listenedMs = 10_000
+            ),
+            buildEvent(
+                "fp-a",
+                uuid = "a2",
+                semanticKey = "sem-a",
+                titleSnapshot = "Latest Title",
+                albumKeySnapshot = "album-a",
+                albumNameSnapshot = "Latest Album",
+                artistsSnapshot = listOf("Latest Artist", "Featured"),
+                startedAtMs = 2_000,
+                listenedMs = 30_000
+            ),
+            buildEvent(
+                "fp-deleted",
+                uuid = "b1",
+                semanticKey = "sem-fallback",
+                titleSnapshot = "Fallback Title",
+                albumKeySnapshot = "album-b",
+                albumNameSnapshot = "Fallback Album",
+                artistsSnapshot = listOf("Fallback Artist"),
+                startedAtMs = 3_000,
+                listenedMs = 50_000
+            ),
+            buildEvent(
+                "fp-noart",
+                uuid = "d1",
+                semanticKey = "sem-noart",
+                titleSnapshot = "No Art Title",
+                albumKeySnapshot = "album-c",
+                albumNameSnapshot = "No Art Album",
+                artistsSnapshot = listOf("No Art Artist"),
+                startedAtMs = 4_000,
+                listenedMs = 20_000
+            ),
+            buildEvent(
+                "fp-gone",
+                uuid = "c1",
+                semanticKey = "sem-gone",
+                titleSnapshot = "Gone Title",
+                albumKeySnapshot = "album-gone",
+                albumNameSnapshot = "Gone Album",
+                artistsSnapshot = listOf("Gone Artist"),
+                startedAtMs = 5_000,
+                listenedMs = 60_000
+            )
+        )
+        val tracks = listOf(
+            buildTrack(
+                10L,
+                fingerprint = "fp-a",
+                semanticKey = "sem-a",
+                albumKey = "album-a",
+                hasArtwork = true,
+                contentUri = "content://art/a"
+            ),
+            buildTrack(
+                11L,
+                fingerprint = "fp-g",
+                semanticKey = "sem-fallback",
+                albumKey = "album-b",
+                hasArtwork = true,
+                contentUri = "content://art/b"
+            ),
+            buildTrack(
+                12L,
+                fingerprint = "fp-noart",
+                semanticKey = "sem-noart",
+                albumKey = "album-c",
+                hasArtwork = false,
+                contentUri = "content://art/c"
+            )
+        )
+
+        val report = StatsCalculator.calculate(
+            period = StatsPeriod.AllTime,
+            events = events,
+            currentTracks = tracks,
+            generatedAtMs = 0L
+        )
+
+        assertEquals("Latest Title", report.topTracks[0].title)
+        assertEquals("Latest Artist, Featured", report.topTracks[0].artistDisplay)
+        assertEquals("Latest Album", report.topTracks[0].albumName)
+        assertEquals(2, report.topTracks[0].validPlayCount)
+        assertEquals(40_000L, report.topTracks[0].totalListenedMs)
+        assertEquals(10L, report.topTracks[0].resolvedTrack?.fileId)
+        assertEquals(
+            listOf("fp-gone", "fp-deleted", "fp-noart"),
+            report.topTracks.drop(1).map { it.trackFingerprint }
+        )
+        assertNull(report.topTracks[1].resolvedTrack)
+        assertEquals(11L, report.topTracks[2].resolvedTrack?.fileId)
+        assertEquals("Fallback Title", report.topTracks[2].title)
+        assertEquals(12L, report.topTracks[3].resolvedTrack?.fileId)
+        assertNull(report.topTracks[3].resolvedTrack?.takeIf { it.hasArtwork })
+
+        val artists = report.topArtists.associateBy { it.artistName }
+        val featured = artists.getValue("Featured")
+        assertEquals(2, featured.validPlayCount)
+        assertEquals(40_000L, featured.totalListenedMs)
+        assertEquals("content://art/a", featured.artworkUri)
+        assertEquals("content://art/a", artists.getValue("Latest Artist").artworkUri)
+        assertEquals("content://art/b", artists.getValue("Fallback Artist").artworkUri)
+        assertNull(artists.getValue("No Art Artist").artworkUri)
+        assertNull(artists.getValue("Gone Artist").artworkUri)
+
+        assertEquals(
+            listOf("album-b", "album-a", "album-c"),
+            report.topAlbums.map { it.albumKey }
+        )
+        val albumB = report.topAlbums[0]
+        assertEquals("Fallback Album", albumB.albumName)
+        assertEquals("content://art/b", albumB.artworkUri)
+        val albumA = report.topAlbums[1]
+        assertEquals("Latest Album", albumA.albumName)
+        assertEquals("content://art/a", albumA.artworkUri)
+        assertEquals(1, albumA.distinctTracksPlayed)
+        val albumC = report.topAlbums[2]
+        assertEquals("No Art Album", albumC.albumName)
+        assertNull(albumC.artworkUri)
+    }
+
+    @Test
+    fun `hi res ratio counts only valid events`() {
+        val events = listOf(
+            buildEvent("fp-1", uuid = "1", isValidPlay = true, isHiRes = true),
+            buildEvent("fp-2", uuid = "2", isValidPlay = true, isHiRes = false),
+            buildEvent("fp-3", uuid = "3", isValidPlay = true, isHiRes = true),
+            buildEvent("fp-4", uuid = "4", isValidPlay = false, isHiRes = false)
+        )
+
+        val report = StatsCalculator.calculate(
+            period = StatsPeriod.AllTime,
+            events = events,
+            currentTracks = emptyList(),
+            generatedAtMs = 0L
+        )
+
+        assertEquals(3, report.totalValidPlays)
+        assertEquals(2f / 3f, report.hiResPlayRatio, 0.0001f)
+    }
+
+    @Test
+    fun `empty events produce a zeroed report`() {
+        val period = StatsPeriod.Custom(5L, 6L)
+        val report = StatsCalculator.calculate(
+            period = period,
+            events = emptyList(),
+            currentTracks = listOf(buildTrack(1L)),
+            generatedAtMs = 123L
+        )
+
+        assertEquals(period, report.period)
+        assertEquals(123L, report.generatedAtMs)
+        assertEquals(0L, report.totalListenedMs)
+        assertEquals(0, report.totalValidPlays)
+        assertEquals(0, report.distinctTracksPlayed)
+        assertEquals(0f, report.hiResPlayRatio, 0.0001f)
+        assertEquals(StatsCalculator.NO_PEAK_HOUR_LABEL, report.peakHourRangeLabel)
+        assertTrue(report.topTracks.isEmpty())
+        assertTrue(report.topArtists.isEmpty())
+        assertTrue(report.topAlbums.isEmpty())
+    }
+
+    @Test
+    fun `peak hour window wraps past midnight`() {
+        val events = listOf(
+            buildEvent("fp-1", uuid = "1", hourOfDay = 22),
+            buildEvent("fp-2", uuid = "2", hourOfDay = 23),
+            buildEvent("fp-3", uuid = "3", hourOfDay = 0)
+        )
+
+        val report = StatsCalculator.calculate(
+            period = StatsPeriod.AllTime,
+            events = events,
+            currentTracks = emptyList(),
+            generatedAtMs = 0L
+        )
+
+        assertEquals("22:00 - 01:00", report.peakHourRangeLabel)
+    }
+
+    @Test
+    fun `peak hour ties pick the earliest window`() {
+        val events = listOf(
+            buildEvent("fp-1", uuid = "1", hourOfDay = 12),
+            buildEvent("fp-2", uuid = "2", hourOfDay = 13)
+        )
+
+        val report = StatsCalculator.calculate(
+            period = StatsPeriod.AllTime,
+            events = events,
+            currentTracks = emptyList(),
+            generatedAtMs = 0L
+        )
+
+        assertEquals("11:00 - 14:00", report.peakHourRangeLabel)
+    }
+
+    @Test
+    fun `peak hour at twenty three uses the earliest covering window`() {
+        val events = listOf(buildEvent("fp-1", uuid = "1", hourOfDay = 23))
+
+        val report = StatsCalculator.calculate(
+            period = StatsPeriod.AllTime,
+            events = events,
+            currentTracks = emptyList(),
+            generatedAtMs = 0L
+        )
+
+        assertEquals("21:00 - 00:00", report.peakHourRangeLabel)
+    }
+
+    @Test
+    fun `tracks without any play event are not ranked`() {
+        val report = StatsCalculator.calculate(
+            period = StatsPeriod.AllTime,
+            events = listOf(buildEvent("fp-1", uuid = "1", isValidPlay = false, listenedMs = 0)),
+            currentTracks = listOf(buildTrack(1L)),
+            generatedAtMs = 0L
+        )
+
+        assertTrue(report.topTracks.isEmpty())
+        assertTrue(report.topArtists.isEmpty())
+        assertTrue(report.topAlbums.isEmpty())
+        assertEquals(0L, report.totalListenedMs)
+        assertEquals(StatsCalculator.NO_PEAK_HOUR_LABEL, report.peakHourRangeLabel)
+    }
+}
