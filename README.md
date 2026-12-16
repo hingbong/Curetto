@@ -21,6 +21,13 @@ processed exclusively with KSP.
 CI runs the four commands above on `ubuntu-latest` with JDK 21 and the Android 37.2
 platform, and is the authoritative build/test environment.
 
+Release signing is configured through GitHub Actions secrets or repository variables
+`APK_SIGN_KEYSTORE_BASE64` (the one-line base64 of the JKS keystore),
+`APK_SIGN_KEYSTORE_PASSWORD`, `APK_SIGN_KEY_ALIAS`, and `APK_SIGN_KEY_PASSWORD`. When all
+four are present, CI decodes the keystore, signs the release APK, and uploads it as the
+`curetto-release-apk` artifact. Without them, such as on fork pull requests, CI still
+builds an unsigned release APK.
+
 ## Modules
 
 | Module | Responsibility |

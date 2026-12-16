@@ -69,28 +69,16 @@ jobs:
         uses: gradle/actions/setup-gradle@v6.5.0
 
       - name: Spotless check
-        run: |
-          set -o pipefail
-          mkdir -p /tmp/ci-logs
-          ./gradlew spotlessCheck --stacktrace 2>&1 | tee /tmp/ci-logs/spotless.log
+        run: ./gradlew spotlessCheck --stacktrace
 
       - name: Unit tests
-        run: |
-          set -o pipefail
-          mkdir -p /tmp/ci-logs
-          ./gradlew testDebugUnitTest --stacktrace 2>&1 | tee /tmp/ci-logs/tests.log
+        run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Android lint
-        run: |
-          set -o pipefail
-          mkdir -p /tmp/ci-logs
-          ./gradlew lintDebug --stacktrace 2>&1 | tee /tmp/ci-logs/lint.log
+        run: ./gradlew lintDebug --stacktrace
 
       - name: Assemble release
-        run: |
-          set -o pipefail
-          mkdir -p /tmp/ci-logs
-          ./gradlew assembleRelease --stacktrace 2>&1 | tee /tmp/ci-logs/release.log
+        run: ./gradlew assembleRelease --stacktrace
 
       - name: Upload release APK
         uses: actions/upload-artifact@v7.0.2
@@ -98,16 +86,3 @@ jobs:
           name: curetto-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
-
-      - name: Report Gradle failure details
-        if: failure()
-        run: |
-          for log in /tmp/ci-logs/*.log; do
-            [ -f "$log" ] || continue
-            grep -E '^e: |Unresolved reference|FAILED|FAILURE|Execution failed|Caused by:|error:|Could not|AssertionError|expected:|but was:|Searched in|Required by|https?://|No matching variant' "$log" \
-              | head -40 \
-              | while IFS= read -r line; do
-                  clean=$(printf '%s' "$line" | tr '\r\n' '  ' | sed 's/%/%25/g' | cut -c1-900)
-                  echo "::error title=${log##*/}::$clean"
-                done
-          done
