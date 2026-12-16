@@ -21,6 +21,7 @@ import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -53,6 +54,7 @@ import kotlinx.coroutines.withContext
  * that map (for example when the queue was changed through another controller) it is
  * reconstructed from the MediaItem metadata and extras.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @Singleton
 class PlayerGatewayImpl @Inject constructor(
     @ApplicationContext private val context: Context,
