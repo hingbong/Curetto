@@ -54,7 +54,7 @@ class SortKeyGeneratorTest {
             SortKeyGenerator.generateArtist("YOASOBI", "  YOASOBI  ")
         )
         assertEquals(
-            "アイミヨン",
+            "アイミョン",
             SortKeyGenerator.generateArtist("あいみょん", null, null)
         )
         assertNull(SortKeyGenerator.generateArtist("米津玄師", null))
