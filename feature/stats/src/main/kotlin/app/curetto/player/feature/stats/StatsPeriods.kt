@@ -49,13 +49,11 @@ internal fun periodLabelRes(period: StatsPeriod): Int = when (period) {
 
 /** Human-readable label used on the stats screen and the share poster. */
 @Composable
-internal fun periodLabel(
-    period: StatsPeriod,
-    zoneId: ZoneId = ZoneId.systemDefault()
-): String = when (period) {
-    is StatsPeriod.Custom -> customRangeLabel(period, zoneId)
-    else -> stringResource(periodLabelRes(period))
-}
+internal fun periodLabel(period: StatsPeriod, zoneId: ZoneId = ZoneId.systemDefault()): String =
+    when (period) {
+        is StatsPeriod.Custom -> customRangeLabel(period, zoneId)
+        else -> stringResource(periodLabelRes(period))
+    }
 
 internal fun customRangeLabel(
     period: StatsPeriod.Custom,

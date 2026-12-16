@@ -630,10 +630,7 @@ private fun LogRow(entry: BridgeLogEntry) {
 }
 
 @Composable
-private fun LanguageCard(
-    selected: AppLanguageOption,
-    onSelect: (AppLanguageOption) -> Unit
-) {
+private fun LanguageCard(selected: AppLanguageOption, onSelect: (AppLanguageOption) -> Unit) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(12.dp),

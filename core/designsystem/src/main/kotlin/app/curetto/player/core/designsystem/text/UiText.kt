@@ -8,10 +8,8 @@ import androidx.core.content.ContextCompat
 
 /** A user-visible string resolvable from both Compose and non-Compose (ViewModel) code. */
 sealed interface UiText {
-    data class StringResource(
-        @get:StringRes val resId: Int,
-        val args: List<Any> = emptyList()
-    ) : UiText {
+    data class StringResource(@get:StringRes val resId: Int, val args: List<Any> = emptyList()) :
+        UiText {
         constructor(@StringRes resId: Int, vararg args: Any) : this(resId, args.toList())
     }
 
