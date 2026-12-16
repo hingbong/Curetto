@@ -47,6 +47,9 @@ class FilterRepositoryImpl @Inject constructor(
                 ExclusionAuditItem(track = track, matchedRuleName = matched?.name)
             }
             .toList()
+            .sortedWith { left, right ->
+                SortKeyGenerator.compareTracks(left.track, right.track)
+            }
     }
 
     override suspend fun upsertRule(rule: FilterRule) {

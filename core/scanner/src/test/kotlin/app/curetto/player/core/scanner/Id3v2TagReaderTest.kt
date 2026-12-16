@@ -1,6 +1,7 @@
 package app.curetto.player.core.scanner
 
 import java.io.ByteArrayOutputStream
+import java.nio.charset.Charset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -20,7 +21,8 @@ class Id3v2TagReaderTest {
             frame("TRCK", textPayload(0, "3/12"), 3),
             frame("TPOS", textPayload(0, "2/3"), 3),
             frame("TCON", textPayload(0, "(17)Rock"), 3),
-            frame("TSOP", textPayload(0, "Song Sort"), 3),
+            frame("TSOT", textPayload(0, "Song Sort"), 3),
+            frame("TSOP", textPayload(0, "Artist Sort"), 3),
             frame("USLT", lyricsPayload(0, "eng", "", "Hello lyrics"), 3),
             frame("APIC", apicPayload(), 3)
         )
@@ -38,6 +40,7 @@ class Id3v2TagReaderTest {
         assertEquals(2, tags.discNumber)
         assertEquals(listOf("(17)Rock"), tags.genres)
         assertEquals("Song Sort", tags.titleSort)
+        assertEquals("Artist Sort", tags.artistSort)
         assertEquals("Hello lyrics", tags.lyrics)
         assertTrue(tags.hasArtwork)
         assertEquals(tag.size.toLong(), tags.audioStartOffset)
@@ -107,6 +110,15 @@ class Id3v2TagReaderTest {
     @Test
     fun returnsNullWhenNoId3Header() {
         assertNull(Id3v2TagReader.read("plain audio bytes".toByteArray()))
+    }
+
+    @Test
+    fun decodesLegacyEncodingZeroShiftJisWithSafeCharsetDecoder() {
+        val sjis = "夜に駆ける".toByteArray(Charset.forName("Windows-31J"))
+        val frames = listOf(frame("TIT2", byteArrayOf(0) + sjis, 3))
+        val tags = Id3v2TagReader.read(buildTag(3, frames))
+        assertNotNull(tags)
+        assertEquals("夜に駆ける", tags!!.title)
     }
 
     private fun textPayload(encoding: Int, text: String): ByteArray {

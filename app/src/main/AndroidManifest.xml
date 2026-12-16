@@ -10,6 +10,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <permission
+        android:name="app.curetto.player.permission.SORTKEY_BRIDGE"
+        android:protectionLevel="signature" />
+
+    <queries>
+        <package android:name="app.curetto.mcpbridge" />
+    </queries>
+
     <application
         android:name=".CurettoApplication"
         android:allowBackup="true"
@@ -64,5 +72,11 @@
                 android:value="androidx.startup"
                 tools:node="remove" />
         </provider>
+
+        <provider
+            android:name=".bridge.SortKeyBridgeProvider"
+            android:authorities="app.curetto.player.sortkey"
+            android:exported="true"
+            android:permission="app.curetto.player.permission.SORTKEY_BRIDGE" />
     </application>
 </manifest>

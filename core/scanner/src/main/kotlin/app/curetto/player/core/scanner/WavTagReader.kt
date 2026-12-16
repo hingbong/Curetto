@@ -143,6 +143,7 @@ object WavTagReader {
             trackNumber = id3Tags?.trackNumber ?: listTrack,
             discNumber = id3Tags?.discNumber,
             titleSort = id3Tags?.titleSort,
+            artistSort = id3Tags?.artistSort,
             lyrics = id3Tags?.lyrics,
             hasArtwork = id3Tags?.hasArtwork ?: false,
             durationMs = durationMs,

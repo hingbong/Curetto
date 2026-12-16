@@ -31,6 +31,10 @@ jobs:
         # v6.1.0+ initializes the local repo with the remote's SHA-256 object
         # format; v4 fails to fetch commits from this SHA-256 repository.
         uses: actions/checkout@v7.0.1
+        with:
+          # The publish job moves the release tag with an explicitly scoped step token
+          # instead of a persisted repo-wide credential.
+          persist-credentials: false
 
       - name: Set up JDK 21
         uses: actions/setup-java@v6.3.0
@@ -45,7 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${APK_SIGN_KEYSTORE_BASE64:-}" ]; then
-            echo "::warning title=Release signing::APK_SIGN_KEYSTORE_BASE64 is not configured; release build will be unsigned."
+            echo "::warning title=Release signing::APK_SIGN_KEYSTORE_BASE64 is not configured; release APKs will use the shared debug keystore."
             exit 0
           fi
           for name in APK_SIGN_KEYSTORE_PASSWORD APK_SIGN_KEY_ALIAS APK_SIGN_KEY_PASSWORD; do
@@ -58,6 +62,10 @@ jobs:
           printf '%s' "$APK_SIGN_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
           chmod 600 "$KEYSTORE_PATH"
           echo "APK_SIGN_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "CURETTO_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "CURETTO_KEYSTORE_PASSWORD=$APK_SIGN_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "CURETTO_KEYSTORE_ALIAS=$APK_SIGN_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "CURETTO_KEYSTORE_KEY_PASSWORD=$APK_SIGN_KEY_PASSWORD" >> "$GITHUB_ENV"
           echo "::notice title=Release signing::Release signing keystore prepared."
 
       - name: Install Android platform
@@ -69,20 +77,92 @@ jobs:
         uses: gradle/actions/setup-gradle@v6.5.0
 
       - name: Spotless check
-        run: ./gradlew spotlessCheck --stacktrace
+        run: ./gradlew spotlessCheck :bridge-app:spotlessCheck --stacktrace
 
       - name: Unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Android lint
-        run: ./gradlew lintDebug --stacktrace
+        run: ./gradlew lintDebug :bridge-app:lintDebug --stacktrace
 
       - name: Assemble release
         run: ./gradlew assembleRelease --stacktrace
 
-      - name: Upload release APK
-        uses: actions/upload-artifact@v7.0.2
+      - name: Assemble bridge app release
+        run: ./gradlew :bridge-app:assembleRelease --stacktrace
+
+      - name: Stage release APKs (main only)
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp app/build/outputs/apk/release/*.apk dist/
+          cp bridge-app/build/outputs/apk/release/*.apk dist/
+          ls -l dist
+
+      # The handoff artifact is kept for one day only; the actual deliverables live as
+      # overwritten assets on the fixed release below, so artifact quota never accumulates.
+      - name: Upload release APKs for publishing (main only)
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: curetto-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          name: release-apks
+          path: dist/*
+          retention-days: 1
           if-no-files-found: error
+
+  # Publishing needs a write token, so it is a separate job with its own narrow grant;
+  # the build job - and every PR run - only ever sees a read token.
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download release APKs
+        uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: release-apks
+          path: dist
+
+      - name: Publish release APKs (overwrite)
+        uses: ncipollo/release-action@339a81892b84b4eeb0f6e744e4574d79d0d9b8dd # v1
+        with:
+          tag: curetto-latest
+          commit: ${{ github.sha }}
+          name: Curetto - Latest
+          body: |
+            **Latest Curetto build**
+
+            - Main package: `app.curetto.player`
+            - Bridge package: `app.curetto.mcpbridge`
+            - Commit: `${{ github.sha }}`
+            - Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+            Old APKs in this release are replaced on every build.
+          artifacts: |
+            dist/app-release.apk
+            dist/bridge-app-release.apk
+          allowUpdates: true
+          removeArtifacts: true
+          replacesArtifacts: true
+          makeLatest: true
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Move release tag to this commit
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git tag --force curetto-latest "$GITHUB_SHA"
+          git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "refs/tags/curetto-latest"

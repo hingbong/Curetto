@@ -23,6 +23,7 @@ class FlacTagReaderTest {
             "TRACKNUMBER=3/12",
             "DISCNUMBER=1/2",
             "TITLESORT=Yoru ni Kakeru",
+            "ARTISTSORT=YOASOBI",
             "LYRICS=[00:01.00]la",
             "UNSYNCEDLYRICS=backup"
         )
@@ -41,6 +42,7 @@ class FlacTagReaderTest {
         assertEquals(3, tags.trackNumber)
         assertEquals(1, tags.discNumber)
         assertEquals("Yoru ni Kakeru", tags.titleSort)
+        assertEquals("YOASOBI", tags.artistSort)
         assertEquals("[00:01.00]la", tags.lyrics)
         assertTrue(tags.hasArtwork)
         assertEquals(44100, tags.sampleRate)

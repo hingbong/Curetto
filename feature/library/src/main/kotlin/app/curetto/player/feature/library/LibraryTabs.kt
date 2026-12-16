@@ -88,12 +88,8 @@ internal fun EmptyTabMessage(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** First sort-key character as an A-Z section, everything else as '#'. */
-internal fun sectionKeyFor(sortKey: String): String {
-    val first = sortKey.trim().firstOrNull() ?: return "#"
-    val upper = first.uppercaseChar()
-    return if (upper in 'A'..'Z') upper.toString() else "#"
-}
+/** Section label for a track sort key (A-Z, あ/か/さ/..., 漢 for unresolved kanji, or #). */
+internal fun sectionKeyFor(sortKey: String?): String = JapaneseSorting.sectionKey(sortKey)
 
 @Composable
 internal fun SongsTab(

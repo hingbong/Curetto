@@ -29,6 +29,33 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE semanticKey = :semanticKey")
     suspend fun findBySemanticKey(semanticKey: String): List<TrackEntity>
 
+    @Query(
+        "SELECT COUNT(*) FROM tracks " +
+            "WHERE needsSortKey = 1 OR sortKey IS NULL OR sortKey = ''"
+    )
+    suspend fun countMissingSortKeys(): Int
+
+    @Query(
+        "SELECT * FROM tracks " +
+            "WHERE needsSortKey = 1 OR sortKey IS NULL OR sortKey = '' " +
+            "ORDER BY title COLLATE NOCASE, fileId LIMIT :limit OFFSET :offset"
+    )
+    suspend fun getMissingSortKeyTracks(limit: Int, offset: Int): List<TrackEntity>
+
+    @Query(
+        "SELECT * FROM tracks ORDER BY title COLLATE NOCASE, fileId LIMIT :limit OFFSET :offset"
+    )
+    suspend fun getAllTracksPaged(limit: Int, offset: Int): List<TrackEntity>
+
+    @Query(
+        "SELECT * FROM tracks WHERE title LIKE '%' || :query || '%' COLLATE NOCASE " +
+            "OR albumName LIKE '%' || :query || '%' COLLATE NOCASE " +
+            "OR fileName LIKE '%' || :query || '%' COLLATE NOCASE " +
+            "OR artists LIKE '%' || :query || '%' COLLATE NOCASE " +
+            "ORDER BY title COLLATE NOCASE LIMIT :limit"
+    )
+    suspend fun searchTracks(query: String, limit: Int): List<TrackEntity>
+
     @Upsert
     suspend fun upsert(entity: TrackEntity)
 

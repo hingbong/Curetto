@@ -16,6 +16,8 @@ object LrcParser {
     private val OFFSET_TAG = Regex("\\[offset\\s*:\\s*([+-]?\\d+)\\s*]", RegexOption.IGNORE_CASE)
     private val METADATA_TAG = Regex("^\\[[a-zA-Z#]+:[^\\]]*]$")
 
+    fun parse(bytes: ByteArray): List<LrcLine> = parse(SafeCharsetDecoder.decode(bytes))
+
     fun parse(text: String): List<LrcLine> {
         if (text.isEmpty()) return emptyList()
         val cleaned = text.removePrefix("\uFEFF")

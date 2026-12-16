@@ -1,0 +1,97 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+}
+
+fun readEnv(name: String): String? = System.getenv(name)?.takeIf { it.isNotBlank() }
+
+val releaseKeystoreFile = (readEnv("CURETTO_KEYSTORE_PATH") ?: readEnv("APK_SIGN_KEYSTORE_PATH"))
+    ?.let { file(it) }
+val releaseKeystorePassword =
+    readEnv("CURETTO_KEYSTORE_PASSWORD") ?: readEnv("APK_SIGN_KEYSTORE_PASSWORD")
+val releaseKeyAlias =
+    readEnv("CURETTO_KEYSTORE_KEY_ALIAS") ?: readEnv("CURETTO_KEYSTORE_ALIAS")
+        ?: readEnv("CURETTO_KEY_ALIAS") ?: readEnv("APK_SIGN_KEY_ALIAS")
+val releaseKeyPassword = readEnv("CURETTO_KEYSTORE_KEY_PASSWORD")
+    ?: readEnv("CURETTO_KEY_PASSWORD")
+    ?: readEnv("APK_SIGN_KEY_PASSWORD")
+val hasReleaseSigning = releaseKeystoreFile?.isFile == true &&
+    !releaseKeystorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
+
+android {
+    namespace = "app.curetto.mcpbridge"
+    compileSdk = 37
+    compileSdkMinor = 2
+
+    defaultConfig {
+        applicationId = "app.curetto.mcpbridge"
+        minSdk = 29
+        targetSdk = 37
+        versionCode = 1
+        versionName = "1.0.0"
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
+    }
+
+    buildFeatures {
+        compose = true
+    }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                // Personal sideload builds fall back to the shared debug keystore so the
+                // signature-protected provider keeps working between both APKs.
+                signingConfigs.getByName("debug")
+            }
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.datastore.preferences)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
+}
+
+tasks.register("spotlessCheck") {
+    group = "verification"
+    description = "Runs the root Spotless check, which also scans :bridge-app sources."
+    dependsOn(rootProject.tasks.named("spotlessCheck"))
+}

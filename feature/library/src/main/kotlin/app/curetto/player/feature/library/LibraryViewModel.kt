@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.curetto.player.core.model.AlbumSummary
 import app.curetto.player.core.model.ArtistSummary
 import app.curetto.player.core.model.FolderSummary
+import app.curetto.player.core.model.JapaneseSortText
 import app.curetto.player.core.model.LibraryRepository
 import app.curetto.player.core.model.PlayerGateway
 import app.curetto.player.core.model.PlaylistSummary
@@ -178,14 +179,14 @@ internal fun deriveAlbumArtists(tracks: List<TrackSummary>): List<ArtistSummary>
     .map { (name, artistTracks) ->
         ArtistSummary(
             name = name,
-            sortKey = name.lowercase(Locale.ROOT),
+            sortKey = JapaneseSortText.localSortKey(name) ?: JapaneseSortText.normalizeLatin(name),
             trackCount = artistTracks.size,
             albumCount = artistTracks.map { it.albumKey }.distinct().size,
             artworkUri = artistTracks.firstOrNull { it.hasArtwork }?.contentUri
                 ?: artistTracks.firstOrNull()?.contentUri
         )
     }
-    .sortedBy { it.sortKey }
+    .sortedWith { left, right -> JapaneseSorting.compareNames(left.name, right.name) }
 
 /** Genres derived from the visible tracks, sorted by name. */
 internal fun deriveGenres(tracks: List<TrackSummary>): List<GenreSummary> = tracks

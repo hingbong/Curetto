@@ -3,9 +3,12 @@ package app.curetto.player.core.scanner
 import app.curetto.player.core.database.dao.FilterRuleDao
 import app.curetto.player.core.database.dao.TrackDao
 import app.curetto.player.core.database.dao.TrackOverrideDao
+import app.curetto.player.core.database.dao.TrackSortKeyDao
 import app.curetto.player.core.database.entity.TrackEntity
+import app.curetto.player.core.database.entity.TrackSortKeyEntity
 import app.curetto.player.core.database.toDomain
 import app.curetto.player.core.datastore.LocalDeviceStateStore
+import app.curetto.player.core.model.JapaneseSortText
 import app.curetto.player.core.model.PreferencesRepository
 import app.curetto.player.core.model.ScanProgress
 import java.util.Locale
@@ -36,6 +39,7 @@ class LibraryScanner @Inject constructor(
     private val trackDao: TrackDao,
     private val filterRuleDao: FilterRuleDao,
     private val trackOverrideDao: TrackOverrideDao,
+    private val trackSortKeyDao: TrackSortKeyDao,
     private val preferencesRepository: PreferencesRepository,
     private val localDeviceStateStore: LocalDeviceStateStore,
     private val identityManager: DeviceIdentityManager
@@ -74,6 +78,7 @@ class LibraryScanner @Inject constructor(
                     .associate { it.trackFingerprint to it.isForceIncluded }
                 val scanStates = trackDao.getScanStates().associateBy { it.fileId }
                 val existingEntities = trackDao.getAllEntities().associateBy { it.fileId }
+                val storedSortKeys = StoredSortKeyIndex(trackSortKeyDao.getAll())
                 val lrcFiles = mediaStoreScanner.queryLrcFiles(whitelist)
                 val currentIds = HashSet<Long>()
                 val pendingUpserts = ArrayList<TrackEntity>()
@@ -91,10 +96,25 @@ class LibraryScanner @Inject constructor(
                         state.dateModifiedSec == row.dateModifiedSec &&
                         state.sizeBytes == row.sizeBytes &&
                         !FingerprintGenerator.isFallback(existing.trackFingerprint)
-                    val baseEntity = if (unchanged) {
-                        existing!!.copy(externalLrcUri = lrcUri)
+                    val baseEntity = if (unchanged && existing != null) {
+                        val stored = storedSortKeys.find(
+                            existing.trackFingerprint,
+                            existing.semanticKey
+                        )
+                        val storedTitleKey = JapaneseSortText.normalizeKey(stored?.titleSortKey)
+                        val storedArtistKey = JapaneseSortText.normalizeKey(stored?.artistSortKey)
+                        existing.copy(
+                            externalLrcUri = lrcUri,
+                            sortKey = storedTitleKey ?: existing.sortKey,
+                            artistSortKey = storedArtistKey ?: existing.artistSortKey,
+                            needsSortKey = if (storedTitleKey != null) {
+                                false
+                            } else {
+                                existing.needsSortKey
+                            }
+                        )
                     } else {
-                        buildEntity(row, lrcUri)
+                        buildEntity(row, lrcUri, storedSortKeys)
                     }
                     val updated = applyFilterState(baseEntity, compiledRules, overrides)
                     if (!unchanged || updated != existing) pendingUpserts.add(updated)
@@ -164,7 +184,11 @@ class LibraryScanner @Inject constructor(
         )
     }
 
-    private fun buildEntity(row: MediaStoreTrack, lrcUri: String?): TrackEntity {
+    private fun buildEntity(
+        row: MediaStoreTrack,
+        lrcUri: String?,
+        storedSortKeys: StoredSortKeyIndex
+    ): TrackEntity {
         val analyzed = audioFileAnalyzer.analyze(
             contentUri = row.contentUri,
             fileName = row.displayName,
@@ -196,10 +220,13 @@ class LibraryScanner @Inject constructor(
         val format = tags.format?.takeIf { it.isNotBlank() }
             ?: formatFromFileName(row.displayName, row.mimeType)
         val titleSort = tags.titleSort.usableText()
-        val sortKey = SortKeyGenerator.generate(title, titleSort) {
-            IcuTransliterator.transliterate(it)
-        }
+        val artistSort = tags.artistSort.usableText()
         val semanticKey = SemanticKeys.generate(title, artists, durationMs)
+        val stored = storedSortKeys.find(analyzed.fingerprint, semanticKey)
+        val sortKey = SortKeyGenerator.generate(title, titleSort, stored?.titleSortKey)
+        val artistSortKey = artists.firstOrNull()?.let { artist ->
+            SortKeyGenerator.generateArtist(artist, artistSort, stored?.artistSortKey)
+        }?.takeIf { it.isNotBlank() }
         val albumKey = AlbumKeyNormalizer.albumKey(album, albumArtists, row.relativePath)
         val dateAddedMs = when {
             row.dateAddedSec > 0L -> row.dateAddedSec * 1000L
@@ -215,6 +242,8 @@ class LibraryScanner @Inject constructor(
             fileName = row.displayName,
             title = title,
             sortKey = sortKey,
+            needsSortKey = sortKey == null,
+            artistSortKey = artistSortKey,
             albumKey = albumKey,
             albumName = album,
             albumArtists = albumArtists,
@@ -306,4 +335,14 @@ class LibraryScanner @Inject constructor(
         private const val HI_RES_SAMPLE_RATE = 48_000
         private const val HI_RES_BIT_DEPTH = 24
     }
+}
+
+private class StoredSortKeyIndex(entries: List<TrackSortKeyEntity>) {
+    private val byFingerprint = entries.associateBy { it.trackFingerprint }
+    private val bySemanticKey = entries
+        .filter { it.semanticKey.isNotBlank() }
+        .associateBy { it.semanticKey }
+
+    fun find(fingerprint: String, semanticKey: String): TrackSortKeyEntity? =
+        byFingerprint[fingerprint] ?: bySemanticKey[semanticKey]
 }

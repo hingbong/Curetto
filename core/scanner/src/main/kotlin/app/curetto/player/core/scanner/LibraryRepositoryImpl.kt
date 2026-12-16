@@ -59,6 +59,7 @@ class LibraryRepositoryImpl @Inject constructor(
     private val visibleTrackSummaries: SharedFlow<List<TrackSummary>> =
         visibleTrackProjections.map { projections ->
             projections.map { it.toSummary() }
+                .sortedWith { left, right -> SortKeyGenerator.compareTracks(left, right) }
         }.shareIn(
             scope = computationScope,
             started = SharingStarted.WhileSubscribed(CACHE_TTL_MS),
@@ -78,6 +79,7 @@ class LibraryRepositoryImpl @Inject constructor(
         } else {
             trackDao.observeVisibleTracks(query).map { projections ->
                 projections.map { it.toSummary() }
+                    .sortedWith { left, right -> SortKeyGenerator.compareTracks(left, right) }
             }.flowOn(Dispatchers.Default)
         }
 
@@ -103,16 +105,22 @@ class LibraryRepositoryImpl @Inject constructor(
                     artworkUri = artworkTrack.contentUri,
                     hasHiResTrack = tracks.any { it.isHiRes }
                 )
-            }.sortedBy { album ->
-                SortKeyGenerator.generate(album.albumName, null) {
-                    IcuTransliterator.transliterate(it)
-                }
-            }
+            }.map { album ->
+                album to SortKeyGenerator.localSortKey(album.albumName)
+            }.sortedWith { left, right ->
+                SortKeyGenerator.compareLabels(
+                    left.first.albumName,
+                    left.second,
+                    right.first.albumName,
+                    right.second
+                )
+            }.map { it.first }
         }.flowOn(Dispatchers.Default)
 
     override fun observeAlbumTracks(albumKey: String): Flow<List<TrackSummary>> =
         visibleTrackProjections.map { projections ->
             projections.filter { it.albumKey == albumKey }.map { it.toSummary() }
+                .sortedWith { left, right -> SortKeyGenerator.compareTracks(left, right) }
         }.flowOn(Dispatchers.Default)
 
     override fun observeArtists(): Flow<List<ArtistSummary>> =
@@ -124,21 +132,24 @@ class LibraryRepositoryImpl @Inject constructor(
                 }
             }
             accumulators.map { (name, accumulator) ->
+                val sortKey = SortKeyGenerator.localSortKey(name)
+                    ?: SortKeyGenerator.normalize(name)
                 ArtistSummary(
                     name = name,
-                    sortKey = SortKeyGenerator.generate(name, null) {
-                        IcuTransliterator.transliterate(it)
-                    },
+                    sortKey = sortKey,
                     trackCount = accumulator.trackCount,
                     albumCount = accumulator.albumKeys.size,
                     artworkUri = accumulator.artworkUri ?: accumulator.fallbackArtworkUri
                 )
-            }.sortedBy { it.sortKey }
+            }.sortedWith { left, right ->
+                SortKeyGenerator.compareLabels(left.name, left.sortKey, right.name, right.sortKey)
+            }
         }.flowOn(Dispatchers.Default)
 
     override fun observeArtistTracks(artistName: String): Flow<List<TrackSummary>> =
         visibleTrackProjections.map { projections ->
             projections.filter { artistName in it.artists }.map { it.toSummary() }
+                .sortedWith { left, right -> SortKeyGenerator.compareTracks(left, right) }
         }.flowOn(Dispatchers.Default)
 
     override fun observeFolders(): Flow<List<FolderSummary>> =
@@ -155,6 +166,7 @@ class LibraryRepositoryImpl @Inject constructor(
     override fun observeFolderTracks(relativePath: String): Flow<List<TrackSummary>> =
         visibleTrackProjections.map { projections ->
             projections.filter { it.relativePath == relativePath }.map { it.toSummary() }
+                .sortedWith { left, right -> SortKeyGenerator.compareTracks(left, right) }
         }.flowOn(Dispatchers.Default)
 
     override fun observePlaylists(): Flow<List<PlaylistSummary>> = combine(
@@ -212,8 +224,8 @@ class LibraryRepositoryImpl @Inject constructor(
      */
     override suspend fun getTrackLyrics(fileId: Long): List<LrcLine> = withContext(Dispatchers.IO) {
         val entity = trackDao.getEntity(fileId) ?: return@withContext emptyList()
-        val external = entity.externalLrcUri?.let { readExternalLyrics(it) }
-        if (!external.isNullOrBlank()) {
+        val external = entity.externalLrcUri?.let { readExternalLyricsBytes(it) }
+        if (external != null && external.isNotEmpty()) {
             val parsed = LrcParser.parse(external)
             if (parsed.isNotEmpty()) return@withContext parsed
         }
@@ -327,10 +339,10 @@ class LibraryRepositoryImpl @Inject constructor(
         scanner.scan(forceFull = forceFull)
     }
 
-    private fun readExternalLyrics(uriString: String): String? = try {
+    private fun readExternalLyricsBytes(uriString: String): ByteArray? = try {
         val uri = Uri.parse(uriString)
         context.contentResolver.openInputStream(uri)?.use { input ->
-            input.bufferedReader(Charsets.UTF_8).use { reader -> reader.readText() }
+            input.readBytes()
         }
     } catch (e: IOException) {
         null

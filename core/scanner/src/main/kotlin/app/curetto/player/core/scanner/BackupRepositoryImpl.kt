@@ -9,10 +9,12 @@ import app.curetto.player.core.database.dao.PlayEventDao
 import app.curetto.player.core.database.dao.PlaylistDao
 import app.curetto.player.core.database.dao.TrackDao
 import app.curetto.player.core.database.dao.TrackOverrideDao
+import app.curetto.player.core.database.dao.TrackSortKeyDao
 import app.curetto.player.core.database.entity.PlayEventEntity
 import app.curetto.player.core.database.entity.PlaylistEntity
 import app.curetto.player.core.database.entity.PlaylistTrackEntity
 import app.curetto.player.core.database.entity.TrackOverrideEntity
+import app.curetto.player.core.database.entity.TrackSortKeyEntity
 import app.curetto.player.core.database.toDomain
 import app.curetto.player.core.database.toEntity
 import app.curetto.player.core.database.toRecord
@@ -63,6 +65,7 @@ class BackupRepositoryImpl @Inject constructor(
     private val playlistDao: PlaylistDao,
     private val filterRuleDao: FilterRuleDao,
     private val trackOverrideDao: TrackOverrideDao,
+    private val trackSortKeyDao: TrackSortKeyDao,
     private val trackDao: TrackDao,
     private val preferencesRepository: PreferencesRepository,
     private val scanner: LibraryScanner
@@ -146,6 +149,17 @@ class BackupRepositoryImpl @Inject constructor(
                 isForceIncluded = override.isForceIncluded
             )
         }
+        val sortKeys = trackSortKeyDao.getAll()
+            .sortedBy { it.trackFingerprint }
+            .map { sortKey ->
+                BackupTrackSortKeyDto(
+                    trackFingerprint = sortKey.trackFingerprint,
+                    semanticKey = sortKey.semanticKey,
+                    titleSortKey = sortKey.titleSortKey,
+                    artistSortKey = sortKey.artistSortKey,
+                    updatedAtMs = sortKey.updatedAtMs
+                )
+            }
         val preferences = preferencesRepository.observePreferences().first()
         return BackupFileDto(
             meta = BackupMetaDto(
@@ -158,6 +172,7 @@ class BackupRepositoryImpl @Inject constructor(
             playlists = playlistDtos,
             filterRules = rules,
             trackOverrides = overrides,
+            trackSortKeys = sortKeys,
             userPreferences = preferences.toDto()
         )
     }
@@ -187,6 +202,7 @@ class BackupRepositoryImpl @Inject constructor(
                 )
             }
         }
+        importTrackSortKeys(backup.trackSortKeys)
         backup.userPreferences?.let { applyPreferences(it) }
         scanner.reapplyFilters()
         return ImportResult(
@@ -220,6 +236,22 @@ class BackupRepositoryImpl @Inject constructor(
             if (rowId == -1L) skipped++ else inserted++
         }
         return inserted to skipped
+    }
+
+    private suspend fun importTrackSortKeys(sortKeys: List<BackupTrackSortKeyDto>) {
+        if (sortKeys.isEmpty()) return
+        val entries = sortKeys
+            .filter { it.trackFingerprint.isNotBlank() }
+            .map { sortKey ->
+                TrackSortKeyEntity(
+                    trackFingerprint = sortKey.trackFingerprint,
+                    semanticKey = sortKey.semanticKey,
+                    titleSortKey = sortKey.titleSortKey,
+                    artistSortKey = sortKey.artistSortKey,
+                    updatedAtMs = sortKey.updatedAtMs
+                )
+            }
+        trackSortKeyDao.upsertAndSyncTracks(entries)
     }
 
     private suspend fun mergePlaylist(playlistDto: BackupPlaylistDto, index: TrackIndex): Int {

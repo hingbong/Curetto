@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -23,7 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
@@ -174,7 +174,10 @@ fun SettingsScreen(onOpenFilterAudit: () -> Unit, modifier: Modifier = Modifier)
                 )
             }
             item {
-                FilterAuditEntry(onClick = onOpenFilterAudit)
+                LibraryToolsSection(
+                    onOpenFilterAudit = onOpenFilterAudit,
+                    onOpenBridge = { openBridge(context) }
+                )
             }
             item {
                 PlaybackPreferencesSection(
@@ -723,45 +726,79 @@ private fun ChoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun FilterAuditEntry(onClick: () -> Unit) {
+private fun LibraryToolsSection(onOpenFilterAudit: () -> Unit, onOpenBridge: () -> Unit) {
     Column {
-        SectionHeader(title = "已过滤曲目")
+        SectionHeader(
+            title = "曲库与排序",
+            subtitle = "过滤审计与 Curetto Bridge 排序键补全"
+        )
         Card(
-            onClick = onClick,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
         ) {
-            Row(
-                modifier = Modifier.padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
+            Column {
+                SettingsNavigationRow(
+                    title = "已过滤曲目审计",
+                    subtitle = "查看被屏蔽的伴奏/语音，支持单曲豁免",
+                    onClick = onOpenFilterAudit
                 )
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "已过滤曲目审计",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = "查看被屏蔽的伴奏/语音，支持单曲豁免",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Filled.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SettingsNavigationRow(
+                    title = "排序键桥接 (Curetto Bridge)",
+                    subtitle = "通过 Open Minis MCP 补全汉字/假名排序键",
+                    onClick = onOpenBridge
                 )
             }
         }
     }
 }
+
+@Composable
+private fun SettingsNavigationRow(title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Icon(
+            imageVector = Icons.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+private fun openBridge(context: Context) {
+    val launchIntent = context.packageManager.getLaunchIntentForPackage(BRIDGE_PACKAGE)
+    if (launchIntent == null) {
+        Toast.makeText(
+            context,
+            "未安装 Curetto Bridge (app.curetto.mcpbridge)",
+            Toast.LENGTH_SHORT
+        ).show()
+        return
+    }
+    runCatching { context.startActivity(launchIntent) }
+        .onFailure {
+            Toast.makeText(context, "无法打开 Curetto Bridge", Toast.LENGTH_SHORT).show()
+        }
+}
+
+private const val BRIDGE_PACKAGE = "app.curetto.mcpbridge"
 
 @Composable
 private fun PlaybackPreferencesSection(

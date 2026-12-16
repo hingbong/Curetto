@@ -4,12 +4,18 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val releaseKeystoreFile = System.getenv("APK_SIGN_KEYSTORE_PATH")
-    ?.takeIf { it.isNotBlank() }
+fun readEnv(name: String): String? = System.getenv(name)?.takeIf { it.isNotBlank() }
+
+val releaseKeystoreFile = (readEnv("CURETTO_KEYSTORE_PATH") ?: readEnv("APK_SIGN_KEYSTORE_PATH"))
     ?.let { file(it) }
-val releaseKeystorePassword = System.getenv("APK_SIGN_KEYSTORE_PASSWORD")
-val releaseKeyAlias = System.getenv("APK_SIGN_KEY_ALIAS")
-val releaseKeyPassword = System.getenv("APK_SIGN_KEY_PASSWORD")
+val releaseKeystorePassword =
+    readEnv("CURETTO_KEYSTORE_PASSWORD") ?: readEnv("APK_SIGN_KEYSTORE_PASSWORD")
+val releaseKeyAlias =
+    readEnv("CURETTO_KEYSTORE_KEY_ALIAS") ?: readEnv("CURETTO_KEYSTORE_ALIAS")
+        ?: readEnv("CURETTO_KEY_ALIAS") ?: readEnv("APK_SIGN_KEY_ALIAS")
+val releaseKeyPassword = readEnv("CURETTO_KEYSTORE_KEY_PASSWORD")
+    ?: readEnv("CURETTO_KEY_PASSWORD")
+    ?: readEnv("APK_SIGN_KEY_PASSWORD")
 val hasReleaseSigning = releaseKeystoreFile?.isFile == true &&
     !releaseKeystorePassword.isNullOrBlank() &&
     !releaseKeyAlias.isNullOrBlank() &&
@@ -31,8 +37,12 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            if (hasReleaseSigning) {
-                signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                // Personal sideload builds share the debug keystore with :bridge-app so the
+                // signature-protected sort-key provider stays accessible.
+                signingConfigs.getByName("debug")
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

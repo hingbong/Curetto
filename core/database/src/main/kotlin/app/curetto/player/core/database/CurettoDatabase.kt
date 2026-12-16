@@ -8,12 +8,14 @@ import app.curetto.player.core.database.dao.PlayEventDao
 import app.curetto.player.core.database.dao.PlaylistDao
 import app.curetto.player.core.database.dao.TrackDao
 import app.curetto.player.core.database.dao.TrackOverrideDao
+import app.curetto.player.core.database.dao.TrackSortKeyDao
 import app.curetto.player.core.database.entity.FilterRuleEntity
 import app.curetto.player.core.database.entity.PlayEventEntity
 import app.curetto.player.core.database.entity.PlaylistEntity
 import app.curetto.player.core.database.entity.PlaylistTrackEntity
 import app.curetto.player.core.database.entity.TrackEntity
 import app.curetto.player.core.database.entity.TrackOverrideEntity
+import app.curetto.player.core.database.entity.TrackSortKeyEntity
 
 @Database(
     entities = [
@@ -22,6 +24,7 @@ import app.curetto.player.core.database.entity.TrackOverrideEntity
         PlaylistTrackEntity::class,
         FilterRuleEntity::class,
         TrackOverrideEntity::class,
+        TrackSortKeyEntity::class,
         PlayEventEntity::class
     ],
     version = 1,
@@ -36,6 +39,8 @@ abstract class CurettoDatabase : RoomDatabase() {
     abstract fun filterRuleDao(): FilterRuleDao
 
     abstract fun trackOverrideDao(): TrackOverrideDao
+
+    abstract fun trackSortKeyDao(): TrackSortKeyDao
 
     abstract fun playEventDao(): PlayEventDao
 }

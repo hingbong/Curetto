@@ -3,7 +3,6 @@ package app.curetto.player.core.scanner
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
-import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
 
 /**
@@ -64,6 +63,7 @@ object Id3v2TagReader {
             trackNumber = fields.trackNumber,
             discNumber = fields.discNumber,
             titleSort = fields.titleSort,
+            artistSort = fields.artistSort,
             contentGroup = fields.contentGroup,
             lyrics = fields.lyrics,
             hasArtwork = fields.hasArtwork,
@@ -153,8 +153,11 @@ object Id3v2TagReader {
                 fields.discNumber = parseLeadingInt(decodeTextFrame(data).firstOrNull())
             }
             "TCON" -> fields.genres += decodeTextFrame(data).filter { it.isNotBlank() }
-            "TSOP" -> if (fields.titleSort == null) {
+            "TSOT" -> if (fields.titleSort == null) {
                 fields.titleSort = decodeTextFrame(data).firstOrNull()?.takeIf { it.isNotBlank() }
+            }
+            "TSOP" -> if (fields.artistSort == null) {
+                fields.artistSort = decodeTextFrame(data).firstOrNull()?.takeIf { it.isNotBlank() }
             }
             "TIT1" -> if (fields.contentGroup == null) {
                 fields.contentGroup =
@@ -171,8 +174,7 @@ object Id3v2TagReader {
         if (data.isEmpty()) return emptyList()
         val encoding = data[0].toInt() and 0xFF
         val body = data.copyOfRange(1, data.size)
-        val charset = charsetFor(encoding)
-        val decoded = String(body, charset)
+        val decoded = decodeBody(body, encoding)
         return decoded.split('\u0000')
             .map { it.trim().trim('\uFEFF') }
             .filter { it.isNotEmpty() }
@@ -185,11 +187,21 @@ object Id3v2TagReader {
         val terminator = findTerminator(data, headerEnd, encoding) ?: return null
         val textStart = if (usesDoubleByteTerminator(encoding)) terminator + 2 else terminator + 1
         if (textStart >= data.size) return null
-        val charset = charsetFor(encoding)
-        return String(data, textStart, data.size - textStart, charset)
+        return decodeBody(data.copyOfRange(textStart, data.size), encoding)
             .trimEnd('\u0000')
             .trim()
             .takeIf { it.isNotEmpty() }
+    }
+
+    private fun decodeBody(body: ByteArray, encoding: Int): String = when (encoding) {
+        1 -> if (SafeCharsetDecoder.hasUtf16Bom(body)) {
+            SafeCharsetDecoder.decode(body)
+        } else {
+            String(body, StandardCharsets.UTF_16)
+        }
+        2 -> String(body, StandardCharsets.UTF_16BE)
+        3 -> SafeCharsetDecoder.decode(body)
+        else -> SafeCharsetDecoder.decode(body)
     }
 
     private fun findTerminator(data: ByteArray, start: Int, encoding: Int): Int? {
@@ -208,13 +220,6 @@ object Id3v2TagReader {
     }
 
     private fun usesDoubleByteTerminator(encoding: Int): Boolean = encoding == 1 || encoding == 2
-
-    private fun charsetFor(encoding: Int): Charset = when (encoding) {
-        1 -> StandardCharsets.UTF_16
-        2 -> StandardCharsets.UTF_16BE
-        3 -> StandardCharsets.UTF_8
-        else -> StandardCharsets.ISO_8859_1
-    }
 
     private fun deUnsync(data: ByteArray): ByteArray {
         val output = ByteArray(data.size)
@@ -244,6 +249,7 @@ object Id3v2TagReader {
         var trackNumber: Int? = null
         var discNumber: Int? = null
         var titleSort: String? = null
+        var artistSort: String? = null
         var contentGroup: String? = null
         var lyrics: String? = null
         var hasArtwork: Boolean = false

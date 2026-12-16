@@ -1,0 +1,189 @@
+package app.curetto.player.bridge
+
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.database.Cursor
+import android.net.Uri
+import android.os.Bundle
+import app.curetto.player.core.database.dao.TrackDao
+import app.curetto.player.core.database.dao.TrackSortKeyDao
+import app.curetto.player.core.database.entity.TrackEntity
+import app.curetto.player.core.database.entity.TrackSortKeyEntity
+import dagger.hilt.EntryPoint
+import dagger.hilt.EntryPointAccessors
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+
+/**
+ * Signature-protected ContentProvider used by Curetto Bridge to read tracks that still need an
+ * AI/manual sort key and to write sort keys back.
+ *
+ * Hilt entry points are resolved lazily inside [call] on purpose: a ContentProvider's
+ * `onCreate()` runs before `Application.onCreate()`, so Hilt's SingletonComponent is not ready
+ * yet at that point.
+ */
+class SortKeyBridgeProvider : ContentProvider() {
+    override fun onCreate(): Boolean = true
+
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        val appContext = context?.applicationContext ?: return null
+        if (method == METHOD_PING) {
+            return Bundle().apply {
+                putBoolean(KEY_OK, true)
+                putString(KEY_APP_VERSION, readAppVersion(appContext))
+            }
+        }
+        val entryPoint = EntryPointAccessors.fromApplication(
+            appContext,
+            BridgeEntryPoint::class.java
+        )
+        return when (method) {
+            METHOD_GET_MISSING_SORT_KEYS -> runBlocking {
+                resultBundle(getMissingSortKeys(entryPoint, extras))
+            }
+            METHOD_SEARCH_TRACKS -> runBlocking {
+                resultBundle(searchTracks(entryPoint, extras))
+            }
+            METHOD_UPSERT_SORT_KEYS -> runBlocking {
+                resultBundle(upsertSortKeys(entryPoint, arg))
+            }
+            else -> null
+        }
+    }
+
+    private suspend fun getMissingSortKeys(entryPoint: BridgeEntryPoint, extras: Bundle?): String {
+        val requestedLimit = extras?.getInt(EXTRA_LIMIT, DEFAULT_LIMIT) ?: DEFAULT_LIMIT
+        val limit = requestedLimit.coerceIn(1, MAX_LIMIT)
+        val offset = (extras?.getInt(EXTRA_OFFSET, 0) ?: 0).coerceAtLeast(0)
+        val includeAlreadySorted =
+            extras?.getBoolean(EXTRA_INCLUDE_ALREADY_SORTED, false) ?: false
+        val trackDao = entryPoint.trackDao()
+        val totalMissing = trackDao.countMissingSortKeys()
+        val tracks = if (includeAlreadySorted) {
+            trackDao.getAllTracksPaged(limit, offset)
+        } else {
+            trackDao.getMissingSortKeyTracks(limit, offset)
+        }
+        return buildJsonObject {
+            put("totalMissing", totalMissing)
+            put("items", JsonArray(tracks.map { trackItemJson(it) }))
+        }.toString()
+    }
+
+    private suspend fun searchTracks(entryPoint: BridgeEntryPoint, extras: Bundle?): String {
+        val query = extras?.getString(EXTRA_QUERY).orEmpty()
+        val tracks = entryPoint.trackDao().searchTracks(query, SEARCH_LIMIT)
+        return JsonArray(tracks.map { trackItemJson(it) }).toString()
+    }
+
+    private suspend fun upsertSortKeys(entryPoint: BridgeEntryPoint, arg: String?): String {
+        val parsed = if (arg.isNullOrBlank()) {
+            JsonArray(emptyList())
+        } else {
+            Json.parseToJsonElement(arg) as? JsonArray ?: JsonArray(emptyList())
+        }
+        val now = System.currentTimeMillis()
+        val entries = parsed.mapNotNull { element ->
+            val obj = element as? JsonObject ?: return@mapNotNull null
+            val fingerprint = obj.optionalString("trackFingerprint")?.trim().orEmpty()
+            if (fingerprint.isEmpty()) return@mapNotNull null
+            TrackSortKeyEntity(
+                trackFingerprint = fingerprint,
+                semanticKey = obj.optionalString("semanticKey")?.trim().orEmpty(),
+                titleSortKey = obj.optionalString("titleSortKey")?.trim()
+                    ?.takeIf { it.isNotEmpty() },
+                artistSortKey = obj.optionalString("artistSortKey")?.trim()
+                    ?.takeIf { it.isNotEmpty() },
+                updatedAtMs = now
+            )
+        }
+        val result = entryPoint.trackSortKeyDao().upsertAndSyncTracks(entries)
+        return buildJsonObject {
+            put("updatedCount", result.updatedCount)
+            put("notFoundCount", result.notFoundCount)
+        }.toString()
+    }
+
+    private fun trackItemJson(track: TrackEntity): JsonObject = buildJsonObject {
+        put("trackFingerprint", track.trackFingerprint)
+        put("semanticKey", track.semanticKey)
+        put("title", track.title)
+        put("artists", JsonArray(track.artists.map { JsonPrimitive(it) }))
+        put("album", track.albumName)
+        put("currentSortKey", track.sortKey?.let { JsonPrimitive(it) } ?: JsonNull)
+    }
+
+    private fun resultBundle(json: String): Bundle = Bundle().apply {
+        putString(RESULT_KEY, json)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readAppVersion(appContext: android.content.Context): String = try {
+        val info = appContext.packageManager.getPackageInfo(appContext.packageName, 0)
+        info.versionName ?: "unknown"
+    } catch (e: Exception) {
+        "unknown"
+    }
+
+    private fun JsonObject.optionalString(key: String): String? {
+        val element = this[key] ?: return null
+        if (element is JsonNull) return null
+        return (element as? JsonPrimitive)?.contentOrNull
+    }
+
+    override fun query(
+        uri: Uri,
+        projection: Array<out String>?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+        sortOrder: String?
+    ): Cursor? = null
+
+    override fun getType(uri: Uri): String? = null
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+
+    override fun update(
+        uri: Uri,
+        values: ContentValues?,
+        selection: String?,
+        selectionArgs: Array<out String>?
+    ): Int = 0
+
+    companion object {
+        const val AUTHORITY = "app.curetto.player.sortkey"
+        const val RESULT_KEY = "result"
+        const val METHOD_PING = "ping"
+        const val METHOD_GET_MISSING_SORT_KEYS = "get_missing_sort_keys"
+        const val METHOD_SEARCH_TRACKS = "search_tracks"
+        const val METHOD_UPSERT_SORT_KEYS = "upsert_sort_keys"
+        const val EXTRA_LIMIT = "limit"
+        const val EXTRA_OFFSET = "offset"
+        const val EXTRA_INCLUDE_ALREADY_SORTED = "includeAlreadySorted"
+        const val EXTRA_QUERY = "query"
+        private const val KEY_OK = "ok"
+        private const val KEY_APP_VERSION = "appVersion"
+        private const val DEFAULT_LIMIT = 50
+        private const val MAX_LIMIT = 200
+        private const val SEARCH_LIMIT = 30
+    }
+}
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface BridgeEntryPoint {
+    fun trackDao(): TrackDao
+
+    fun trackSortKeyDao(): TrackSortKeyDao
+}

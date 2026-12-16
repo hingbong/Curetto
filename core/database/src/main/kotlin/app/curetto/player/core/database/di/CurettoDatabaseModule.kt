@@ -9,6 +9,7 @@ import app.curetto.player.core.database.dao.PlayEventDao
 import app.curetto.player.core.database.dao.PlaylistDao
 import app.curetto.player.core.database.dao.TrackDao
 import app.curetto.player.core.database.dao.TrackOverrideDao
+import app.curetto.player.core.database.dao.TrackSortKeyDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -49,6 +50,11 @@ object CurettoDatabaseModule {
     @Singleton
     fun provideTrackOverrideDao(database: CurettoDatabase): TrackOverrideDao =
         database.trackOverrideDao()
+
+    @Provides
+    @Singleton
+    fun provideTrackSortKeyDao(database: CurettoDatabase): TrackSortKeyDao =
+        database.trackSortKeyDao()
 
     @Provides
     @Singleton

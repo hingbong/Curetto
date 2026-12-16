@@ -107,6 +107,7 @@ object FlacTagReader {
             trackNumber = fields.trackNumber,
             discNumber = fields.discNumber,
             titleSort = fields.titleSort,
+            artistSort = fields.artistSort,
             lyrics = fields.lyrics,
             hasArtwork = fields.hasArtwork,
             durationMs = durationMs,
@@ -161,8 +162,10 @@ object FlacTagReader {
                 ) {
                     fields.discNumber = parseLeadingInt(value)
                 }
-                "TITLESORT", "TSOP", "TITLE_SORT" ->
+                "TITLESORT", "TSOT", "TITLE_SORT" ->
                     if (fields.titleSort == null) fields.titleSort = value
+                "ARTISTSORT", "TSOP", "ARTIST_SORT" ->
+                    if (fields.artistSort == null) fields.artistSort = value
                 "LYRICS", "UNSYNCEDLYRICS", "UNSYNCED LYRICS" ->
                     if (fields.lyrics == null) fields.lyrics = value
             }
@@ -179,6 +182,7 @@ object FlacTagReader {
         var trackNumber: Int? = null
         var discNumber: Int? = null
         var titleSort: String? = null
+        var artistSort: String? = null
         var lyrics: String? = null
         var hasArtwork: Boolean = false
     }

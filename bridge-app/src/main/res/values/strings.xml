@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Curetto Bridge</string>
+    <string name="notification_channel_name">MCP 服务</string>
+    <string name="notification_channel_description">Curetto Bridge 本机 MCP 服务状态</string>
+    <string name="notification_title">Curetto Bridge</string>
+    <string name="notification_text">MCP 服务运行中 · %1$s</string>
+    <string name="notification_stop">立即停止</string>
+</resources>

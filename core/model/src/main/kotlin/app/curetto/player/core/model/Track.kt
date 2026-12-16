@@ -13,7 +13,7 @@ data class TrackSummary(
     val relativePath: String,
     val fileName: String,
     val title: String,
-    val sortKey: String,
+    val sortKey: String?,
     val albumKey: String,
     val albumName: String,
     val albumArtists: List<String>,

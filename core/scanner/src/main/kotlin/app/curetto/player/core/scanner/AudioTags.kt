@@ -17,6 +17,7 @@ data class AudioTags(
     val trackNumber: Int? = null,
     val discNumber: Int? = null,
     val titleSort: String? = null,
+    val artistSort: String? = null,
     val contentGroup: String? = null,
     val lyrics: String? = null,
     val hasArtwork: Boolean = false,

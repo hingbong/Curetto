@@ -12,6 +12,7 @@ internal data class BackupFileDto(
     val playlists: List<BackupPlaylistDto> = emptyList(),
     val filterRules: List<BackupFilterRuleDto> = emptyList(),
     val trackOverrides: List<BackupTrackOverrideDto> = emptyList(),
+    val trackSortKeys: List<BackupTrackSortKeyDto> = emptyList(),
     val userPreferences: BackupUserPreferencesDto? = null
 )
 
@@ -72,6 +73,15 @@ internal data class BackupFilterRuleDto(
 internal data class BackupTrackOverrideDto(
     val trackFingerprint: String,
     val isForceIncluded: Boolean
+)
+
+@Serializable
+internal data class BackupTrackSortKeyDto(
+    val trackFingerprint: String,
+    val semanticKey: String = "",
+    val titleSortKey: String? = null,
+    val artistSortKey: String? = null,
+    val updatedAtMs: Long = 0L
 )
 
 @Serializable

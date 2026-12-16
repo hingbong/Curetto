@@ -30,6 +30,7 @@ dependencyResolutionManagement {
 rootProject.name = "Curetto"
 
 include(":app")
+include(":bridge-app")
 include(":core:model")
 include(":core:database")
 include(":core:datastore")

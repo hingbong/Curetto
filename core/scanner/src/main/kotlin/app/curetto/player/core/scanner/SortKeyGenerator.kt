@@ -1,29 +1,87 @@
 package app.curetto.player.core.scanner
 
-import java.text.Normalizer
+import android.icu.text.Collator
+import app.curetto.player.core.model.JapaneseSortText
+import app.curetto.player.core.model.TrackSummary
 import java.util.Locale
 
 /**
- * Builds a case-folded sort key. Explicit TAG sort fields (TITLESORT / TSOP) win; otherwise the
- * caller supplies a transliteration function (the Android implementation lives in
- * [IcuTransliterator]) so the fallback normalization itself stays pure JVM code.
+ * Builds a case-folded sort key. The resolution order mirrors the 2nd-phase blueprint:
+ * an AI/manual key from `track_sort_keys`, then the embedded TITLESORT/ARTISTSORT (TSOT/TSOP)
+ * tag, then local character normalization. Titles containing kanji without either source keep
+ * `sortKey = null` (marked `needsSortKey`) so Curetto Bridge can fill them in later.
+ *
+ * Final list comparisons use the Japanese ICU collator at PRIMARY strength, so voiced and
+ * semi-voiced kana compare with their base row (ガ -> カ, バ/パ -> ハ).
  */
 object SortKeyGenerator {
-    private val WHITESPACE = Regex("\\s+")
-    private val COMBINING_MARKS = Regex("\\p{M}+")
-
-    fun generate(title: String, titleSort: String?, transliterate: (String) -> String): String {
-        val explicit = normalize(titleSort.orEmpty())
-        if (explicit.isNotEmpty()) return explicit
-        return normalize(transliterate(title))
+    private val collator: ThreadLocal<Collator> = ThreadLocal.withInitial {
+        Collator.getInstance(Locale.JAPANESE).apply {
+            strength = Collator.PRIMARY
+        }
+    }
+    private val fallbackCollator: ThreadLocal<java.text.Collator> = ThreadLocal.withInitial {
+        java.text.Collator.getInstance(Locale.JAPANESE).apply {
+            strength = java.text.Collator.PRIMARY
+        }
     }
 
-    fun fallbackSortKey(title: String): String = normalize(title)
+    fun generate(title: String, titleSort: String?, storedTitleSortKey: String? = null): String? {
+        JapaneseSortText.normalizeKey(storedTitleSortKey)?.let { return it }
+        JapaneseSortText.normalizeKey(titleSort)?.let { return it }
+        return JapaneseSortText.localSortKey(title)
+    }
 
-    fun normalize(value: String): String {
-        if (value.isEmpty()) return ""
-        val decomposed = Normalizer.normalize(value, Normalizer.Form.NFKD)
-        val withoutMarks = decomposed.replace(COMBINING_MARKS, "")
-        return withoutMarks.lowercase(Locale.ROOT).replace(WHITESPACE, " ").trim()
+    fun generateArtist(
+        artist: String,
+        artistSort: String?,
+        storedArtistSortKey: String? = null
+    ): String? {
+        JapaneseSortText.normalizeKey(storedArtistSortKey)?.let { return it }
+        JapaneseSortText.normalizeKey(artistSort)?.let { return it }
+        return JapaneseSortText.localSortKey(artist)
+    }
+
+    fun fallbackSortKey(title: String): String = JapaneseSortText.normalizeLatin(title)
+
+    fun normalize(value: String): String = JapaneseSortText.normalizeLatin(value)
+
+    fun localSortKey(title: String): String? = JapaneseSortText.localSortKey(title)
+
+    fun containsKanji(text: String): Boolean = JapaneseSortText.containsKanji(text)
+
+    fun compareSortKeys(left: String?, right: String?): Int {
+        val leftCategory = JapaneseSortText.sortCategory(left)
+        val rightCategory = JapaneseSortText.sortCategory(right)
+        if (leftCategory != rightCategory) return leftCategory.compareTo(rightCategory)
+        if (left.isNullOrBlank() || right.isNullOrBlank()) return 0
+        return compareText(left, right)
+    }
+
+    fun compareLabels(
+        leftText: String,
+        leftSortKey: String?,
+        rightText: String,
+        rightSortKey: String?
+    ): Int {
+        val byKey = compareSortKeys(leftSortKey, rightSortKey)
+        if (byKey != 0) return byKey
+        val byText = compareText(leftText, rightText)
+        return if (byText != 0) byText else leftText.compareTo(rightText)
+    }
+
+    fun compareTracks(left: TrackSummary, right: TrackSummary): Int {
+        val byKey = compareSortKeys(left.sortKey, right.sortKey)
+        if (byKey != 0) return byKey
+        val byTitle = compareText(left.title, right.title)
+        return if (byTitle != 0) byTitle else left.fileId.compareTo(right.fileId)
+    }
+
+    private fun compareText(left: String, right: String): Int = try {
+        collator.get().compare(left, right)
+    } catch (e: RuntimeException) {
+        fallbackCollator.get().compare(left, right)
+    } catch (e: LinkageError) {
+        fallbackCollator.get().compare(left, right)
     }
 }
