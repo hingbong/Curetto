@@ -2,7 +2,6 @@ package app.curetto.player.core.designsystem.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.expressiveDarkColorScheme
 import androidx.compose.material3.expressiveLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
@@ -16,7 +15,7 @@ val CurettoDefaultSeedArgb: Int = 0xFF6750A4.toInt()
 
 /** Material 3 Expressive fallback scheme (no artwork / no dynamic color available). */
 fun defaultColorScheme(darkTheme: Boolean): ColorScheme =
-    if (darkTheme) expressiveDarkColorScheme() else expressiveLightColorScheme()
+    if (darkTheme) darkColorScheme() else expressiveLightColorScheme()
 
 /**
  * Builds a full Material 3 [ColorScheme] from a single ARGB seed via material-color-utilities.
