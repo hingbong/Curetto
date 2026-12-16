@@ -16,13 +16,16 @@ cat "$log"
 
 if [ "$status" -ne 0 ]; then
   summary="$(
-    grep -nE '(Step .* found problem|\.(kt|kts|xml|properties):[0-9]+|\.java:[0-9]+|^e: |error:|FAILED|What went wrong|Execution failed|Caused by:|Unresolved|expected|MissingTranslation|ExtraTranslation|HardcodedText|Lint found)' "$log" \
-      | head -60 \
+    awk '
+      /The following files had format violations:/ { capture=1; count=0 }
+      capture { print; count++; if (count > 160) capture=0; next }
+      /^e: |error:|FAILED|What went wrong|Execution failed|Caused by:|Unresolved|expected|MissingTranslation|ExtraTranslation|HardcodedText|Lint found|There were failing tests/ { print }
+    ' "$log" \
+      | head -180 \
+      | tr -d '\r' \
       | sed 's/%/%25/g' \
-      | tr '\n' '~'
+      | tr '\n' '|'
   )"
-  summary="${summary//\r/%0D}"
-  summary="${summary//~/%0A}"
   echo "::error title=gradle-${name}::${summary}"
   exit "$status"
 fi
