@@ -39,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +64,8 @@ import app.curetto.player.feature.library.components.CreatePlaylistDialog
 import app.curetto.player.feature.library.components.DraggableFastIndexBar
 import app.curetto.player.feature.library.components.TrackOverflowMenu
 import app.curetto.player.feature.library.components.TrackRow
+import kotlin.math.abs
+import kotlinx.coroutines.delay
 
 internal fun GridDensity.gridCellMinSize(): Dp = when (this) {
     GridDensity.COMPACT -> 132.dp
@@ -94,6 +97,9 @@ internal fun sectionKeyFor(sortKey: String?): String = JapaneseSorting.sectionKe
 internal fun SongsTab(
     tracks: List<TrackSummary>,
     query: String,
+    currentPlayingFileId: Long?,
+    locateRequest: LocateTrackRequest?,
+    onLocateConsumed: (Long) -> Unit,
     onPlay: (Int) -> Unit,
     onPlayRandom: () -> Unit,
     onSmartPick: () -> Unit,
@@ -127,7 +133,41 @@ internal fun SongsTab(
         starts
     }
     val sections = remember(grouped) { grouped.keys.toList() }
+    val itemIndicesByFileId: Map<Long, Int> = remember(tracks) {
+        val indexByFileId = HashMap<Long, Int>()
+        var cursor = 0
+        grouped.values.forEach { indices ->
+            cursor += 1
+            indices.forEach { trackIndex ->
+                indexByFileId[tracks[trackIndex].fileId] = cursor
+                cursor += 1
+            }
+        }
+        indexByFileId
+    }
     val listState = rememberLazyListState()
+    var highlightedFileId by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(locateRequest, itemIndicesByFileId) {
+        val request = locateRequest ?: return@LaunchedEffect
+        val targetIndex = itemIndicesByFileId[request.fileId] ?: return@LaunchedEffect
+        if (abs(listState.firstVisibleItemIndex - targetIndex) > 30) {
+            listState.scrollToItem(targetIndex, scrollOffset = -120)
+        } else {
+            listState.animateScrollToItem(targetIndex, scrollOffset = -120)
+        }
+        highlightedFileId = request.fileId
+        onLocateConsumed(request.token)
+    }
+
+    LaunchedEffect(highlightedFileId) {
+        val highlighted = highlightedFileId ?: return@LaunchedEffect
+        delay(1_800L)
+        if (highlightedFileId == highlighted) {
+            highlightedFileId = null
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -175,6 +215,8 @@ internal fun SongsTab(
                         TrackRow(
                             track = track,
                             onClick = { onPlay(index) },
+                            isCurrentPlaying = track.fileId == currentPlayingFileId,
+                            isHighlighted = track.fileId == highlightedFileId,
                             trailing = {
                                 TrackOverflowMenu(
                                     onEnqueueNext = { onEnqueueNext(track) },

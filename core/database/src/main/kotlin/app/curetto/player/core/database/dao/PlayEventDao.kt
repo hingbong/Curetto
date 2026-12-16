@@ -26,14 +26,32 @@ interface PlayEventDao {
     @Query("SELECT * FROM play_events ORDER BY startedAtMs ASC")
     fun observeAll(): Flow<List<PlayEventEntity>>
 
+    @Query("SELECT * FROM play_events WHERE isValidPlay = 1 ORDER BY startedAtMs ASC")
+    fun observeAllValid(): Flow<List<PlayEventEntity>>
+
     @Query(
         "SELECT * FROM play_events WHERE startedAtMs >= :startMs AND startedAtMs < :endMs " +
             "ORDER BY startedAtMs ASC"
     )
     fun observeBetween(startMs: Long, endMs: Long): Flow<List<PlayEventEntity>>
 
+    @Query(
+        "SELECT * FROM play_events WHERE isValidPlay = 1 AND startedAtMs >= :startMs " +
+            "ORDER BY startedAtMs ASC"
+    )
+    fun observeValidFrom(startMs: Long): Flow<List<PlayEventEntity>>
+
+    @Query(
+        "SELECT * FROM play_events WHERE isValidPlay = 1 AND startedAtMs >= :startMs " +
+            "AND startedAtMs < :endMs ORDER BY startedAtMs ASC"
+    )
+    fun observeValidBetween(startMs: Long, endMs: Long): Flow<List<PlayEventEntity>>
+
     @Query("SELECT * FROM play_events ORDER BY startedAtMs ASC")
     suspend fun getAll(): List<PlayEventEntity>
+
+    @Query("SELECT eventUuid FROM play_events")
+    suspend fun getAllEventUuids(): List<String>
 
     @Query("SELECT * FROM play_events WHERE eventUuid = :eventUuid LIMIT 1")
     suspend fun getByUuid(eventUuid: String): PlayEventEntity?

@@ -19,11 +19,15 @@ class SmartQueueRankerTest {
         }
     )
 
-    private fun track(fingerprint: String, title: String = fingerprint): TrackSummary =
+    private fun track(
+        fingerprint: String,
+        title: String = fingerprint,
+        semanticKey: String = "semantic-$fingerprint"
+    ): TrackSummary =
         TrackSummary(
             fileId = fingerprint.hashCode().toLong(),
             trackFingerprint = fingerprint,
-            semanticKey = "semantic-$fingerprint",
+            semanticKey = semanticKey,
             contentUri = "content://$fingerprint",
             relativePath = "Music/sync/$fingerprint.flac",
             fileName = "$fingerprint.flac",
@@ -53,10 +57,11 @@ class SmartQueueRankerTest {
         fingerprint: String,
         ageMs: Long,
         isValidPlay: Boolean = true,
-        isManualSelection: Boolean = false
+        isManualSelection: Boolean = false,
+        semanticKey: String = "semantic-$fingerprint"
     ): PlaySignalProjection = PlaySignalProjection(
         trackFingerprint = fingerprint,
-        semanticKey = "semantic-$fingerprint",
+        semanticKey = semanticKey,
         startedAtMs = nowMs - ageMs,
         isValidPlay = isValidPlay,
         isManualSelection = isManualSelection
@@ -151,6 +156,73 @@ class SmartQueueRankerTest {
         assertEquals(listOf(high, low), ranked)
         assertEquals(2, ranked.size)
         assertEquals(2, ranked.toSet().size)
+    }
+
+    @Test
+    fun `upgraded track keeps weights from old fingerprinted signals`() {
+        val semanticKey = "shared-semantic"
+        val upgraded = track("fp-flac", semanticKey = semanticKey)
+        val legacy = signal(
+            "fp-mp3",
+            days(2),
+            isManualSelection = true,
+            semanticKey = semanticKey
+        )
+        val current = signal(
+            "fp-flac",
+            days(2),
+            isManualSelection = true,
+            semanticKey = semanticKey
+        )
+
+        val legacyWeight = ranker().weightFor(upgraded, listOf(legacy), nowMs)
+        val currentWeight = ranker().weightFor(upgraded, listOf(current), nowMs)
+
+        assertEquals(currentWeight, legacyWeight, 1e-9)
+        assertTrue(legacyWeight > 0.35)
+    }
+
+    @Test
+    fun `upgraded track keeps cooldown from old fingerprinted signals`() {
+        val semanticKey = "shared-semantic"
+        val upgraded = track("fp-flac", semanticKey = semanticKey)
+        val legacy = signal("fp-mp3", hours(1), semanticKey = semanticKey)
+        val current = signal("fp-flac", hours(1), semanticKey = semanticKey)
+
+        val legacyWeight = ranker().weightFor(upgraded, listOf(legacy), nowMs)
+        val currentWeight = ranker().weightFor(upgraded, listOf(current), nowMs)
+
+        assertEquals(currentWeight, legacyWeight, 1e-9)
+        assertTrue(legacyWeight < 0.35)
+    }
+
+    @Test
+    fun `rank resolves upgraded track through old fingerprint signals`() {
+        val semanticKey = "shared-semantic"
+        val upgraded = track("fp-flac", semanticKey = semanticKey)
+        val other = track("other", semanticKey = "other-semantic")
+        val legacy = listOf(signal("fp-mp3", days(2), semanticKey = semanticKey))
+        val current = listOf(signal("fp-flac", days(2), semanticKey = semanticKey))
+
+        val legacyRanking = ranker().rank(listOf(other, upgraded), legacy)
+        val currentRanking = ranker().rank(listOf(other, upgraded), current)
+
+        assertEquals(upgraded, legacyRanking.first())
+        assertEquals(currentRanking, legacyRanking)
+    }
+
+    @Test
+    fun `tracks sharing a semantic key do not share weights`() {
+        val sharedKey = "shared-semantic"
+        val first = track("fp-a", semanticKey = sharedKey)
+        val second = track("fp-b", semanticKey = sharedKey)
+        val signals = listOf(
+            signal("fp-b", days(2), isManualSelection = true, semanticKey = sharedKey)
+        )
+
+        val ranked = ranker().rank(listOf(first, second), signals)
+
+        assertEquals(listOf(second, first), ranked)
     }
 
     private open class FixedRandom(private val value: Double) : Random() {

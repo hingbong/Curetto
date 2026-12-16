@@ -14,14 +14,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -76,6 +79,8 @@ fun LibraryScreen(
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val scanProgress by viewModel.scanProgress.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val currentPlayingFileId by viewModel.currentPlayingFileId.collectAsStateWithLifecycle()
+    val locateRequest by viewModel.locateRequest.collectAsStateWithLifecycle()
 
     var selectedTab by rememberSaveable { mutableStateOf(LibraryTab.SONGS) }
     var addToPlaylistTarget by remember { mutableStateOf<TrackSummary?>(null) }
@@ -97,12 +102,38 @@ fun LibraryScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            Text(
-                text = stringResource(R.string.library_title),
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.library_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f)
+                )
+                if (currentPlayingFileId != null) {
+                    FilledTonalButton(
+                        onClick = {
+                            selectedTab = LibraryTab.SONGS
+                            viewModel.requestLocateCurrentTrack()
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MyLocation,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.library_locate_current_playing),
+                            modifier = Modifier.padding(start = 6.dp)
+                        )
+                    }
+                }
+            }
             OutlinedTextField(
                 value = query,
                 onValueChange = viewModel::onQueryChange,
@@ -146,6 +177,9 @@ fun LibraryScreen(
                             SongsTab(
                                 tracks = tracks,
                                 query = query,
+                                currentPlayingFileId = currentPlayingFileId,
+                                locateRequest = locateRequest,
+                                onLocateConsumed = viewModel::consumeLocateRequest,
                                 onPlay = viewModel::playAt,
                                 onPlayRandom = { viewModel.playRandom(smartPick = false) },
                                 onSmartPick = { viewModel.playRandom(smartPick = true) },

@@ -25,20 +25,37 @@ class StatsRepositoryImpl @Inject constructor(
     private val trackDao: TrackDao
 ) : StatsRepository {
     override fun observeRecapReport(period: StatsPeriod): Flow<RecapReport> {
-        val range = StatsPeriodRangeCalculator.rangeFor(
-            period = period,
-            nowMs = System.currentTimeMillis(),
-            zoneId = ZoneId.systemDefault()
-        )
-        val events = playEventDao.observeBetween(range.startMs, range.endMs)
-            .map { entities -> entities.map { entity -> entity.toRecord() } }
+        val nowMs = System.currentTimeMillis()
+        val zoneId = ZoneId.systemDefault()
+        val events = when (period) {
+            StatsPeriod.AllTime -> playEventDao.observeAllValid()
+            StatsPeriod.Last7Days,
+            StatsPeriod.ThisMonth,
+            StatsPeriod.ThisYear -> {
+                val initialRange = StatsPeriodRangeCalculator.rangeFor(
+                    period = period,
+                    nowMs = nowMs,
+                    zoneId = zoneId
+                )
+                playEventDao.observeValidFrom(initialRange.startMs)
+            }
+            is StatsPeriod.Custom -> {
+                val range = StatsPeriodRangeCalculator.rangeFor(
+                    period = period,
+                    nowMs = nowMs,
+                    zoneId = zoneId
+                )
+                playEventDao.observeValidBetween(range.startMs, range.endMs)
+            }
+        }.map { entities -> entities.map { entity -> entity.toRecord() } }
         val tracks = trackDao.observeAllTrackProjections()
             .map { projections -> projections.map { projection -> projection.toSummary() } }
         return StatsCalculator.observe(
             events = events,
             currentTracks = tracks,
             period = period,
-            nowMs = { System.currentTimeMillis() }
+            nowMs = { System.currentTimeMillis() },
+            zoneId = zoneId
         )
     }
 

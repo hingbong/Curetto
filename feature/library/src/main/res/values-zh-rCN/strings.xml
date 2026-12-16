@@ -8,6 +8,7 @@
     <string name="tab_playlists">歌单</string>
     <string name="tab_genres">流派</string>
     <string name="library_title">曲库</string>
+    <string name="library_locate_current_playing">当前播放</string>
     <string name="library_search_placeholder">搜索歌曲</string>
     <string name="library_clear_search">清除搜索</string>
     <string name="library_empty_title">曲库还是空的</string>
@@ -66,6 +67,7 @@
     <string name="message_create_playlist_failed">新建歌单失败</string>
     <string name="message_created_playlist">已创建歌单「%1$s」</string>
     <string name="message_scan_start_failed">无法启动扫描</string>
+    <string name="message_locate_not_visible">当前播放曲目未在可见曲库中</string>
     <string name="message_reorder_failed">调整顺序失败</string>
     <string name="message_remove_failed">移除曲目失败</string>
     <string name="message_renamed">歌单已重命名</string>

@@ -624,4 +624,130 @@ class StatsCalculatorTest {
         assertEquals(0L, report.totalListenedMs)
         assertEquals(StatsCalculator.NO_PEAK_HOUR_LABEL, report.peakHourRangeLabel)
     }
+
+    @Test
+    fun `relinked re-encoded track plays merge under the current library fingerprint`() {
+        val events = listOf(
+            buildEvent(
+                fingerprint = "fp-mp3",
+                uuid = "mp3-1",
+                semanticKey = "sem-song",
+                titleSnapshot = "Song",
+                albumKeySnapshot = "album-1",
+                albumNameSnapshot = "Album",
+                artistsSnapshot = listOf("Artist"),
+                startedAtMs = 1_000L,
+                listenedMs = 60_000L
+            ),
+            buildEvent(
+                fingerprint = "fp-flac",
+                uuid = "flac-1",
+                semanticKey = "sem-song",
+                titleSnapshot = "Song",
+                albumKeySnapshot = "album-1",
+                albumNameSnapshot = "Album",
+                artistsSnapshot = listOf("Artist"),
+                startedAtMs = 2_000L,
+                listenedMs = 120_000L
+            )
+        )
+        val tracks = listOf(
+            buildTrack(
+                fileId = 7L,
+                fingerprint = "fp-flac",
+                semanticKey = "sem-song",
+                title = "Song",
+                albumKey = "album-1",
+                albumName = "Album",
+                artists = listOf("Artist")
+            )
+        )
+
+        val report = StatsCalculator.calculate(
+            period = StatsPeriod.AllTime,
+            events = events,
+            currentTracks = tracks,
+            generatedAtMs = 0L
+        )
+
+        assertEquals(1, report.topTracks.size)
+        val track = report.topTracks.single()
+        assertEquals("fp-flac", track.trackFingerprint)
+        assertEquals(2, track.validPlayCount)
+        assertEquals(180_000L, track.totalListenedMs)
+        assertEquals(7L, track.resolvedTrack?.fileId)
+        assertEquals(1, report.topAlbums.size)
+        val album = report.topAlbums.single()
+        assertEquals("album-1", album.albumKey)
+        assertEquals(1, album.distinctTracksPlayed)
+        assertEquals(2, album.validPlayCount)
+    }
+
+    @Test
+    fun `moved album folder plays merge under the current library album key`() {
+        val events = listOf(
+            buildEvent(
+                fingerprint = "fp-1",
+                uuid = "old-1",
+                albumKeySnapshot = "album-old",
+                albumNameSnapshot = "Compilation",
+                artistsSnapshot = listOf("Artist 1"),
+                startedAtMs = 1_000L,
+                listenedMs = 30_000L
+            ),
+            buildEvent(
+                fingerprint = "fp-2",
+                uuid = "old-2",
+                albumKeySnapshot = "album-old",
+                albumNameSnapshot = "Compilation",
+                artistsSnapshot = listOf("Artist 2"),
+                startedAtMs = 2_000L,
+                listenedMs = 40_000L
+            ),
+            buildEvent(
+                fingerprint = "fp-1",
+                uuid = "new-1",
+                albumKeySnapshot = "album-new",
+                albumNameSnapshot = "Compilation",
+                artistsSnapshot = listOf("Artist 1"),
+                startedAtMs = 3_000L,
+                listenedMs = 50_000L
+            )
+        )
+        val tracks = listOf(
+            buildTrack(
+                fileId = 1L,
+                fingerprint = "fp-1",
+                semanticKey = "sem-1",
+                title = "Track 1",
+                albumKey = "album-new",
+                albumName = "Compilation",
+                artists = listOf("Artist 1")
+            ),
+            buildTrack(
+                fileId = 2L,
+                fingerprint = "fp-2",
+                semanticKey = "sem-2",
+                title = "Track 2",
+                albumKey = "album-new",
+                albumName = "Compilation",
+                artists = listOf("Artist 2")
+            )
+        )
+
+        val report = StatsCalculator.calculate(
+            period = StatsPeriod.AllTime,
+            events = events,
+            currentTracks = tracks,
+            generatedAtMs = 0L
+        )
+
+        assertEquals(listOf("album-new"), report.topAlbums.map { it.albumKey })
+        val album = report.topAlbums.single()
+        assertEquals("Compilation", album.albumName)
+        assertEquals("Artist 1", album.artistDisplay)
+        assertEquals(2, album.distinctTracksPlayed)
+        assertEquals(3, album.validPlayCount)
+        assertEquals(120_000L, album.totalListenedMs)
+    }
 }

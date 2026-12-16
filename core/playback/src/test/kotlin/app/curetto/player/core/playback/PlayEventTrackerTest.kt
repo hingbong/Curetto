@@ -269,4 +269,43 @@ class PlayEventTrackerTest {
         assertEquals(1, records.size)
         assertTrue(records.single().isManualSelection)
     }
+
+    @Test
+    fun `non-manual sub two second session is dropped`() {
+        val tracker = newTracker()
+        tracker.onTrackChanged(snapshot())
+        tracker.onPlayingChanged(true)
+        advance(1_999L)
+        tracker.onPlaybackStopped()
+
+        assertTrue(records.isEmpty())
+    }
+
+    @Test
+    fun `manual sub two second session is recorded`() {
+        val tracker = newTracker()
+        tracker.onTrackChanged(snapshot(), isManualSelection = true)
+        tracker.onPlayingChanged(true)
+        advance(1_999L)
+        tracker.onPlaybackStopped()
+
+        val record = records.single()
+        assertEquals(1_999L, record.listenedMs)
+        assertTrue(record.isManualSelection)
+        assertFalse(record.isValidPlay)
+    }
+
+    @Test
+    fun `valid sub two second short track is recorded`() {
+        val tracker = newTracker()
+        tracker.onTrackChanged(snapshot(durationMs = 1L))
+        tracker.onPlayingChanged(true)
+        advance(1L)
+        tracker.onPlaybackStopped()
+
+        val record = records.single()
+        assertEquals(1L, record.listenedMs)
+        assertTrue(record.isValidPlay)
+        assertFalse(record.isManualSelection)
+    }
 }

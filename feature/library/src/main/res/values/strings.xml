@@ -8,6 +8,7 @@
     <string name="tab_playlists">Playlists</string>
     <string name="tab_genres">Genres</string>
     <string name="library_title">Library</string>
+    <string name="library_locate_current_playing">Now playing</string>
     <string name="library_search_placeholder">Search songs</string>
     <string name="library_clear_search">Clear search</string>
     <string name="library_empty_title">Your library is empty</string>
@@ -66,6 +67,7 @@
     <string name="message_create_playlist_failed">Could not create playlist</string>
     <string name="message_created_playlist">Created playlist \"%1$s\"</string>
     <string name="message_scan_start_failed">Could not start scan</string>
+    <string name="message_locate_not_visible">The playing track is not in the visible library</string>
     <string name="message_reorder_failed">Could not reorder tracks</string>
     <string name="message_remove_failed">Could not remove track</string>
     <string name="message_renamed">Playlist renamed</string>

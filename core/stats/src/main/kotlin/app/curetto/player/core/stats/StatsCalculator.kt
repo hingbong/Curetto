@@ -7,6 +7,7 @@ import app.curetto.player.core.model.RankedTrackStat
 import app.curetto.player.core.model.RecapReport
 import app.curetto.player.core.model.StatsPeriod
 import app.curetto.player.core.model.TrackSummary
+import java.time.ZoneId
 import java.util.Locale
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -64,13 +65,29 @@ object StatsCalculator {
         events: Flow<List<PlayEventRecord>>,
         currentTracks: Flow<List<TrackSummary>>,
         period: StatsPeriod,
-        nowMs: () -> Long = { System.currentTimeMillis() }
+        nowMs: () -> Long = { System.currentTimeMillis() },
+        zoneId: ZoneId = ZoneId.systemDefault()
     ): Flow<RecapReport> = combine(events, currentTracks) { eventList, trackList ->
-        calculate(period, eventList, trackList, nowMs())
+        val now = nowMs()
+        val scopedEvents = when (period) {
+            StatsPeriod.Last7Days,
+            StatsPeriod.ThisMonth,
+            StatsPeriod.ThisYear -> {
+                val liveRange = StatsPeriodRangeCalculator.rangeFor(period, now, zoneId)
+                eventList.filter {
+                    it.startedAtMs >= liveRange.startMs && it.startedAtMs < liveRange.endMs
+                }
+            }
+            else -> eventList
+        }
+        calculate(period, scopedEvents, trackList, now)
     }
 
     private fun trackKey(event: PlayEventRecord): String =
         event.trackFingerprint.ifBlank { event.semanticKey }
+
+    private fun canonicalTrackKey(event: PlayEventRecord, resolved: TrackSummary?): String =
+        resolved?.trackFingerprint?.takeIf { it.isNotBlank() } ?: trackKey(event)
 
     private fun artistNames(artists: List<String>): List<String> = artists.map { it.trim() }
         .filter { it.isNotEmpty() }
@@ -89,7 +106,7 @@ object StatsCalculator {
     ): List<RankedTrackStat> {
         val aggregates = LinkedHashMap<String, TrackAggregate>()
         for (event in validEvents) {
-            val key = trackKey(event)
+            val key = canonicalTrackKey(event, resolution.resolve(event))
             val existing = aggregates[key]
             if (existing == null) {
                 aggregates[key] = TrackAggregate(
@@ -173,8 +190,9 @@ object StatsCalculator {
         val libraryAlbumTrackCounts = currentTracks.groupingBy { it.albumKey }.eachCount()
         val aggregates = LinkedHashMap<String, AlbumAggregate>()
         for (event in validEvents) {
-            val albumKey = event.albumKeySnapshot
             val resolved = resolution.resolve(event)
+            val albumKey = resolved?.albumKey?.takeIf { it.isNotBlank() }
+                ?: event.albumKeySnapshot
             val aggregate = aggregates.getOrPut(albumKey) {
                 AlbumAggregate(
                     latestEvent = event,
@@ -183,7 +201,7 @@ object StatsCalculator {
             }
             aggregate.validPlayCount += 1
             aggregate.totalListenedMs += event.listenedMs
-            aggregate.trackKeys.add(trackKey(event))
+            aggregate.trackKeys.add(canonicalTrackKey(event, resolved))
             if (event.startedAtMs >= aggregate.latestEvent.startedAtMs) {
                 aggregate.latestEvent = event
                 aggregate.latestResolvedTrack = resolved

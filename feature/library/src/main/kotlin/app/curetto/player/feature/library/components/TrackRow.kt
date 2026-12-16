@@ -1,5 +1,7 @@
 package app.curetto.player.feature.library.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +27,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.curetto.player.core.designsystem.component.HiResBadge
@@ -42,11 +46,28 @@ internal fun TrackRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    isCurrentPlaying: Boolean = false,
+    isHighlighted: Boolean = false,
     trailing: (@Composable () -> Unit)? = null
 ) {
+    val backgroundColor = animateColorAsState(
+        targetValue = if (isHighlighted) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        } else {
+            Color.Transparent
+        },
+        label = "trackHighlight"
+    ).value
+    val titleColor = if (isCurrentPlaying) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val titleFontWeight: FontWeight? = if (isCurrentPlaying) FontWeight.SemiBold else null
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .background(backgroundColor)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -66,7 +87,8 @@ internal fun TrackRow(
             Text(
                 text = track.title,
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = titleColor,
+                fontWeight = titleFontWeight,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

@@ -217,7 +217,7 @@ class BackupRepositoryImpl @Inject constructor(
 
     private suspend fun importPlayEvents(events: List<BackupPlayEventDto>): Pair<Int, Int> {
         if (events.isEmpty()) return 0 to 0
-        val existingUuids = playEventDao.getAll().map { it.eventUuid }.toHashSet()
+        val existingUuids = playEventDao.getAllEventUuids().toHashSet()
         val seen = HashSet<String>()
         val toInsert = ArrayList<PlayEventEntity>()
         var skipped = 0

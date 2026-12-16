@@ -127,6 +127,12 @@ class PlayEventTracker(
         if (listenedMs <= 0L) return
         val snapshot = session.snapshot
         val trackDurationMs = snapshot.durationMs.coerceAtLeast(0L)
+        val isValidPlay = PlayValidity.isValidPlayback(listenedMs, trackDurationMs)
+        if (!isValidPlay && !session.isManualSelection &&
+            listenedMs < MIN_TRANSIENT_NON_MANUAL_MS
+        ) {
+            return
+        }
         onRecord(
             PlayEventRecord(
                 eventUuid = newEventUuid(),
@@ -140,7 +146,7 @@ class PlayEventTracker(
                 hourOfDay = Instant.ofEpochMilli(session.startedAtMs).atZone(zoneId).hour,
                 listenedMs = listenedMs,
                 trackDurationMs = trackDurationMs,
-                isValidPlay = PlayValidity.isValidPlayback(listenedMs, trackDurationMs),
+                isValidPlay = isValidPlay,
                 isHiRes = snapshot.isHiRes,
                 isManualSelection = session.isManualSelection
             )
@@ -154,5 +160,9 @@ class PlayEventTracker(
         var listenedMs: Long = 0L
     ) {
         var isManualSelection: Boolean = isManualSelection
+    }
+
+    private companion object {
+        const val MIN_TRANSIENT_NON_MANUAL_MS = 2_000L
     }
 }

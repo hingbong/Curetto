@@ -21,10 +21,10 @@ class SmartQueueRanker(
     fun rank(tracks: List<TrackSummary>, signals: List<PlaySignalProjection>): List<TrackSummary> {
         if (tracks.size <= 1) return tracks
         val now = nowMs()
-        val signalsByKey = signals.groupBy { it.signalKey() }
+        val signalIndex = indexSignals(signals, libraryFingerprints(tracks))
         return tracks
             .map { track ->
-                val weight = computeWeight(signalsByKey[track.signalKey()].orEmpty(), now)
+                val weight = computeWeight(signalIndex.signalsFor(track), now)
                 track to weightedKey(weight)
             }
             .sortedByDescending { it.second }
@@ -36,8 +36,36 @@ class SmartQueueRanker(
         signals: List<PlaySignalProjection>,
         now: Long = nowMs()
     ): Double {
-        val key = track.signalKey()
-        return computeWeight(signals.filter { it.signalKey() == key }, now)
+        val signalIndex = indexSignals(signals, libraryFingerprints(listOf(track)))
+        return computeWeight(signalIndex.signalsFor(track), now)
+    }
+
+    private fun libraryFingerprints(tracks: List<TrackSummary>): Set<String> =
+        tracks.mapNotNullTo(HashSet()) { track ->
+            track.trackFingerprint.takeIf { fingerprint -> fingerprint.isNotBlank() }
+        }
+
+    private fun indexSignals(
+        signals: List<PlaySignalProjection>,
+        libraryFingerprints: Set<String>
+    ): SignalIndex {
+        val signalsByFingerprint = mutableMapOf<String, MutableList<PlaySignalProjection>>()
+        val orphanSignalsBySemanticKey =
+            mutableMapOf<String, MutableList<PlaySignalProjection>>()
+        for (signal in signals) {
+            val fingerprint = signal.trackFingerprint
+            if (fingerprint.isNotBlank()) {
+                val bucket = signalsByFingerprint.getOrPut(fingerprint) { mutableListOf() }
+                bucket += signal
+            }
+            val isOrphan = fingerprint.isBlank() || fingerprint !in libraryFingerprints
+            if (isOrphan && signal.semanticKey.isNotBlank()) {
+                val bucket = orphanSignalsBySemanticKey
+                    .getOrPut(signal.semanticKey) { mutableListOf() }
+                bucket += signal
+            }
+        }
+        return SignalIndex(signalsByFingerprint, orphanSignalsBySemanticKey)
     }
 
     private fun weightedKey(weight: Double): Double =
@@ -71,9 +99,21 @@ class SmartQueueRanker(
         }
     }
 
-    private fun PlaySignalProjection.signalKey(): String = trackFingerprint.ifBlank { semanticKey }
-
-    private fun TrackSummary.signalKey(): String = trackFingerprint.ifBlank { semanticKey }
+    private class SignalIndex(
+        private val signalsByFingerprint: Map<String, List<PlaySignalProjection>>,
+        private val orphanSignalsBySemanticKey: Map<String, List<PlaySignalProjection>>
+    ) {
+        fun signalsFor(track: TrackSummary): List<PlaySignalProjection> {
+            val fingerprintMatches = signalsByFingerprint[track.trackFingerprint].orEmpty()
+            val orphanMatches = if (track.semanticKey.isBlank()) {
+                emptyList()
+            } else {
+                orphanSignalsBySemanticKey[track.semanticKey].orEmpty()
+            }
+            if (orphanMatches.isEmpty()) return fingerprintMatches
+            return fingerprintMatches + orphanMatches
+        }
+    }
 
     private companion object {
         const val BASE_WEIGHT = 0.35

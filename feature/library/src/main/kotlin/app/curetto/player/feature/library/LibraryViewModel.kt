@@ -47,6 +47,9 @@ enum class LibraryTab(@StringRes val labelRes: Int) {
 /** A genre name with the number of visible tracks carrying it (no genre repository exists). */
 data class GenreSummary(val name: String, val trackCount: Int)
 
+/** One-shot request to scroll the songs list to a track; [token] distinguishes repeats. */
+data class LocateTrackRequest(val fileId: Long, val token: Long)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
@@ -76,6 +79,11 @@ class LibraryViewModel @Inject constructor(
     val playlists: StateFlow<List<PlaylistSummary>> = libraryRepository.observePlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val currentPlayingFileId: StateFlow<Long?> = playerGateway.playbackState
+        .map { state -> state.currentTrack?.fileId }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     /** All visible tracks, unaffected by the search query, used for derived lists. */
     val allTracks: StateFlow<List<TrackSummary>> = libraryRepository.observeVisibleTracks("")
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -100,8 +108,38 @@ class LibraryViewModel @Inject constructor(
     private val _messages = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
     val messages: SharedFlow<UiText> = _messages.asSharedFlow()
 
+    private val _locateRequest = MutableStateFlow<LocateTrackRequest?>(null)
+    val locateRequest: StateFlow<LocateTrackRequest?> = _locateRequest.asStateFlow()
+
+    private var locateToken: Long = 0L
+
     fun onQueryChange(value: String) {
         query.value = value
+    }
+
+    /** Scrolls the songs list to the playing track, clearing any search query first. */
+    fun requestLocateCurrentTrack() {
+        val playing = playerGateway.playbackState.value.currentTrack ?: return
+        val visibleTracks = allTracks.value
+        val match = visibleTracks.firstOrNull { it.fileId == playing.fileId }
+            ?: visibleTracks.firstOrNull { track ->
+                playing.trackFingerprint.isNotBlank() &&
+                    track.trackFingerprint == playing.trackFingerprint
+            }
+        if (match == null) {
+            _messages.tryEmit(UiText.StringResource(R.string.message_locate_not_visible))
+            return
+        }
+        if (query.value.isNotBlank()) {
+            query.value = ""
+        }
+        _locateRequest.value = LocateTrackRequest(fileId = match.fileId, token = ++locateToken)
+    }
+
+    fun consumeLocateRequest(token: Long) {
+        if (_locateRequest.value?.token == token) {
+            _locateRequest.value = null
+        }
     }
 
     /** Plays tracks[index] of the currently displayed (query-filtered, sorted) song list. */
