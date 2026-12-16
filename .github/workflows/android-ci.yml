@@ -73,8 +73,8 @@ jobs:
         run: |
           for log in /tmp/ci-logs/*.log; do
             [ -f "$log" ] || continue
-            grep -E '^e: |Unresolved reference|FAILED|FAILURE|Execution failed|Caused by:|error:|Could not|AssertionError|expected:|but was:' "$log" \
-              | head -80 \
+            grep -E '^e: |Unresolved reference|FAILED|FAILURE|Execution failed|Caused by:|error:|Could not|AssertionError|expected:|but was:|Searched in|Required by|https?://|No matching variant' "$log" \
+              | head -40 \
               | while IFS= read -r line; do
                   clean=$(printf '%s' "$line" | tr '\r\n' '  ' | sed 's/%/%25/g' | cut -c1-900)
                   echo "::error title=${log##*/}::$clean"

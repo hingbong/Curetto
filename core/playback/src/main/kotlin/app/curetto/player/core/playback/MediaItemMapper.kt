@@ -104,7 +104,7 @@ internal fun MediaItem.toFallbackTrackSummary(): TrackSummary {
         sampleRate = 0,
         bitRate = 0,
         bitDepth = 0,
-        hasArtwork = extras?.getBoolean(KEY_HAS_ARTWORK, false).or(metadata.artworkUri != null),
+        hasArtwork = extras?.getBoolean(KEY_HAS_ARTWORK, false) ?: (metadata.artworkUri != null),
         isHiRes = extras?.getBoolean(KEY_IS_HIRES, false) ?: false,
         dateAddedMs = 0L,
         isExcluded = false,
