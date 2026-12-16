@@ -5,11 +5,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 
-data class IpcPing(
-    val ok: Boolean,
-    val appVersion: String,
-    val missingSortKeyCount: Int? = null
-)
+data class IpcPing(val ok: Boolean, val appVersion: String, val missingSortKeyCount: Int? = null)
 
 /** Client for the signature-protected Curetto sort-key ContentProvider. */
 class CurettoIpcClient(context: Context) {

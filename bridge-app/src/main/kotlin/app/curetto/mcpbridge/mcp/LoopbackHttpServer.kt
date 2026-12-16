@@ -178,10 +178,7 @@ class LoopbackHttpServer(
         writeResponse(output, 204, null, contentType = null)
     }
 
-    private fun readRequestBody(
-        input: InputStream,
-        headers: Map<String, String>
-    ): BodyReadResult {
+    private fun readRequestBody(input: InputStream, headers: Map<String, String>): BodyReadResult {
         val transferEncoding = headers[HEADER_TRANSFER_ENCODING]
         val isChunked = transferEncoding?.split(',')?.any { token ->
             token.trim().equals("chunked", ignoreCase = true)

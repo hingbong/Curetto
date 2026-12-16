@@ -413,12 +413,11 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
         updated to notFound
     }.getOrNull()
 
-    private fun successBody(id: JsonElement?, result: JsonElement): JsonObject =
-        buildJsonObject {
-            put("jsonrpc", "2.0")
-            put("id", id ?: JsonNull)
-            put("result", result)
-        }
+    private fun successBody(id: JsonElement?, result: JsonElement): JsonObject = buildJsonObject {
+        put("jsonrpc", "2.0")
+        put("id", id ?: JsonNull)
+        put("result", result)
+    }
 
     private fun errorResponse(id: JsonElement?, code: Int, message: String): McpDispatchResponse =
         McpDispatchResponse(
