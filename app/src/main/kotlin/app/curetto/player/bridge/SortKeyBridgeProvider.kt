@@ -10,8 +10,8 @@ import app.curetto.player.core.database.dao.TrackSortKeyDao
 import app.curetto.player.core.database.entity.TrackEntity
 import app.curetto.player.core.database.entity.TrackSortKeyEntity
 import dagger.hilt.EntryPoint
-import dagger.hilt.EntryPointAccessors
 import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
