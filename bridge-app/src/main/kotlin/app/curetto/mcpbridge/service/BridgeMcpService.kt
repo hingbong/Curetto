@@ -129,6 +129,10 @@ class BridgeMcpService : Service() {
             }
             server = newServer
             markActivity()
+            getSystemService(NotificationManager::class.java)?.notify(
+                NOTIFICATION_ID,
+                buildNotification(port)
+            )
             idleJob?.cancel()
             idleJob = serviceScope.launch { monitorIdle() }
         } catch (e: CancellationException) {

@@ -5,6 +5,7 @@ import androidx.room3.Query
 import androidx.room3.Transaction
 import androidx.room3.Upsert
 import app.curetto.player.core.database.entity.TrackSortKeyEntity
+import app.curetto.player.core.model.JapaneseSortText
 
 data class TrackSortKeySyncResult(val updatedCount: Int, val notFoundCount: Int)
 
@@ -29,24 +30,26 @@ abstract class TrackSortKeyDao {
     abstract suspend fun deleteAll()
 
     @Query(
-        "UPDATE tracks SET sortKey = :titleSortKey, " +
-            "artistSortKey = COALESCE(:artistSortKey, artistSortKey), needsSortKey = 0 " +
+        "UPDATE tracks SET sortKey = COALESCE(:titleSortKey, sortKey), " +
+            "artistSortKey = COALESCE(:artistSortKey, artistSortKey), " +
+            "needsSortKey = CASE WHEN :titleSortKey IS NOT NULL THEN 0 ELSE needsSortKey END " +
             "WHERE trackFingerprint = :fingerprint"
     )
     abstract suspend fun applySortKeyByFingerprint(
         fingerprint: String,
-        titleSortKey: String,
+        titleSortKey: String?,
         artistSortKey: String?
     ): Int
 
     @Query(
-        "UPDATE tracks SET sortKey = :titleSortKey, " +
-            "artistSortKey = COALESCE(:artistSortKey, artistSortKey), needsSortKey = 0 " +
+        "UPDATE tracks SET sortKey = COALESCE(:titleSortKey, sortKey), " +
+            "artistSortKey = COALESCE(:artistSortKey, artistSortKey), " +
+            "needsSortKey = CASE WHEN :titleSortKey IS NOT NULL THEN 0 ELSE needsSortKey END " +
             "WHERE semanticKey = :semanticKey"
     )
     abstract suspend fun applySortKeyBySemanticKey(
         semanticKey: String,
-        titleSortKey: String,
+        titleSortKey: String?,
         artistSortKey: String?
     ): Int
 
@@ -66,9 +69,13 @@ abstract class TrackSortKeyDao {
                 notFoundCount++
                 continue
             }
-            val titleKey = entry.titleSortKey?.trim()?.takeIf { it.isNotEmpty() }
-            val artistKey = entry.artistSortKey?.trim()?.takeIf { it.isNotEmpty() }
+            val titleKey = JapaneseSortText.normalizeReadingKey(entry.titleSortKey)
+            val artistKey = JapaneseSortText.normalizeReadingKey(entry.artistSortKey)
             val semanticKey = entry.semanticKey.trim()
+            if (titleKey == null && artistKey == null) {
+                notFoundCount++
+                continue
+            }
             val stored = entry.copy(
                 semanticKey = semanticKey,
                 titleSortKey = titleKey,
@@ -76,10 +83,6 @@ abstract class TrackSortKeyDao {
                 updatedAtMs = if (entry.updatedAtMs > 0L) entry.updatedAtMs else now
             )
             upsert(stored)
-            if (titleKey == null) {
-                notFoundCount++
-                continue
-            }
             var affected = applySortKeyByFingerprint(
                 fingerprint = stored.trackFingerprint,
                 titleSortKey = titleKey,

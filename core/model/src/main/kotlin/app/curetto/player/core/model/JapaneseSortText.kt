@@ -59,6 +59,16 @@ object JapaneseSortText {
         return WHITESPACE.replace(trimmed, " ").lowercase(Locale.ROOT)
     }
 
+    /**
+     * Normalizes an explicit AI/manual reading key and folds hiragana readings to full-width
+     * katakana so kana sort keys share one canonical form.
+     */
+    fun normalizeReadingKey(value: String?): String? {
+        val normalized = normalizeKey(value) ?: return null
+        if (!containsHiragana(normalized)) return normalized
+        return normalizeKey(hiraganaToKatakana(normalized))
+    }
+
     /** Case-folded, accent-stripped normalization for Latin-only local keys. */
     fun normalizeLatin(value: String): String {
         if (value.isEmpty()) return ""

@@ -14,6 +14,7 @@ data class TrackSummary(
     val fileName: String,
     val title: String,
     val sortKey: String?,
+    val artistSortKey: String? = null,
     val albumKey: String,
     val albumName: String,
     val albumArtists: List<String>,

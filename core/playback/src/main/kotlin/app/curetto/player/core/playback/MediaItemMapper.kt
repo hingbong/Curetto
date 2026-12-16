@@ -91,6 +91,7 @@ internal fun MediaItem.toFallbackTrackSummary(): TrackSummary {
         fileName = "",
         title = metadata.title?.toString().orEmpty(),
         sortKey = "",
+        artistSortKey = null,
         albumKey = extras?.getString(KEY_ALBUM_KEY).orEmpty(),
         albumName = metadata.albumTitle?.toString().orEmpty(),
         albumArtists = emptyList(),

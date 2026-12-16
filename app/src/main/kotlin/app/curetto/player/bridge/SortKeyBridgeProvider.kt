@@ -9,6 +9,7 @@ import app.curetto.player.core.database.dao.TrackDao
 import app.curetto.player.core.database.dao.TrackSortKeyDao
 import app.curetto.player.core.database.entity.TrackEntity
 import app.curetto.player.core.database.entity.TrackSortKeyEntity
+import app.curetto.player.core.model.JapaneseSortText
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -36,17 +37,21 @@ class SortKeyBridgeProvider : ContentProvider() {
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val appContext = context?.applicationContext ?: return null
-        if (method == METHOD_PING) {
-            return Bundle().apply {
-                putBoolean(KEY_OK, true)
-                putString(KEY_APP_VERSION, readAppVersion(appContext))
-            }
-        }
         val entryPoint = EntryPointAccessors.fromApplication(
             appContext,
             BridgeEntryPoint::class.java
         )
         return when (method) {
+            METHOD_PING -> runBlocking {
+                Bundle().apply {
+                    putBoolean(KEY_OK, true)
+                    putString(KEY_APP_VERSION, readAppVersion(appContext))
+                    putInt(
+                        KEY_MISSING_COUNT,
+                        entryPoint.trackDao().countMissingVisibleSortKeys()
+                    )
+                }
+            }
             METHOD_GET_MISSING_SORT_KEYS -> runBlocking {
                 resultBundle(getMissingSortKeys(entryPoint, extras))
             }
@@ -66,24 +71,38 @@ class SortKeyBridgeProvider : ContentProvider() {
         val offset = (extras?.getInt(EXTRA_OFFSET, 0) ?: 0).coerceAtLeast(0)
         val includeAlreadySorted =
             extras?.getBoolean(EXTRA_INCLUDE_ALREADY_SORTED, false) ?: false
+        val includeExcluded =
+            extras?.getBoolean(EXTRA_INCLUDE_EXCLUDED, false) ?: false
         val trackDao = entryPoint.trackDao()
-        val totalMissing = trackDao.countMissingSortKeys()
-        val tracks = if (includeAlreadySorted) {
-            trackDao.getAllTracksPaged(limit, offset)
+        val totalMissing = if (includeExcluded) {
+            trackDao.countMissingSortKeys()
         } else {
-            trackDao.getMissingSortKeyTracks(limit, offset)
+            trackDao.countMissingVisibleSortKeys()
         }
+        val tracks = when {
+            includeAlreadySorted -> trackDao.getAllTracksPaged(limit, offset)
+            includeExcluded -> trackDao.getMissingSortKeyTracks(limit, offset)
+            else -> trackDao.getMissingVisibleSortKeyTracks(limit, offset)
+        }
+        val totalCount = if (includeAlreadySorted) trackDao.countAllTracks() else totalMissing
         return buildJsonObject {
             put("totalMissing", totalMissing)
+            put("totalCount", totalCount)
+            put("hasMore", offset + tracks.size < totalCount)
             put("items", JsonArray(tracks.map { trackItemJson(it) }))
         }.toString()
     }
 
     private suspend fun searchTracks(entryPoint: BridgeEntryPoint, extras: Bundle?): String {
-        val query = extras?.getString(EXTRA_QUERY).orEmpty()
+        val query = escapeLikeQuery(extras?.getString(EXTRA_QUERY).orEmpty())
         val tracks = entryPoint.trackDao().searchTracks(query, SEARCH_LIMIT)
         return JsonArray(tracks.map { trackItemJson(it) }).toString()
     }
+
+    private fun escapeLikeQuery(query: String): String = query
+        .replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
 
     private suspend fun upsertSortKeys(entryPoint: BridgeEntryPoint, arg: String?): String {
         val parsed = if (arg.isNullOrBlank()) {
@@ -99,10 +118,12 @@ class SortKeyBridgeProvider : ContentProvider() {
             TrackSortKeyEntity(
                 trackFingerprint = fingerprint,
                 semanticKey = obj.optionalString("semanticKey")?.trim().orEmpty(),
-                titleSortKey = obj.optionalString("titleSortKey")?.trim()
-                    ?.takeIf { it.isNotEmpty() },
-                artistSortKey = obj.optionalString("artistSortKey")?.trim()
-                    ?.takeIf { it.isNotEmpty() },
+                titleSortKey = JapaneseSortText.normalizeReadingKey(
+                    obj.optionalString("titleSortKey")
+                ),
+                artistSortKey = JapaneseSortText.normalizeReadingKey(
+                    obj.optionalString("artistSortKey")
+                ),
                 updatedAtMs = now
             )
         }
@@ -120,6 +141,9 @@ class SortKeyBridgeProvider : ContentProvider() {
         put("artists", JsonArray(track.artists.map { JsonPrimitive(it) }))
         put("album", track.albumName)
         put("currentSortKey", track.sortKey?.let { JsonPrimitive(it) } ?: JsonNull)
+        put("fileName", track.fileName)
+        put("currentArtistSortKey", track.artistSortKey?.let { JsonPrimitive(it) } ?: JsonNull)
+        put("isExcluded", track.isExcluded)
     }
 
     private fun resultBundle(json: String): Bundle = Bundle().apply {
@@ -171,9 +195,11 @@ class SortKeyBridgeProvider : ContentProvider() {
         const val EXTRA_LIMIT = "limit"
         const val EXTRA_OFFSET = "offset"
         const val EXTRA_INCLUDE_ALREADY_SORTED = "includeAlreadySorted"
+        const val EXTRA_INCLUDE_EXCLUDED = "includeExcluded"
         const val EXTRA_QUERY = "query"
         private const val KEY_OK = "ok"
         private const val KEY_APP_VERSION = "appVersion"
+        private const val KEY_MISSING_COUNT = "missingCount"
         private const val DEFAULT_LIMIT = 50
         private const val MAX_LIMIT = 200
         private const val SEARCH_LIMIT = 30

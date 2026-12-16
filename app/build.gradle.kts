@@ -22,6 +22,12 @@ val hasReleaseSigning = releaseKeystoreFile?.isFile == true &&
     !releaseKeyPassword.isNullOrBlank()
 
 android {
+    defaultConfig {
+        applicationId = "app.curetto.player"
+        versionCode = 1
+        versionName = "1.0.0"
+    }
+
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {

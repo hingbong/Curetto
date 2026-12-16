@@ -20,8 +20,10 @@ import kotlinx.serialization.json.put
  * Minimal Streamable HTTP MCP endpoint bound strictly to the loopback interface.
  *
  * `GET /health` is unauthenticated; `GET /mcp` returns 405 (stateless JSON responses only);
- * `POST /mcp` requires `Authorization: Bearer <token>` and a Content-Length-delimited UTF-8 body
- * of at most 2 MB. Notifications without an `id` are answered with `202 Accepted` and no body.
+ * `DELETE /mcp` requires `Authorization: Bearer <token>` and returns 204 No Content;
+ * `POST /mcp` requires `Authorization: Bearer <token>` and a UTF-8 body of at most 2 MB
+ * delimited by either `Content-Length` or `Transfer-Encoding: chunked`. Notifications without
+ * an `id` are answered with `202 Accepted` and no body.
  */
 class LoopbackHttpServer(
     private val port: Int,
@@ -104,6 +106,8 @@ class LoopbackHttpServer(
                     writeResponse(output, 405, errorJson("method_not_allowed"))
                 path == PATH_MCP && method == "POST" ->
                     handleMcpPost(input, output, headers)
+                path == PATH_MCP && method == "DELETE" ->
+                    handleMcpDelete(output, headers)
                 path == PATH_MCP ->
                     writeResponse(output, 405, errorJson("method_not_allowed"))
                 else -> writeResponse(output, 404, errorJson("not_found"))
@@ -130,19 +134,20 @@ class LoopbackHttpServer(
             )
             return
         }
-        val contentLength = headers[HEADER_CONTENT_LENGTH]?.toLongOrNull()
-        if (contentLength == null || contentLength < 0L) {
-            writeResponse(output, 411, errorJson("length_required"))
-            return
-        }
-        if (contentLength > MAX_BODY_BYTES) {
-            writeResponse(output, 413, errorJson("payload_too_large"))
-            return
-        }
-        val bodyBytes = readExact(input, contentLength.toInt())
-        if (bodyBytes == null) {
-            writeResponse(output, 400, errorJson("bad_request"))
-            return
+        val bodyBytes = when (val readResult = readRequestBody(input, headers)) {
+            is BodyReadResult.Ok -> readResult.bytes
+            BodyReadResult.TooLarge -> {
+                writeResponse(output, 413, errorJson("payload_too_large"))
+                return
+            }
+            BodyReadResult.LengthRequired -> {
+                writeResponse(output, 411, errorJson("length_required"))
+                return
+            }
+            BodyReadResult.BadRequest -> {
+                writeResponse(output, 400, errorJson("bad_request"))
+                return
+            }
         }
         onValidMcpRequest()
         val body = String(bodyBytes, StandardCharsets.UTF_8)
@@ -157,6 +162,76 @@ class LoopbackHttpServer(
             body = response.body,
             contentType = response.contentType
         )
+    }
+
+    private fun handleMcpDelete(output: OutputStream, headers: Map<String, String>) {
+        val authorization = headers[HEADER_AUTHORIZATION]
+        if (authorization != "Bearer $bearerToken") {
+            writeResponse(
+                output = output,
+                status = 401,
+                body = errorJson("unauthorized"),
+                extraHeaders = mapOf("WWW-Authenticate" to "Bearer")
+            )
+            return
+        }
+        writeResponse(output, 204, null, contentType = null)
+    }
+
+    private fun readRequestBody(
+        input: InputStream,
+        headers: Map<String, String>
+    ): BodyReadResult {
+        val transferEncoding = headers[HEADER_TRANSFER_ENCODING]
+        val isChunked = transferEncoding?.split(',')?.any { token ->
+            token.trim().equals("chunked", ignoreCase = true)
+        } == true
+        if (isChunked) return readChunkedBody(input)
+        val contentLength = headers[HEADER_CONTENT_LENGTH]?.toLongOrNull()
+        if (contentLength == null || contentLength < 0L) return BodyReadResult.LengthRequired
+        if (contentLength > MAX_BODY_BYTES) return BodyReadResult.TooLarge
+        val bytes = readExact(input, contentLength.toInt()) ?: return BodyReadResult.BadRequest
+        return BodyReadResult.Ok(bytes)
+    }
+
+    private fun readChunkedBody(input: InputStream): BodyReadResult {
+        val out = ByteArrayOutputStream()
+        while (true) {
+            val sizeLine = try {
+                readLine(input, MAX_HEADER_LINE_BYTES)
+            } catch (e: IOException) {
+                null
+            }
+            if (sizeLine == null) return BodyReadResult.BadRequest
+            val sizeText = sizeLine.substringBefore(';').trim()
+            val isHex = sizeText.isNotEmpty() && sizeText.all { char ->
+                char.digitToIntOrNull(16) != null
+            }
+            if (!isHex) return BodyReadResult.BadRequest
+            val chunkSize = sizeText.toLongOrNull(16)
+                ?: return BodyReadResult.TooLarge
+            if (chunkSize == 0L) {
+                val trailers = try {
+                    readHeaders(input)
+                } catch (e: IOException) {
+                    null
+                }
+                return if (trailers == null) {
+                    BodyReadResult.BadRequest
+                } else {
+                    BodyReadResult.Ok(out.toByteArray())
+                }
+            }
+            if (chunkSize > MAX_BODY_BYTES - out.size()) {
+                return BodyReadResult.TooLarge
+            }
+            val chunk = readExact(input, chunkSize.toInt())
+                ?: return BodyReadResult.BadRequest
+            out.write(chunk)
+            if (input.read() != '\r'.code || input.read() != '\n'.code) {
+                return BodyReadResult.BadRequest
+            }
+        }
     }
 
     private fun readHeaders(input: InputStream): Map<String, String>? {
@@ -240,6 +315,7 @@ class LoopbackHttpServer(
     private fun reasonPhrase(status: Int): String = when (status) {
         200 -> "OK"
         202 -> "Accepted"
+        204 -> "No Content"
         400 -> "Bad Request"
         401 -> "Unauthorized"
         404 -> "Not Found"
@@ -248,6 +324,16 @@ class LoopbackHttpServer(
         413 -> "Payload Too Large"
         500 -> "Internal Server Error"
         else -> "Error"
+    }
+
+    private sealed interface BodyReadResult {
+        class Ok(val bytes: ByteArray) : BodyReadResult
+
+        object BadRequest : BodyReadResult
+
+        object LengthRequired : BodyReadResult
+
+        object TooLarge : BodyReadResult
     }
 
     private fun errorJson(code: String): String = buildJsonObject {
@@ -259,6 +345,7 @@ class LoopbackHttpServer(
         const val PATH_MCP = "/mcp"
         const val HEADER_AUTHORIZATION = "authorization"
         const val HEADER_CONTENT_LENGTH = "content-length"
+        const val HEADER_TRANSFER_ENCODING = "transfer-encoding"
         const val MAX_BODY_BYTES = 2L * 1024L * 1024L
         const val MAX_REQUEST_LINE_BYTES = 8 * 1024
         const val MAX_HEADER_LINE_BYTES = 16 * 1024

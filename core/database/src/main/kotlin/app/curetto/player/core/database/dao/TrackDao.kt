@@ -36,6 +36,12 @@ interface TrackDao {
     suspend fun countMissingSortKeys(): Int
 
     @Query(
+        "SELECT COUNT(*) FROM tracks WHERE (isExcluded = 0 OR isForceIncluded = 1) " +
+            "AND (needsSortKey = 1 OR sortKey IS NULL OR sortKey = '')"
+    )
+    suspend fun countMissingVisibleSortKeys(): Int
+
+    @Query(
         "SELECT * FROM tracks " +
             "WHERE needsSortKey = 1 OR sortKey IS NULL OR sortKey = '' " +
             "ORDER BY title COLLATE NOCASE, fileId LIMIT :limit OFFSET :offset"
@@ -43,15 +49,26 @@ interface TrackDao {
     suspend fun getMissingSortKeyTracks(limit: Int, offset: Int): List<TrackEntity>
 
     @Query(
+        "SELECT * FROM tracks WHERE (isExcluded = 0 OR isForceIncluded = 1) " +
+            "AND (needsSortKey = 1 OR sortKey IS NULL OR sortKey = '') " +
+            "ORDER BY title COLLATE NOCASE, fileId LIMIT :limit OFFSET :offset"
+    )
+    suspend fun getMissingVisibleSortKeyTracks(limit: Int, offset: Int): List<TrackEntity>
+
+    @Query("SELECT COUNT(*) FROM tracks")
+    suspend fun countAllTracks(): Int
+
+    @Query(
         "SELECT * FROM tracks ORDER BY title COLLATE NOCASE, fileId LIMIT :limit OFFSET :offset"
     )
     suspend fun getAllTracksPaged(limit: Int, offset: Int): List<TrackEntity>
 
     @Query(
-        "SELECT * FROM tracks WHERE title LIKE '%' || :query || '%' COLLATE NOCASE " +
-            "OR albumName LIKE '%' || :query || '%' COLLATE NOCASE " +
-            "OR fileName LIKE '%' || :query || '%' COLLATE NOCASE " +
-            "OR artists LIKE '%' || :query || '%' COLLATE NOCASE " +
+        "SELECT * FROM tracks WHERE (isExcluded = 0 OR isForceIncluded = 1) " +
+            "AND (title COLLATE NOCASE LIKE '%' || :query || '%' ESCAPE '\\' " +
+            "OR albumName COLLATE NOCASE LIKE '%' || :query || '%' ESCAPE '\\' " +
+            "OR fileName COLLATE NOCASE LIKE '%' || :query || '%' ESCAPE '\\' " +
+            "OR artists COLLATE NOCASE LIKE '%' || :query || '%' ESCAPE '\\') " +
             "ORDER BY title COLLATE NOCASE LIMIT :limit"
     )
     suspend fun searchTracks(query: String, limit: Int): List<TrackEntity>
@@ -85,7 +102,8 @@ interface TrackDao {
 
     @Query(
         "SELECT fileId, trackFingerprint, semanticKey, contentUri, relativePath, fileName, " +
-            "title, sortKey, albumKey, albumName, albumArtists, artists, genres, year, " +
+            "title, sortKey, artistSortKey, albumKey, albumName, albumArtists, artists, " +
+            "genres, year, " +
             "trackNumber, discNumber, durationMs, format, sampleRate, bitRate, bitDepth, " +
             "hasArtwork, isHiRes, dateAddedMs, isExcluded, isForceIncluded " +
             "FROM tracks WHERE (isExcluded = 0 OR isForceIncluded = 1) " +
@@ -98,7 +116,8 @@ interface TrackDao {
 
     @Query(
         "SELECT fileId, trackFingerprint, semanticKey, contentUri, relativePath, fileName, " +
-            "title, sortKey, albumKey, albumName, albumArtists, artists, genres, year, " +
+            "title, sortKey, artistSortKey, albumKey, albumName, albumArtists, artists, " +
+            "genres, year, " +
             "trackNumber, discNumber, durationMs, format, sampleRate, bitRate, bitDepth, " +
             "hasArtwork, isHiRes, dateAddedMs, isExcluded, isForceIncluded " +
             "FROM tracks WHERE (isExcluded = 0 OR isForceIncluded = 1) " +
@@ -108,7 +127,8 @@ interface TrackDao {
 
     @Query(
         "SELECT fileId, trackFingerprint, semanticKey, contentUri, relativePath, fileName, " +
-            "title, sortKey, albumKey, albumName, albumArtists, artists, genres, year, " +
+            "title, sortKey, artistSortKey, albumKey, albumName, albumArtists, artists, " +
+            "genres, year, " +
             "trackNumber, discNumber, durationMs, format, sampleRate, bitRate, bitDepth, " +
             "hasArtwork, isHiRes, dateAddedMs, isExcluded, isForceIncluded " +
             "FROM tracks ORDER BY sortKey COLLATE NOCASE"
@@ -117,7 +137,8 @@ interface TrackDao {
 
     @Query(
         "SELECT fileId, trackFingerprint, semanticKey, contentUri, relativePath, fileName, " +
-            "title, sortKey, albumKey, albumName, albumArtists, artists, genres, year, " +
+            "title, sortKey, artistSortKey, albumKey, albumName, albumArtists, artists, " +
+            "genres, year, " +
             "trackNumber, discNumber, durationMs, format, sampleRate, bitRate, bitDepth, " +
             "hasArtwork, isHiRes, dateAddedMs, isExcluded, isForceIncluded " +
             "FROM tracks WHERE (isExcluded = 0 OR isForceIncluded = 1) " +
@@ -127,7 +148,8 @@ interface TrackDao {
 
     @Query(
         "SELECT fileId, trackFingerprint, semanticKey, contentUri, relativePath, fileName, " +
-            "title, sortKey, albumKey, albumName, albumArtists, artists, genres, year, " +
+            "title, sortKey, artistSortKey, albumKey, albumName, albumArtists, artists, " +
+            "genres, year, " +
             "trackNumber, discNumber, durationMs, format, sampleRate, bitRate, bitDepth, " +
             "hasArtwork, isHiRes, dateAddedMs, isExcluded, isForceIncluded " +
             "FROM tracks WHERE (isExcluded = 0 OR isForceIncluded = 1) " +
@@ -137,7 +159,8 @@ interface TrackDao {
 
     @Query(
         "SELECT fileId, trackFingerprint, semanticKey, contentUri, relativePath, fileName, " +
-            "title, sortKey, albumKey, albumName, albumArtists, artists, genres, year, " +
+            "title, sortKey, artistSortKey, albumKey, albumName, albumArtists, artists, " +
+            "genres, year, " +
             "trackNumber, discNumber, durationMs, format, sampleRate, bitRate, bitDepth, " +
             "hasArtwork, isHiRes, dateAddedMs, isExcluded, isForceIncluded " +
             "FROM tracks ORDER BY sortKey COLLATE NOCASE"

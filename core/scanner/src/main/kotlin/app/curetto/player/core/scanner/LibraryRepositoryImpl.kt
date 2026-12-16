@@ -135,11 +135,12 @@ class LibraryRepositoryImpl @Inject constructor(
             val accumulators = LinkedHashMap<String, ArtistAccumulator>()
             for (track in projections) {
                 for (artist in track.artists) {
-                    accumulators.getOrPut(artist) { ArtistAccumulator() }.add(track)
+                    accumulators.getOrPut(artist) { ArtistAccumulator() }.add(track, artist)
                 }
             }
             accumulators.map { (name, accumulator) ->
-                val sortKey = SortKeyGenerator.localSortKey(name)
+                val sortKey = accumulator.explicitSortKey
+                    ?: SortKeyGenerator.localSortKey(name)
                     ?: SortKeyGenerator.normalize(name)
                 ArtistSummary(
                     name = name,
@@ -384,10 +385,17 @@ class LibraryRepositoryImpl @Inject constructor(
         val albumKeys = LinkedHashSet<String>()
         var artworkUri: String? = null
         var fallbackArtworkUri: String? = null
+        var explicitSortKey: String? = null
 
-        fun add(track: TrackSummaryProjection) {
+        fun add(track: TrackSummaryProjection, artistName: String) {
             trackCount++
             albumKeys.add(track.albumKey)
+            if (explicitSortKey == null &&
+                track.artistSortKey != null &&
+                track.artists.firstOrNull() == artistName
+            ) {
+                explicitSortKey = track.artistSortKey
+            }
             if (artworkUri == null && track.hasArtwork) artworkUri = track.contentUri
             if (fallbackArtworkUri == null) fallbackArtworkUri = track.contentUri
         }

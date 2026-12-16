@@ -33,32 +33,54 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
         } catch (e: Exception) {
             return errorResponse(null, -32700, "Parse error")
         }
-        val obj = root as? JsonObject ?: return errorResponse(null, -32600, "Invalid Request")
+        return when (root) {
+            is JsonObject -> {
+                val response = handleObject(root)
+                if (response == null) {
+                    McpDispatchResponse(202, null)
+                } else {
+                    McpDispatchResponse(200, response.toString())
+                }
+            }
+            is JsonArray -> handleBatch(root)
+            else -> errorResponse(null, -32600, "Invalid Request")
+        }
+    }
+
+    private fun handleBatch(items: JsonArray): McpDispatchResponse {
+        if (items.isEmpty()) return errorResponse(null, -32600, "Invalid Request")
+        val responses = items.mapNotNull { element ->
+            when (element) {
+                is JsonObject -> handleObject(element)
+                else -> errorBody(null, -32600, "Invalid Request")
+            }
+        }
+        if (responses.isEmpty()) return McpDispatchResponse(202, null)
+        return McpDispatchResponse(200, JsonArray(responses).toString())
+    }
+
+    private fun handleObject(obj: JsonObject): JsonObject? {
         if (obj["jsonrpc"].primitiveContent() != "2.0") {
-            return errorResponse(null, -32600, "Invalid Request")
+            return errorBody(null, -32600, "Invalid Request")
         }
         val id = obj["id"]
         val isNotification = id == null || id is JsonNull
         val method = obj["method"].primitiveContent()
         if (method.isNullOrBlank()) {
-            return if (isNotification) {
-                McpDispatchResponse(202, null)
-            } else {
-                errorResponse(id, -32600, "Invalid Request")
-            }
+            return if (isNotification) null else errorBody(id, -32600, "Invalid Request")
         }
-        if (isNotification) return McpDispatchResponse(202, null)
+        if (isNotification) return null
         val params = obj["params"] as? JsonObject
         return when (method) {
-            "initialize" -> successResponse(id, initializeResult())
-            "ping" -> successResponse(id, JsonObject(emptyMap()))
-            "tools/list" -> successResponse(id, toolsListResult())
+            "initialize" -> successBody(id, initializeResult())
+            "ping" -> successBody(id, JsonObject(emptyMap()))
+            "tools/list" -> successBody(id, toolsListResult())
             "tools/call" -> when (val outcome = callTool(params)) {
-                is ToolCallOutcome.Result -> successResponse(id, outcome.value)
+                is ToolCallOutcome.Result -> successBody(id, outcome.value)
                 is ToolCallOutcome.ProtocolError ->
-                    errorResponse(id, outcome.code, outcome.message)
+                    errorBody(id, outcome.code, outcome.message)
             }
-            else -> errorResponse(id, -32601, "Method not found: $method")
+            else -> errorBody(id, -32601, "Method not found: $method")
         }
     }
 
@@ -81,6 +103,14 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
                 put("name", "curetto-sortkey-bridge")
                 put("version", "1.0.0")
             }
+        )
+        put(
+            "instructions",
+            "使用 get_missing_sort_keys 分页列出仍需补全排序键的曲目；" +
+                "为含汉字的日文标题提供准确、官方的全角片假名读音（含二次元当て字，" +
+                "如「涙×」→「ナミダジャナイ」）；纯英文标题请跳过，不要强行转片假名；" +
+                "最后通过 upsert_sort_keys 批量写入（items 数组，每项提供 " +
+                "trackFingerprint 以及 titleSortKey 和/或 artistSortKey）。"
         )
     }
 
@@ -122,6 +152,13 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
                                         "includeAlreadySorted",
                                         booleanProperty(
                                             description = "为 true 时连已有排序键的曲目一并返回",
+                                            defaultValue = false
+                                        )
+                                    )
+                                    put(
+                                        "includeExcluded",
+                                        booleanProperty(
+                                            description = "为 true 时包含已隐藏/排除的曲目，默认只处理可见曲目",
                                             defaultValue = false
                                         )
                                     )
@@ -171,33 +208,7 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
                                             put("type", "array")
                                             put("minItems", 1)
                                             put("description", "待写入的排序键列表")
-                                            put(
-                                                "items",
-                                                objectSchema(
-                                                    properties = buildJsonObject {
-                                                        put(
-                                                            "trackFingerprint",
-                                                            stringProperty("曲目音频指纹")
-                                                        )
-                                                        put(
-                                                            "semanticKey",
-                                                            stringProperty("曲目语义键（可选，用于兜底关联）")
-                                                        )
-                                                        put(
-                                                            "titleSortKey",
-                                                            stringProperty("标题排序键，如全角片假名读音")
-                                                        )
-                                                        put(
-                                                            "artistSortKey",
-                                                            stringProperty("艺人排序键（可选）")
-                                                        )
-                                                    },
-                                                    required = listOf(
-                                                        "trackFingerprint",
-                                                        "titleSortKey"
-                                                    )
-                                                )
-                                            )
+                                            put("items", upsertItemSchema())
                                         }
                                     )
                                 },
@@ -209,6 +220,16 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
             }
         )
     }
+
+    private fun upsertItemSchema(): JsonObject = objectSchema(
+        properties = buildJsonObject {
+            put("trackFingerprint", stringProperty("曲目音频指纹"))
+            put("semanticKey", stringProperty("曲目语义键（可选，用于兜底关联）"))
+            put("titleSortKey", stringProperty("标题排序键，如全角片假名读音；与 artistSortKey 可独立更新，至少提供一个"))
+            put("artistSortKey", stringProperty("艺人排序键，可选；与 titleSortKey 可独立更新，至少提供一个"))
+        },
+        required = listOf("trackFingerprint")
+    )
 
     private fun objectSchema(
         properties: JsonObject,
@@ -269,7 +290,15 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
             ?.coerceAtLeast(0) ?: 0
         val includeAlreadySorted = arguments["includeAlreadySorted"].primitiveContent()
             ?.toBooleanStrictOrNull() ?: false
-        return ipcClient.getMissingSortKeys(limit, offset, includeAlreadySorted).fold(
+        val includeExcluded = arguments["includeExcluded"].primitiveContent()
+            ?.toBooleanStrictOrNull() ?: false
+        val result = ipcClient.getMissingSortKeys(
+            limit,
+            offset,
+            includeAlreadySorted,
+            includeExcluded
+        )
+        return result.fold(
             onSuccess = { jsonText ->
                 McpLogBus.record(
                     toolName = "get_missing_sort_keys",
@@ -318,6 +347,12 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
         if (items.isEmpty()) {
             return ToolCallOutcome.ProtocolError(-32602, "items must not be empty")
         }
+        for (element in items) {
+            val item = element as? JsonObject
+            if (item == null || !isValidUpsertItem(item)) {
+                return ToolCallOutcome.ProtocolError(-32602, INVALID_UPSERT_ITEM_MESSAGE)
+            }
+        }
         return ipcClient.upsertSortKeys(items.toString()).fold(
             onSuccess = { jsonText ->
                 val counts = parseUpsertCounts(jsonText)
@@ -342,6 +377,14 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
         )
     }
 
+    private fun isValidUpsertItem(item: JsonObject): Boolean {
+        val fingerprint = item["trackFingerprint"].primitiveContent()
+        val titleSortKey = item["titleSortKey"].primitiveContent()
+        val artistSortKey = item["artistSortKey"].primitiveContent()
+        val hasSortKey = !titleSortKey.isNullOrBlank() || !artistSortKey.isNullOrBlank()
+        return !fingerprint.isNullOrBlank() && hasSortKey
+    }
+
     private fun toolResult(text: String, isError: Boolean): JsonElement {
         val payload = McpToolCallResult(
             content = listOf(McpContent(type = "text", text = text)),
@@ -354,7 +397,13 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
         val obj = json.parseToJsonElement(text) as JsonObject
         val total = obj["totalMissing"].primitiveContent() ?: "?"
         val returned = (obj["items"] as? JsonArray)?.size ?: 0
-        "待补全 $total 首，返回 $returned 条"
+        val hasMore = obj["hasMore"].primitiveContent()?.toBooleanStrictOrNull()
+        val pagination = when (hasMore) {
+            true -> "，还有更多"
+            false -> "，已全部返回"
+            null -> ""
+        }
+        "待补全 $total 首，返回 $returned 条$pagination"
     }.getOrDefault("已读取待补全曲目")
 
     private fun parseUpsertCounts(text: String): Pair<Int, Int>? = runCatching {
@@ -364,31 +413,31 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
         updated to notFound
     }.getOrNull()
 
-    private fun successResponse(id: JsonElement?, result: JsonElement): McpDispatchResponse =
-        McpDispatchResponse(
-            statusCode = 200,
-            body = buildJsonObject {
-                put("jsonrpc", "2.0")
-                put("id", id ?: JsonNull)
-                put("result", result)
-            }.toString()
-        )
+    private fun successBody(id: JsonElement?, result: JsonElement): JsonObject =
+        buildJsonObject {
+            put("jsonrpc", "2.0")
+            put("id", id ?: JsonNull)
+            put("result", result)
+        }
 
     private fun errorResponse(id: JsonElement?, code: Int, message: String): McpDispatchResponse =
         McpDispatchResponse(
             statusCode = 200,
-            body = buildJsonObject {
-                put("jsonrpc", "2.0")
-                put("id", id ?: JsonNull)
-                put(
-                    "error",
-                    buildJsonObject {
-                        put("code", code)
-                        put("message", message)
-                    }
-                )
-            }.toString()
+            body = errorBody(id, code, message).toString()
         )
+
+    private fun errorBody(id: JsonElement?, code: Int, message: String): JsonObject =
+        buildJsonObject {
+            put("jsonrpc", "2.0")
+            put("id", id ?: JsonNull)
+            put(
+                "error",
+                buildJsonObject {
+                    put("code", code)
+                    put("message", message)
+                }
+            )
+        }
 
     private fun JsonElement?.primitiveContent(): String? {
         val primitive = this as? JsonPrimitive ?: return null
@@ -404,5 +453,8 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
 
     private companion object {
         const val DEFAULT_LIMIT = 50
+        const val INVALID_UPSERT_ITEM_MESSAGE =
+            "each item requires trackFingerprint and at least one of " +
+                "titleSortKey or artistSortKey"
     }
 }

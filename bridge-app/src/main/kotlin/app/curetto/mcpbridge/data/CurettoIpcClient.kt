@@ -5,7 +5,11 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 
-data class IpcPing(val ok: Boolean, val appVersion: String)
+data class IpcPing(
+    val ok: Boolean,
+    val appVersion: String,
+    val missingSortKeyCount: Int? = null
+)
 
 /** Client for the signature-protected Curetto sort-key ContentProvider. */
 class CurettoIpcClient(context: Context) {
@@ -17,21 +21,25 @@ class CurettoIpcClient(context: Context) {
             ?: error("Curetto 主应用未响应")
         val ok = response.getBoolean("ok", false)
         if (!ok) error("Curetto 主应用未就绪")
+        val missingCount = response.getInt("missingCount", -1)
         IpcPing(
             ok = true,
-            appVersion = response.getString("appVersion") ?: "unknown"
+            appVersion = response.getString("appVersion") ?: "unknown",
+            missingSortKeyCount = missingCount.takeIf { it >= 0 }
         )
     }
 
     fun getMissingSortKeys(
         limit: Int = 50,
         offset: Int = 0,
-        includeAlreadySorted: Boolean = false
+        includeAlreadySorted: Boolean = false,
+        includeExcluded: Boolean = false
     ): Result<String> = runCatching {
         val extras = Bundle().apply {
             putInt(EXTRA_LIMIT, limit)
             putInt(EXTRA_OFFSET, offset)
             putBoolean(EXTRA_INCLUDE_ALREADY_SORTED, includeAlreadySorted)
+            putBoolean(EXTRA_INCLUDE_EXCLUDED, includeExcluded)
         }
         callJson(METHOD_GET_MISSING_SORT_KEYS, null, extras)
     }
@@ -67,6 +75,7 @@ class CurettoIpcClient(context: Context) {
         private const val EXTRA_LIMIT = "limit"
         private const val EXTRA_OFFSET = "offset"
         private const val EXTRA_INCLUDE_ALREADY_SORTED = "includeAlreadySorted"
+        private const val EXTRA_INCLUDE_EXCLUDED = "includeExcluded"
         private const val EXTRA_QUERY = "query"
 
         @Suppress("DEPRECATION")

@@ -21,11 +21,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -151,7 +153,10 @@ fun BridgeScreen(modifier: Modifier = Modifier) {
                     state = serviceState,
                     port = port,
                     onStart = startService,
-                    onStop = stopService
+                    onStop = stopService,
+                    onChangePort = { newPort ->
+                        scope.launch { preferences.setPort(newPort) }
+                    }
                 )
             }
             item {
@@ -171,15 +176,34 @@ fun BridgeScreen(modifier: Modifier = Modifier) {
                             "Open Minis 配置",
                             buildOpenMinisConfig(port, token)
                         )
+                    },
+                    onCopyPrompt = {
+                        copyToClipboard(
+                            context,
+                            "AI 排序任务 Prompt",
+                            buildSortKeyPrompt()
+                        )
                     }
                 )
             }
             item {
-                Text(
-                    text = "实时日志",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "实时日志",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (logs.isNotEmpty()) {
+                        TextButton(onClick = { McpLogBus.clear() }) {
+                            Text("清空日志")
+                        }
+                    }
+                }
             }
             if (logs.isEmpty()) {
                 item {
@@ -237,6 +261,22 @@ private fun HealthCard(health: BridgeHealth, onRefresh: () -> Unit) {
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
+                    health.missingSortKeyCount?.let { count ->
+                        val ready = count == 0
+                        Text(
+                            text = if (ready) {
+                                "曲库排序键已全部就绪"
+                            } else {
+                                "待补全排序键：$count 首"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (ready) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                MaterialTheme.colorScheme.tertiary
+                            }
+                        )
+                    }
                 }
                 is BridgeHealth.Error -> {
                     Text(
@@ -255,8 +295,11 @@ private fun ServiceCard(
     state: BridgeServiceState,
     port: Int,
     onStart: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    onChangePort: (Int) -> Unit
 ) {
+    var showPortDialog by remember { mutableStateOf(false) }
+    var portInput by remember { mutableStateOf("") }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -299,6 +342,16 @@ private fun ServiceCard(
             ) {
                 Text(if (state.isRunning) "停止" else "启动 MCP 服务")
             }
+            OutlinedButton(
+                onClick = {
+                    portInput = port.toString()
+                    showPortDialog = true
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !state.isRunning
+            ) {
+                Text("修改端口")
+            }
             Text(
                 text = "服务仅监听 127.0.0.1:${if (state.isRunning) state.port else port}，" +
                     "10 分钟无请求自动停止。",
@@ -306,6 +359,58 @@ private fun ServiceCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+    if (showPortDialog) {
+        val parsedPort = portInput.toIntOrNull()
+        val validPort = parsedPort != null && parsedPort in PORT_MIN..PORT_MAX
+        val showPortError = portInput.isNotEmpty() && !validPort
+        AlertDialog(
+            onDismissRequest = { showPortDialog = false },
+            title = { Text("修改 MCP 端口") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "端口范围 1024–65535，保存后下次启动服务时生效。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = portInput,
+                        onValueChange = { input ->
+                            portInput = input.filter { char -> char.isDigit() }
+                        },
+                        label = { Text("端口") },
+                        singleLine = true,
+                        isError = showPortError
+                    )
+                    if (showPortError) {
+                        Text(
+                            text = "端口需在 1024–65535 之间",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (parsedPort != null) {
+                            onChangePort(parsedPort)
+                            showPortDialog = false
+                        }
+                    },
+                    enabled = validPort
+                ) {
+                    Text("保存")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPortDialog = false }) {
+                    Text("取消")
+                }
+            }
+        )
     }
 }
 
@@ -316,7 +421,8 @@ private fun OpenMinisCard(
     onCopyUrl: () -> Unit,
     onCopyToken: () -> Unit,
     onResetToken: () -> Unit,
-    onCopyConfig: () -> Unit
+    onCopyConfig: () -> Unit,
+    onCopyPrompt: () -> Unit
 ) {
     val tokenLabel = token.ifEmpty { "生成中…" }
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -360,6 +466,9 @@ private fun OpenMinisCard(
                 enabled = token.isNotEmpty()
             ) {
                 Text("一键复制 Open Minis JSON 配置")
+            }
+            OutlinedButton(onClick = onCopyPrompt, modifier = Modifier.fillMaxWidth()) {
+                Text("复制 AI 排序任务 Prompt")
             }
             Text(
                 text = "配置 JSON 含 mcpServers → curetto → url 与 Authorization Header，" +
@@ -427,7 +536,7 @@ private suspend fun checkHealth(context: Context): BridgeHealth = withContext(Di
     CurettoIpcClient(context).ping().fold(
         onSuccess = { ping: IpcPing ->
             if (ping.ok) {
-                BridgeHealth.Ok(ping.appVersion)
+                BridgeHealth.Ok(ping.appVersion, ping.missingSortKeyCount)
             } else {
                 BridgeHealth.Error("主应用未就绪")
             }
@@ -460,6 +569,18 @@ private fun buildOpenMinisConfig(port: Int, token: String): String = buildJsonOb
     )
 }.toString()
 
+private fun buildSortKeyPrompt(): String = listOf(
+    "请连接本机 Curetto Bridge MCP 服务（使用配置好的 URL 与 Bearer Token）。",
+    "1. 分页调用 get_missing_sort_keys 列出待补全排序键的曲目，逐页处理直到全部完成。",
+    "2. 为含汉字的日文标题提供准确、官方的全角片假名读音，包括二次元当て字，" +
+        "例如「涙×」→「ナミダジャナイ」。",
+    "3. 纯英文标题请跳过，不要强行转片假名；纯假名等无需读音的标题也无需处理。",
+    "4. 使用 upsert_sort_keys 分批写入：items 数组每项包含 trackFingerprint 以及 " +
+        "titleSortKey 和/或 artistSortKey；不要编造 trackFingerprint。",
+    "5. 处理完当前页后继续获取下一页，直到没有更多待补全曲目（参考 totalMissing 与 " +
+        "hasMore）。"
+).joinToString("\n")
+
 private fun copyToClipboard(context: Context, label: String, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
@@ -479,7 +600,11 @@ private fun formatTime(timestampMs: Long): String =
 private sealed interface BridgeHealth {
     data object Checking : BridgeHealth
 
-    data class Ok(val version: String) : BridgeHealth
+    data class Ok(val version: String, val missingSortKeyCount: Int?) : BridgeHealth
 
     data class Error(val message: String) : BridgeHealth
 }
+
+private const val PORT_MIN = 1024
+
+private const val PORT_MAX = 65535
