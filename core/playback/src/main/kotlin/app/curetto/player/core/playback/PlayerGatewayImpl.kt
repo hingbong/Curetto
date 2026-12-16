@@ -34,6 +34,8 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
@@ -66,9 +68,15 @@ class PlayerGatewayImpl @Inject constructor(
     private var originalQueue: List<TrackSummary> = emptyList()
     private var currentOrderMode: PlayOrderMode = PlayOrderMode.SEQUENTIAL
 
+    private val hasPlaybackSubscribers = MutableStateFlow(false)
+
     override val playbackState: StateFlow<PlaybackState> =
         combine(mutablePlayerState, sleepTimerCoordinator.state) { state, sleepTimer ->
             state.copy(sleepTimer = sleepTimer)
+        }.onStart {
+            hasPlaybackSubscribers.value = true
+        }.onCompletion {
+            hasPlaybackSubscribers.value = false
         }.stateIn(
             scope = scope,
             started = SharingStarted.WhileSubscribed(5_000L),
@@ -101,12 +109,9 @@ class PlayerGatewayImpl @Inject constructor(
 
     init {
         scope.launch {
-            val activelySubscribed = playbackState.subscriptionCount
-                .map { count -> count > 0 }
-                .distinctUntilChanged()
             combine(
                 mutablePlayerState.map { state -> state.isPlaying }.distinctUntilChanged(),
-                activelySubscribed
+                hasPlaybackSubscribers
             ) { isPlaying, subscribed -> isPlaying && subscribed }
                 .distinctUntilChanged()
                 .flatMapLatest { active ->
