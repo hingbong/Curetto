@@ -2,6 +2,7 @@ package app.curetto.player.core.scanner
 
 import android.content.Context
 import android.net.Uri
+import androidx.core.content.ContextCompat
 import androidx.room3.withWriteTransaction
 import app.curetto.player.core.database.CurettoDatabase
 import app.curetto.player.core.database.dao.PlaylistDao
@@ -247,7 +248,10 @@ class LibraryRepositoryImpl @Inject constructor(
     }
 
     override suspend fun createPlaylist(name: String): Long = withContext(Dispatchers.IO) {
-        val cleanedName = name.trim().ifEmpty { DEFAULT_PLAYLIST_NAME }
+        val cleanedName = name.trim().ifEmpty {
+            ContextCompat.getContextForLanguage(context)
+                .getString(R.string.default_playlist_name)
+        }
         playlistDao.insertPlaylist(
             PlaylistEntity(
                 playlistUuid = UUID.randomUUID().toString(),
@@ -411,6 +415,5 @@ class LibraryRepositoryImpl @Inject constructor(
 
     companion object {
         private const val CACHE_TTL_MS = 5_000L
-        private const val DEFAULT_PLAYLIST_NAME = "New Playlist"
     }
 }

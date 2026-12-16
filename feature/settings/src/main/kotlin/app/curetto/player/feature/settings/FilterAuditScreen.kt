@@ -38,13 +38,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.curetto.player.core.designsystem.format.formatArtists
+import app.curetto.player.core.designsystem.R as DesignR
+import app.curetto.player.core.designsystem.format.formatArtistsLocalized
 import app.curetto.player.core.designsystem.image.CurettoArtwork
+import app.curetto.player.core.designsystem.text.asString
+import app.curetto.player.core.designsystem.text.resolve
 import app.curetto.player.core.model.ExclusionAuditItem
 import app.curetto.player.core.model.TrackSummary
 
@@ -55,11 +60,12 @@ fun FilterAuditScreen(onBack: () -> Unit = {}, modifier: Modifier = Modifier) {
     val excludedTracks by viewModel.excludedTracks.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(viewModel, snackbarHostState) {
         viewModel.statusMessage.collect { message ->
-            snackbarHostState.showSnackbar(message)
+            snackbarHostState.showSnackbar(message.resolve(context))
         }
     }
 
@@ -67,12 +73,12 @@ fun FilterAuditScreen(onBack: () -> Unit = {}, modifier: Modifier = Modifier) {
         modifier = modifier,
         topBar = {
             TopAppBar(
-                title = { Text(text = "已过滤曲目审计") },
+                title = { Text(text = stringResource(R.string.audit_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回"
+                            contentDescription = stringResource(DesignR.string.action_back)
                         )
                     }
                 }
@@ -92,7 +98,9 @@ fun FilterAuditScreen(onBack: () -> Unit = {}, modifier: Modifier = Modifier) {
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 singleLine = true,
-                placeholder = { Text(text = "搜索被过滤曲目、艺人或规则") },
+                placeholder = {
+                    Text(text = stringResource(R.string.audit_search_placeholder))
+                },
                 leadingIcon = {
                     Icon(imageVector = Icons.Filled.Search, contentDescription = null)
                 },
@@ -101,7 +109,7 @@ fun FilterAuditScreen(onBack: () -> Unit = {}, modifier: Modifier = Modifier) {
                         IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
                             Icon(
                                 imageVector = Icons.Filled.Clear,
-                                contentDescription = "清除搜索"
+                                contentDescription = stringResource(R.string.audit_clear_search)
                             )
                         }
                     }
@@ -129,18 +137,17 @@ fun FilterAuditScreen(onBack: () -> Unit = {}, modifier: Modifier = Modifier) {
                         )
                         Text(
                             text = if (searchQuery.isNotBlank()) {
-                                "没有找到匹配的被过滤曲目"
+                                stringResource(R.string.audit_empty_search_title)
                             } else {
-                                "暂无被过滤曲目"
+                                stringResource(R.string.audit_empty_title)
                             },
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
                             text = if (searchQuery.isNotBlank()) {
-                                "可尝试更换关键词；清空搜索可查看全部被过滤曲目。"
+                                stringResource(R.string.audit_empty_search_body)
                             } else {
-                                "被过滤规则屏蔽的歌曲会出现在这里，" +
-                                    "可对单曲执行豁免放行。"
+                                stringResource(R.string.audit_empty_body)
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -159,11 +166,12 @@ fun FilterAuditScreen(onBack: () -> Unit = {}, modifier: Modifier = Modifier) {
                     item {
                         Text(
                             text = if (searchQuery.isBlank()) {
-                                "共 ${excludedTracks.size} 首被过滤曲目，" +
-                                    "豁免后会立即回到曲库。"
+                                stringResource(R.string.audit_summary_all, excludedTracks.size)
                             } else {
-                                "找到 ${excludedTracks.size} 首匹配的被过滤曲目，" +
-                                    "豁免后会立即回到曲库。"
+                                stringResource(
+                                    R.string.audit_summary_matched,
+                                    excludedTracks.size
+                                )
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -186,11 +194,11 @@ fun FilterAuditScreen(onBack: () -> Unit = {}, modifier: Modifier = Modifier) {
     errorMessage?.let { message ->
         AlertDialog(
             onDismissRequest = viewModel::dismissError,
-            title = { Text(text = "提示") },
-            text = { Text(text = message) },
+            title = { Text(text = stringResource(R.string.notice_title)) },
+            text = { Text(text = message.asString()) },
             confirmButton = {
                 TextButton(onClick = viewModel::dismissError) {
-                    Text(text = "知道了")
+                    Text(text = stringResource(DesignR.string.action_ok))
                 }
             }
         )
@@ -200,6 +208,8 @@ fun FilterAuditScreen(onBack: () -> Unit = {}, modifier: Modifier = Modifier) {
 @Composable
 private fun ExclusionAuditRow(item: ExclusionAuditItem, onForceInclude: () -> Unit) {
     val track: TrackSummary = item.track
+    val matchedRule = item.matchedRuleName ?: stringResource(R.string.unknown_rule)
+    val matchedRuleLabel = stringResource(R.string.audit_matched_rule, matchedRule)
     Card(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -221,14 +231,14 @@ private fun ExclusionAuditRow(item: ExclusionAuditItem, onForceInclude: () -> Un
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = formatArtists(track),
+                    text = formatArtistsLocalized(track),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "命中规则：${item.matchedRuleName ?: "未知规则"}",
+                    text = matchedRuleLabel,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
@@ -237,7 +247,7 @@ private fun ExclusionAuditRow(item: ExclusionAuditItem, onForceInclude: () -> Un
             }
             Spacer(modifier = Modifier.width(8.dp))
             OutlinedButton(onClick = onForceInclude) {
-                Text(text = "单曲豁免")
+                Text(text = stringResource(R.string.audit_exempt_action))
             }
         }
     }

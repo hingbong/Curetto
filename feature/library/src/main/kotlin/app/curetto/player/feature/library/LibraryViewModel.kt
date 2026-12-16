@@ -1,7 +1,9 @@
 package app.curetto.player.feature.library
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.curetto.player.core.designsystem.text.UiText
 import app.curetto.player.core.model.AlbumSummary
 import app.curetto.player.core.model.ArtistSummary
 import app.curetto.player.core.model.FolderSummary
@@ -32,14 +34,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-enum class LibraryTab(val label: String) {
-    SONGS("歌曲"),
-    ALBUMS("专辑"),
-    ARTISTS("艺人"),
-    ALBUM_ARTISTS("专辑艺人"),
-    FOLDERS("文件夹"),
-    PLAYLISTS("歌单"),
-    GENRES("流派")
+enum class LibraryTab(@StringRes val labelRes: Int) {
+    SONGS(R.string.tab_songs),
+    ALBUMS(R.string.tab_albums),
+    ARTISTS(R.string.tab_artists),
+    ALBUM_ARTISTS(R.string.tab_album_artists),
+    FOLDERS(R.string.tab_folders),
+    PLAYLISTS(R.string.tab_playlists),
+    GENRES(R.string.tab_genres)
 }
 
 /** A genre name with the number of visible tracks carrying it (no genre repository exists). */
@@ -95,8 +97,8 @@ class LibraryViewModel @Inject constructor(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    val messages: SharedFlow<String> = _messages.asSharedFlow()
+    private val _messages = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
+    val messages: SharedFlow<UiText> = _messages.asSharedFlow()
 
     fun onQueryChange(value: String) {
         query.value = value
@@ -130,8 +132,16 @@ class LibraryViewModel @Inject constructor(
     fun addToPlaylist(playlistId: Long, playlistName: String, track: TrackSummary) {
         viewModelScope.launch {
             runCatching { libraryRepository.addTracksToPlaylist(playlistId, listOf(track)) }
-                .onSuccess { _messages.tryEmit("已添加到「$playlistName」") }
-                .onFailure { _messages.tryEmit("添加到歌单失败") }
+                .onSuccess {
+                    _messages.tryEmit(
+                        UiText.StringResource(R.string.message_added_to_playlist, playlistName)
+                    )
+                }
+                .onFailure {
+                    _messages.tryEmit(
+                        UiText.StringResource(R.string.message_add_to_playlist_failed)
+                    )
+                }
         }
     }
 
@@ -143,9 +153,11 @@ class LibraryViewModel @Inject constructor(
                 val playlistId = libraryRepository.createPlaylist(trimmed)
                 libraryRepository.addTracksToPlaylist(playlistId, listOf(track))
             }.onSuccess {
-                _messages.tryEmit("已创建「$trimmed」并添加歌曲")
+                _messages.tryEmit(
+                    UiText.StringResource(R.string.message_created_and_added, trimmed)
+                )
             }.onFailure {
-                _messages.tryEmit("新建歌单失败")
+                _messages.tryEmit(UiText.StringResource(R.string.message_create_playlist_failed))
             }
         }
     }
@@ -155,8 +167,16 @@ class LibraryViewModel @Inject constructor(
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
             runCatching { libraryRepository.createPlaylist(trimmed) }
-                .onSuccess { _messages.tryEmit("已创建歌单「$trimmed」") }
-                .onFailure { _messages.tryEmit("新建歌单失败") }
+                .onSuccess {
+                    _messages.tryEmit(
+                        UiText.StringResource(R.string.message_created_playlist, trimmed)
+                    )
+                }
+                .onFailure {
+                    _messages.tryEmit(
+                        UiText.StringResource(R.string.message_create_playlist_failed)
+                    )
+                }
         }
     }
 
@@ -167,7 +187,9 @@ class LibraryViewModel @Inject constructor(
     fun triggerScan() {
         viewModelScope.launch {
             runCatching { libraryRepository.triggerIncrementalScan() }
-                .onFailure { _messages.tryEmit("无法启动扫描") }
+                .onFailure {
+                    _messages.tryEmit(UiText.StringResource(R.string.message_scan_start_failed))
+                }
         }
     }
 }

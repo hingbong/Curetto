@@ -15,10 +15,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.curetto.player.core.designsystem.R
 import app.curetto.player.core.model.LrcLine
 
 /**
@@ -32,7 +34,7 @@ fun TwoLineLyricsView(
     currentTimeMs: Long,
     onLineClick: (LrcLine) -> Unit,
     modifier: Modifier = Modifier,
-    emptyText: String = "暂无歌词"
+    emptyText: String = stringResource(R.string.no_lyrics)
 ) {
     val currentIndex = remember(lines, currentTimeMs) {
         if (lines.isEmpty()) {

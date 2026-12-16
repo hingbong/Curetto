@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -38,6 +39,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.SinglePaneSceneStrategy
 import androidx.navigation3.ui.NavDisplay
+import app.curetto.player.R
 import app.curetto.player.core.designsystem.image.AudioArtwork
 import app.curetto.player.core.designsystem.theme.CurettoTheme
 import app.curetto.player.feature.library.AlbumDetailScreen
@@ -126,19 +128,19 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
                     selected = selectedRoot is LibraryHomeKey,
                     onClick = { backStack.switchToRoot(LibraryHomeKey) },
                     icon = { Icon(Icons.Rounded.LibraryMusic, contentDescription = null) },
-                    label = { Text("曲库") }
+                    label = { Text(stringResource(R.string.nav_library)) }
                 )
                 NavigationSuiteItem(
                     selected = selectedRoot is StatsHomeKey,
                     onClick = { backStack.switchToRoot(StatsHomeKey) },
                     icon = { Icon(Icons.Rounded.BarChart, contentDescription = null) },
-                    label = { Text("统计") }
+                    label = { Text(stringResource(R.string.nav_stats)) }
                 )
                 NavigationSuiteItem(
                     selected = selectedRoot is SettingsHomeKey,
                     onClick = { backStack.switchToRoot(SettingsHomeKey) },
                     icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
-                    label = { Text("设置") }
+                    label = { Text(stringResource(R.string.nav_settings)) }
                 )
             },
             state = navigationState

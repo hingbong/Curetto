@@ -44,17 +44,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.curetto.player.core.designsystem.text.resolve
 import app.curetto.player.core.model.ScanProgress
 import app.curetto.player.core.model.TrackSummary
 import app.curetto.player.feature.library.components.AddToPlaylistDialog
 
 /**
- * Top-level library destination with chips for 歌曲 / 专辑 / 艺人 / 专辑艺人 / 文件夹 / 歌单 / 流派.
+ * Top-level library destination with chips for songs, albums, artists, album artists, folders,
+ * playlists and genres.
  *
  * The app root is expected to show this as the list pane of a Nav3 list-detail scene and open the
  * detail screens for the keys built from these callbacks.
@@ -76,9 +79,12 @@ fun LibraryScreen(
 
     var selectedTab by rememberSaveable { mutableStateOf(LibraryTab.SONGS) }
     var addToPlaylistTarget by remember { mutableStateOf<TrackSummary?>(null) }
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(viewModel, snackbarHostState) {
-        viewModel.messages.collect { message -> snackbarHostState.showSnackbar(message) }
+        viewModel.messages.collect { message ->
+            snackbarHostState.showSnackbar(message.resolve(context))
+        }
     }
     val gridMinSize = preferences.gridDensity.gridCellMinSize()
 
@@ -92,7 +98,7 @@ fun LibraryScreen(
                 .padding(innerPadding)
         ) {
             Text(
-                text = "曲库",
+                text = stringResource(R.string.library_title),
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
@@ -104,14 +110,17 @@ fun LibraryScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 singleLine = true,
-                placeholder = { Text("搜索歌曲") },
+                placeholder = { Text(stringResource(R.string.library_search_placeholder)) },
                 leadingIcon = {
                     Icon(imageVector = Icons.Filled.Search, contentDescription = null)
                 },
                 trailingIcon = if (query.isNotEmpty()) {
                     {
                         IconButton(onClick = { viewModel.onQueryChange("") }) {
-                            Icon(imageVector = Icons.Filled.Clear, contentDescription = "清除搜索")
+                            Icon(
+                                imageVector = Icons.Filled.Clear,
+                                contentDescription = stringResource(R.string.library_clear_search)
+                            )
                         }
                     }
                 } else {
@@ -201,11 +210,13 @@ fun LibraryScreen(
     val target = addToPlaylistTarget
     if (target != null) {
         val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+        val fallbackPlaylistName = stringResource(R.string.playlist_default_name)
         AddToPlaylistDialog(
             playlists = playlists,
             onDismiss = { addToPlaylistTarget = null },
             onSelectPlaylist = { playlistId ->
-                val playlistName = playlists.firstOrNull { it.id == playlistId }?.name ?: "歌单"
+                val playlistName = playlists.firstOrNull { it.id == playlistId }?.name
+                    ?: fallbackPlaylistName
                 addToPlaylistTarget = null
                 viewModel.addToPlaylist(playlistId, playlistName, target)
             },
@@ -227,7 +238,7 @@ private fun LibraryTabChips(selected: LibraryTab, onSelect: (LibraryTab) -> Unit
             FilterChip(
                 selected = tab == selected,
                 onClick = { onSelect(tab) },
-                label = { Text(tab.label) }
+                label = { Text(stringResource(tab.labelRes)) }
             )
         }
     }
@@ -263,22 +274,25 @@ private fun EmptyLibraryCard(
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary
             )
-            Text(text = "曲库还是空的", style = MaterialTheme.typography.titleLarge)
             Text(
-                text = "Curetto 需要读取本机音频，并扫描白名单目录里的音乐文件。默认白名单是 Music/sync/。",
+                text = stringResource(R.string.library_empty_title),
+                style = MaterialTheme.typography.titleLarge
+            )
+            Text(
+                text = stringResource(R.string.library_empty_body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (!hasPermission) {
                 Button(onClick = { launcher.launch(permission) }) {
-                    Text("授予媒体访问权限")
+                    Text(stringResource(R.string.library_grant_permission))
                 }
                 TextButton(onClick = onOpenSettings) {
-                    Text("先设置白名单目录")
+                    Text(stringResource(R.string.library_setup_allowlist))
                 }
             } else {
                 Text(
-                    text = "权限已授予。若曲库仍为空，请确认白名单目录里有音乐文件，然后重新扫描。",
+                    text = stringResource(R.string.library_permission_granted_body),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -287,17 +301,27 @@ private fun EmptyLibraryCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(onClick = onTriggerScan, enabled = !scanProgress.isScanning) {
-                        Text(if (scanProgress.isScanning) "扫描中…" else "重新扫描")
+                        Text(
+                            if (scanProgress.isScanning) {
+                                stringResource(R.string.library_scanning)
+                            } else {
+                                stringResource(R.string.library_rescan)
+                            }
+                        )
                     }
                     OutlinedButton(onClick = onOpenSettings) {
-                        Text("重新选择音乐目录")
+                        Text(stringResource(R.string.library_reselect_folders))
                     }
                 }
             }
             if (scanProgress.isScanning) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 Text(
-                    text = "已扫描 ${scanProgress.scannedCount} / ${scanProgress.totalFound}",
+                    text = stringResource(
+                        R.string.library_scan_progress,
+                        scanProgress.scannedCount,
+                        scanProgress.totalFound
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -305,7 +329,7 @@ private fun EmptyLibraryCard(
             val error = scanProgress.lastScanError
             if (!error.isNullOrBlank()) {
                 Text(
-                    text = "扫描失败：$error",
+                    text = stringResource(R.string.library_scan_failed, error),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )

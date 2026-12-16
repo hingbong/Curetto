@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import androidx.core.content.ContextCompat
+import app.curetto.mcpbridge.R
 
 data class IpcPing(val ok: Boolean, val appVersion: String, val missingSortKeyCount: Int? = null)
 
@@ -13,10 +15,11 @@ class CurettoIpcClient(context: Context) {
     private val resolver = appContext.contentResolver
 
     fun ping(): Result<IpcPing> = runCatching {
+        val localizedContext = ContextCompat.getContextForLanguage(appContext)
         val response = call(METHOD_PING, null, null)
-            ?: error("Curetto 主应用未响应")
+            ?: error(localizedContext.getString(R.string.ipc_error_no_response))
         val ok = response.getBoolean("ok", false)
-        if (!ok) error("Curetto 主应用未就绪")
+        if (!ok) error(localizedContext.getString(R.string.ipc_error_not_ready))
         val missingCount = response.getInt("missingCount", -1)
         IpcPing(
             ok = true,
@@ -50,10 +53,21 @@ class CurettoIpcClient(context: Context) {
     }
 
     private fun callJson(method: String, arg: String?, extras: Bundle?): String {
+        val localizedContext = ContextCompat.getContextForLanguage(appContext)
         val response = call(method, arg, extras)
-            ?: error("Curetto 主应用未响应 $method")
+            ?: error(
+                localizedContext.getString(
+                    R.string.ipc_error_no_response_method,
+                    method
+                )
+            )
         return response.getString(RESULT_KEY)
-            ?: error("Curetto 主应用返回为空（$method）")
+            ?: error(
+                localizedContext.getString(
+                    R.string.ipc_error_empty_result,
+                    method
+                )
+            )
     }
 
     private fun call(method: String, arg: String?, extras: Bundle?): Bundle? =

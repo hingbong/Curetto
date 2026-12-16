@@ -1,7 +1,11 @@
 package app.curetto.player.feature.settings
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.curetto.player.core.designsystem.text.UiText
+import app.curetto.player.core.model.AppLanguage
+import app.curetto.player.core.model.AppLanguageGateway
 import app.curetto.player.core.model.ArtworkColorMode
 import app.curetto.player.core.model.BackupRepository
 import app.curetto.player.core.model.FilterRepository
@@ -38,7 +42,8 @@ class SettingsViewModel @Inject constructor(
     private val preferencesRepository: PreferencesRepository,
     private val filterRepository: FilterRepository,
     private val backupRepository: BackupRepository,
-    private val libraryRepository: LibraryRepository
+    private val libraryRepository: LibraryRepository,
+    private val appLanguageGateway: AppLanguageGateway
 ) : ViewModel() {
 
     val preferences: StateFlow<UserPreferences> = preferencesRepository.observePreferences()
@@ -47,29 +52,38 @@ class SettingsViewModel @Inject constructor(
     val rules: StateFlow<List<FilterRule>> = filterRepository.observeRules()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    private val _currentLanguage = MutableStateFlow(appLanguageGateway.currentLanguage())
+    val currentLanguage: StateFlow<AppLanguage> = _currentLanguage.asStateFlow()
+
     private val _operationStatus = MutableStateFlow(BackupOperationStatus.IDLE)
     val operationStatus: StateFlow<BackupOperationStatus> = _operationStatus.asStateFlow()
 
-    private val _errorMessage = MutableStateFlow<String?>(null)
-    val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+    private val _errorMessage = MutableStateFlow<UiText?>(null)
+    val errorMessage: StateFlow<UiText?> = _errorMessage.asStateFlow()
 
     private val _importResult = MutableStateFlow<ImportResult?>(null)
     val importResult: StateFlow<ImportResult?> = _importResult.asStateFlow()
 
-    private val _statusMessage = MutableSharedFlow<String>(extraBufferCapacity = 1)
-    val statusMessage: SharedFlow<String> = _statusMessage.asSharedFlow()
+    private val _statusMessage = MutableSharedFlow<UiText>(extraBufferCapacity = 1)
+    val statusMessage: SharedFlow<UiText> = _statusMessage.asSharedFlow()
+
+    fun setAppLanguage(language: AppLanguage) {
+        appLanguageGateway.setLanguage(language)
+        _currentLanguage.value = language
+    }
 
     fun addWhitelistPath(relativePath: String) {
         val normalized = normalizeWhitelistPath(relativePath)
         if (normalized == null) {
-            _errorMessage.value =
-                "无法识别所选目录，请选择内部存储或存储卡中的文件夹"
+            _errorMessage.value = UiText.StringResource(R.string.unrecognized_directory)
             return
         }
         updateWhitelist { current ->
             val updated = appendWhitelistPath(current, normalized)
             if (updated == current) {
-                _statusMessage.tryEmit("该目录已在白名单中")
+                _statusMessage.tryEmit(
+                    UiText.StringResource(R.string.whitelist_already_contains)
+                )
             }
             updated
         }
@@ -83,7 +97,9 @@ class SettingsViewModel @Inject constructor(
         updateWhitelist { current ->
             val defaults = listOf(DEFAULT_WHITELIST_PATH)
             if (current == defaults) {
-                _statusMessage.tryEmit("已是默认目录")
+                _statusMessage.tryEmit(
+                    UiText.StringResource(R.string.whitelist_already_default)
+                )
                 current
             } else {
                 defaults
@@ -101,15 +117,15 @@ class SettingsViewModel @Inject constructor(
         val trimmedName = name.trim()
         val trimmedPattern = pattern.trim()
         if (trimmedName.isEmpty() || trimmedPattern.isEmpty()) {
-            _errorMessage.value = "规则名称和匹配内容不能为空"
+            _errorMessage.value = UiText.StringResource(R.string.rule_name_pattern_required)
             return
         }
         if (!isValidRulePattern(trimmedPattern, matchType)) {
-            _errorMessage.value = "正则表达式无效，请检查后重试"
+            _errorMessage.value = UiText.StringResource(R.string.rule_regex_invalid)
             return
         }
         if (maxDurationSec != null && maxDurationSec <= 0) {
-            _errorMessage.value = "最长时长必须为正整数秒"
+            _errorMessage.value = UiText.StringResource(R.string.rule_max_duration_positive)
             return
         }
         val rule = FilterRule(
@@ -123,10 +139,11 @@ class SettingsViewModel @Inject constructor(
         )
         viewModelScope.launch {
             runCatching { filterRepository.upsertRule(rule) }
-                .onSuccess { _statusMessage.tryEmit("规则已添加") }
+                .onSuccess {
+                    _statusMessage.tryEmit(UiText.StringResource(R.string.rule_added))
+                }
                 .onFailure { error ->
-                    _errorMessage.value =
-                        "添加规则失败：${error.message ?: "未知错误"}"
+                    _errorMessage.value = failureMessage(R.string.rule_add_failed, error)
                 }
         }
     }
@@ -135,46 +152,47 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { filterRepository.toggleRule(rule.id, enabled) }
                 .onFailure { error ->
-                    _errorMessage.value = "更新规则失败：${error.message ?: "未知错误"}"
+                    _errorMessage.value = failureMessage(R.string.rule_update_failed, error)
                 }
         }
     }
 
     fun deleteFilterRule(rule: FilterRule) {
         if (rule.isPreset) {
-            _errorMessage.value = "预置规则不可删除，可关闭开关停用"
+            _errorMessage.value = UiText.StringResource(R.string.preset_rule_not_deletable)
             return
         }
         viewModelScope.launch {
             runCatching { filterRepository.deleteRule(rule.id) }
-                .onSuccess { _statusMessage.tryEmit("规则已删除") }
+                .onSuccess {
+                    _statusMessage.tryEmit(UiText.StringResource(R.string.rule_deleted))
+                }
                 .onFailure { error ->
-                    _errorMessage.value =
-                        "删除规则失败：${error.message ?: "未知错误"}"
+                    _errorMessage.value = failureMessage(R.string.rule_delete_failed, error)
                 }
         }
     }
 
     fun setAudioOffloading(enabled: Boolean) {
-        updatePreference("保存音频 Offload 设置失败") {
+        updatePreference(R.string.save_audio_offload_failed) {
             preferencesRepository.setAudioOffloading(enabled)
         }
     }
 
     fun setArtworkColorMode(mode: ArtworkColorMode) {
-        updatePreference("保存取色模式失败") {
+        updatePreference(R.string.save_artwork_color_mode_failed) {
             preferencesRepository.setArtworkColorMode(mode)
         }
     }
 
     fun setGridDensity(density: GridDensity) {
-        updatePreference("保存网格密度失败") {
+        updatePreference(R.string.save_grid_density_failed) {
             preferencesRepository.setGridDensity(density)
         }
     }
 
     fun setPinyinFallbackForHan(enabled: Boolean) {
-        updatePreference("保存拼音归类设置失败") {
+        updatePreference(R.string.save_pinyin_fallback_failed) {
             preferencesRepository.setPinyinFallbackForHan(enabled)
         }
     }
@@ -187,9 +205,11 @@ class SettingsViewModel @Inject constructor(
                 val result = runCatching { backupRepository.exportBackupToUri(outputUriString) }
                     .getOrElse { error -> Result.failure(error) }
                 result
-                    .onSuccess { _statusMessage.tryEmit("备份已导出") }
+                    .onSuccess {
+                        _statusMessage.tryEmit(UiText.StringResource(R.string.backup_exported))
+                    }
                     .onFailure { error ->
-                        _errorMessage.value = "导出失败：${error.message ?: "未知错误"}"
+                        _errorMessage.value = failureMessage(R.string.export_failed, error)
                     }
             } finally {
                 _operationStatus.value = BackupOperationStatus.IDLE
@@ -207,7 +227,7 @@ class SettingsViewModel @Inject constructor(
                 result
                     .onSuccess { imported -> _importResult.value = imported }
                     .onFailure { error ->
-                        _errorMessage.value = "导入失败：${error.message ?: "未知错误"}"
+                        _errorMessage.value = failureMessage(R.string.import_failed, error)
                     }
             } finally {
                 _operationStatus.value = BackupOperationStatus.IDLE
@@ -215,7 +235,7 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun reportError(message: String) {
+    fun reportError(message: UiText) {
         _errorMessage.value = message
     }
 
@@ -233,7 +253,7 @@ class SettingsViewModel @Inject constructor(
                 preferencesRepository.observePreferences().first().whitelistPaths
             }.getOrNull()
             if (current == null) {
-                _errorMessage.value = "读取白名单目录失败"
+                _errorMessage.value = UiText.StringResource(R.string.whitelist_read_failed)
                 return@launch
             }
             val updated = transform(current)
@@ -243,21 +263,26 @@ class SettingsViewModel @Inject constructor(
                 libraryRepository.triggerIncrementalScan()
             }
                 .onSuccess {
-                    _statusMessage.tryEmit("白名单已更新，正在重新扫描曲库")
+                    _statusMessage.tryEmit(UiText.StringResource(R.string.whitelist_updated))
                 }
                 .onFailure { error ->
-                    _errorMessage.value =
-                        "更新白名单失败：${error.message ?: "未知错误"}"
+                    _errorMessage.value = failureMessage(R.string.whitelist_update_failed, error)
                 }
         }
     }
 
-    private fun updatePreference(failurePrefix: String, block: suspend () -> Unit) {
+    private fun updatePreference(@StringRes failureRes: Int, block: suspend () -> Unit) {
         viewModelScope.launch {
             runCatching { block() }
                 .onFailure { error ->
-                    _errorMessage.value = "$failurePrefix：${error.message ?: "未知错误"}"
+                    _errorMessage.value = failureMessage(failureRes, error)
                 }
         }
     }
+
+    private fun failureMessage(@StringRes messageRes: Int, error: Throwable): UiText =
+        UiText.StringResource(
+            messageRes,
+            error.message ?: UiText.StringResource(R.string.unknown_error)
+        )
 }

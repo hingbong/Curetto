@@ -48,6 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,9 +57,12 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import app.curetto.player.core.designsystem.format.formatArtists
+import app.curetto.player.core.designsystem.R as DesignR
+import app.curetto.player.core.designsystem.format.formatArtistsLocalized
 import app.curetto.player.core.designsystem.format.formatDurationMs
 import app.curetto.player.core.designsystem.image.CurettoArtwork
+import app.curetto.player.core.designsystem.text.UiText
+import app.curetto.player.core.designsystem.text.resolve
 import app.curetto.player.core.model.LibraryRepository
 import app.curetto.player.core.model.PlayerGateway
 import app.curetto.player.core.model.PlaylistEntry
@@ -94,8 +99,8 @@ class PlaylistDetailViewModel @AssistedInject constructor(
     )
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    val messages: SharedFlow<String> = _messages.asSharedFlow()
+    private val _messages = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
+    val messages: SharedFlow<UiText> = _messages.asSharedFlow()
 
     private val _deleted = MutableStateFlow(false)
     val deleted: StateFlow<Boolean> = _deleted.asStateFlow()
@@ -122,7 +127,7 @@ class PlaylistDetailViewModel @AssistedInject constructor(
             runCatching {
                 libraryRepository.reorderPlaylist(key.playlistId, entry.position, target.position)
             }.onFailure {
-                _messages.tryEmit("调整顺序失败")
+                _messages.tryEmit(UiText.StringResource(R.string.message_reorder_failed))
             }
         }
     }
@@ -132,7 +137,7 @@ class PlaylistDetailViewModel @AssistedInject constructor(
             runCatching {
                 libraryRepository.removeTrackFromPlaylist(key.playlistId, entry.position)
             }.onFailure {
-                _messages.tryEmit("移除曲目失败")
+                _messages.tryEmit(UiText.StringResource(R.string.message_remove_failed))
             }
         }
     }
@@ -142,8 +147,10 @@ class PlaylistDetailViewModel @AssistedInject constructor(
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
             runCatching { libraryRepository.renamePlaylist(key.playlistId, trimmed) }
-                .onSuccess { _messages.tryEmit("歌单已重命名") }
-                .onFailure { _messages.tryEmit("重命名失败") }
+                .onSuccess { _messages.tryEmit(UiText.StringResource(R.string.message_renamed)) }
+                .onFailure {
+                    _messages.tryEmit(UiText.StringResource(R.string.message_rename_failed))
+                }
         }
     }
 
@@ -151,7 +158,9 @@ class PlaylistDetailViewModel @AssistedInject constructor(
         viewModelScope.launch {
             runCatching { libraryRepository.deletePlaylist(key.playlistId) }
                 .onSuccess { _deleted.value = true }
-                .onFailure { _messages.tryEmit("删除歌单失败") }
+                .onFailure {
+                    _messages.tryEmit(UiText.StringResource(R.string.message_delete_failed))
+                }
         }
     }
 
@@ -175,14 +184,17 @@ fun PlaylistDetailScreen(
     val playlist by viewModel.playlist.collectAsStateWithLifecycle()
     val entries by viewModel.entries.collectAsStateWithLifecycle()
     val deleted by viewModel.deleted.collectAsStateWithLifecycle()
-    val title = playlist?.name ?: "歌单"
+    val title = playlist?.name ?: stringResource(R.string.playlist_default_name)
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var menuExpanded by remember { mutableStateOf(false) }
     var showRenameDialog by rememberSaveable { mutableStateOf(false) }
     var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(viewModel, snackbarHostState) {
-        viewModel.messages.collect { message -> snackbarHostState.showSnackbar(message) }
+        viewModel.messages.collect { message ->
+            snackbarHostState.showSnackbar(message.resolve(context))
+        }
     }
     LaunchedEffect(deleted) {
         if (deleted) onBack()
@@ -199,21 +211,24 @@ fun PlaylistDetailScreen(
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回"
+                            contentDescription = stringResource(DesignR.string.action_back)
                         )
                     }
                 },
                 actions = {
                     Box {
                         IconButton(onClick = { menuExpanded = true }) {
-                            Icon(imageVector = Icons.Filled.MoreVert, contentDescription = "歌单操作")
+                            Icon(
+                                imageVector = Icons.Filled.MoreVert,
+                                contentDescription = stringResource(R.string.playlist_actions)
+                            )
                         }
                         DropdownMenu(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("重命名") },
+                                text = { Text(stringResource(R.string.playlist_rename)) },
                                 onClick = {
                                     menuExpanded = false
                                     showRenameDialog = true
@@ -223,7 +238,7 @@ fun PlaylistDetailScreen(
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("删除歌单") },
+                                text = { Text(stringResource(R.string.playlist_delete)) },
                                 onClick = {
                                     menuExpanded = false
                                     showDeleteDialog = true
@@ -251,7 +266,7 @@ fun PlaylistDetailScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "歌单里还没有歌曲。到曲库的歌曲列表里，用更多菜单把歌曲添加进来。",
+                    text = stringResource(R.string.playlist_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -280,8 +295,12 @@ fun PlaylistDetailScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "${entries.size} 首 · 可播放 $resolvedCount 首 · 共 " +
-                                formatDurationMs(totalDurationMs),
+                            text = stringResource(
+                                R.string.playlist_summary,
+                                entries.size,
+                                resolvedCount,
+                                formatDurationMs(totalDurationMs)
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -318,8 +337,8 @@ fun PlaylistDetailScreen(
     if (showDeleteDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
-            title = { Text("删除歌单") },
-            text = { Text("确定要删除「$title」吗？只会删除歌单，不会删除本地音乐文件。") },
+            title = { Text(stringResource(R.string.playlist_delete)) },
+            text = { Text(stringResource(R.string.playlist_delete_confirm, title)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -327,11 +346,13 @@ fun PlaylistDetailScreen(
                         viewModel.delete()
                     }
                 ) {
-                    Text("删除")
+                    Text(stringResource(DesignR.string.action_delete))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteDialog = false }) { Text("取消") }
+                TextButton(onClick = { showDeleteDialog = false }) {
+                    Text(stringResource(DesignR.string.action_cancel))
+                }
             }
         )
     }
@@ -397,7 +418,7 @@ private fun PlaylistEntryRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = track?.let { formatArtists(it) } ?: entry.artistSnapshot,
+                text = track?.let { formatArtistsLocalized(it) } ?: entry.artistSnapshot,
                 style = MaterialTheme.typography.bodySmall,
                 color = if (playable) {
                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -409,7 +430,7 @@ private fun PlaylistEntryRow(
             )
             if (!playable) {
                 Text(
-                    text = "本地未找到该文件",
+                    text = stringResource(R.string.playlist_missing_file),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error.copy(alpha = 0.8f)
                 )
@@ -424,11 +445,14 @@ private fun PlaylistEntryRow(
         }
         Box {
             IconButton(onClick = { menuExpanded = true }) {
-                Icon(imageVector = Icons.Filled.MoreVert, contentDescription = "条目操作")
+                Icon(
+                    imageVector = Icons.Filled.MoreVert,
+                    contentDescription = stringResource(R.string.playlist_entry_actions)
+                )
             }
             DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                 DropdownMenuItem(
-                    text = { Text("上移") },
+                    text = { Text(stringResource(R.string.playlist_move_up)) },
                     onClick = {
                         menuExpanded = false
                         onMoveUp()
@@ -439,7 +463,7 @@ private fun PlaylistEntryRow(
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("下移") },
+                    text = { Text(stringResource(R.string.playlist_move_down)) },
                     onClick = {
                         menuExpanded = false
                         onMoveDown()
@@ -453,7 +477,7 @@ private fun PlaylistEntryRow(
                     }
                 )
                 DropdownMenuItem(
-                    text = { Text("从歌单移除") },
+                    text = { Text(stringResource(R.string.playlist_remove_track)) },
                     onClick = {
                         menuExpanded = false
                         onRemove()
@@ -476,12 +500,12 @@ private fun RenamePlaylistDialog(
     var name by rememberSaveable { mutableStateOf(currentName) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("重命名歌单") },
+        title = { Text(stringResource(R.string.playlist_rename_title)) },
         text = {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("歌单名称") },
+                label = { Text(stringResource(R.string.playlist_name_label)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -491,11 +515,13 @@ private fun RenamePlaylistDialog(
                 onClick = { if (name.isNotBlank()) onConfirm(name.trim()) },
                 enabled = name.isNotBlank()
             ) {
-                Text("保存")
+                Text(stringResource(DesignR.string.action_save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(DesignR.string.action_cancel))
+            }
         }
     )
 }

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
@@ -32,6 +33,7 @@ private val POSTER_TIMESTAMP_FORMAT: DateTimeFormatter =
  */
 suspend fun saveRecapPosterToGallery(context: Context, bitmap: Bitmap) {
     withContext(Dispatchers.IO) {
+        val localizedContext = ContextCompat.getContextForLanguage(context)
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, "curetto-recap-${posterTimestamp()}.png")
@@ -44,13 +46,19 @@ suspend fun saveRecapPosterToGallery(context: Context, bitmap: Bitmap) {
         }
         val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
         val uri = resolver.insert(collection, values)
-            ?: throw IOException("无法在相册中创建图片文件")
+            ?: throw IOException(
+                localizedContext.getString(R.string.export_gallery_create_failed)
+            )
         try {
             val output = resolver.openOutputStream(uri)
-                ?: throw IOException("无法打开图片输出流")
+                ?: throw IOException(
+                    localizedContext.getString(R.string.export_output_stream_failed)
+                )
             output.use { stream ->
                 if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
-                    throw IOException("PNG 编码失败")
+                    throw IOException(
+                        localizedContext.getString(R.string.export_png_encode_failed)
+                    )
                 }
             }
             val completed = ContentValues().apply {
@@ -60,7 +68,10 @@ suspend fun saveRecapPosterToGallery(context: Context, bitmap: Bitmap) {
         } catch (error: Throwable) {
             runCatching { resolver.delete(uri, null, null) }
             if (error is IOException) throw error
-            throw IOException("保存海报失败", error)
+            throw IOException(
+                localizedContext.getString(R.string.export_save_failed),
+                error
+            )
         }
     }
 }
@@ -72,15 +83,20 @@ suspend fun saveRecapPosterToGallery(context: Context, bitmap: Bitmap) {
  */
 suspend fun shareRecapPoster(context: Context, bitmap: Bitmap) {
     val contentUri = withContext(Dispatchers.IO) {
+        val localizedContext = ContextCompat.getContextForLanguage(context)
         val directory = File(context.cacheDir, SHARED_POSTER_DIR)
         if (!directory.exists() && !directory.mkdirs()) {
-            throw IOException("无法创建分享缓存目录")
+            throw IOException(
+                localizedContext.getString(R.string.export_share_cache_failed)
+            )
         }
         val file = File(directory, "recap-${posterTimestamp()}.png")
         try {
             FileOutputStream(file).use { stream ->
                 if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
-                    throw IOException("PNG 编码失败")
+                    throw IOException(
+                        localizedContext.getString(R.string.export_png_encode_failed)
+                    )
                 }
             }
         } catch (error: IOException) {
@@ -94,12 +110,16 @@ suspend fun shareRecapPoster(context: Context, bitmap: Bitmap) {
         FileProvider.getUriForFile(context, FILE_PROVIDER_AUTHORITY, file)
     }
     withContext(Dispatchers.Main) {
+        val localizedContext = ContextCompat.getContextForLanguage(context)
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, contentUri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val chooser = Intent.createChooser(sendIntent, "分享 Recap").apply {
+        val chooser = Intent.createChooser(
+            sendIntent,
+            localizedContext.getString(R.string.share_chooser_title)
+        ).apply {
             if (context !is Activity) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }

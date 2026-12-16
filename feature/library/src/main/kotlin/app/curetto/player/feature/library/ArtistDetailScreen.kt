@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,6 +39,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.image.CurettoArtwork
 import app.curetto.player.core.model.LibraryRepository
 import app.curetto.player.core.model.PlayerGateway
@@ -58,7 +60,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Combines the repository's artist tracks with tracks where the name only appears in
- * `albumArtists`, so opening an entry from the 专辑艺人 chip shows the right songs.
+ * `albumArtists`, so opening an entry from the Album Artists chip shows the right songs.
  */
 @HiltViewModel(assistedFactory = ArtistDetailViewModel.Factory::class)
 class ArtistDetailViewModel @AssistedInject constructor(
@@ -140,7 +142,7 @@ fun ArtistDetailScreen(
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回"
+                            contentDescription = stringResource(DesignR.string.action_back)
                         )
                     }
                 }
@@ -155,7 +157,7 @@ fun ArtistDetailScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "该艺人暂无本地曲目",
+                    text = stringResource(R.string.artist_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -190,7 +192,11 @@ fun ArtistDetailScreen(
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "${tracks.size} 首 · $albumCount 张专辑",
+                            text = stringResource(
+                                R.string.artist_summary,
+                                tracks.size,
+                                albumCount
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 2.dp)
@@ -206,7 +212,7 @@ fun ArtistDetailScreen(
                                     contentDescription = null
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("播放全部")
+                                Text(stringResource(R.string.play_all))
                             }
                             FilledTonalButton(onClick = viewModel::playRandom) {
                                 Icon(
@@ -214,7 +220,7 @@ fun ArtistDetailScreen(
                                     contentDescription = null
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("随机播放")
+                                Text(stringResource(R.string.play_random))
                             }
                         }
                     }

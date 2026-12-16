@@ -24,9 +24,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.model.PlaylistSummary
+import app.curetto.player.feature.library.R
 
 /**
  * Lets the user pick one of the existing playlists for [track], or create a new playlist and add
@@ -43,12 +46,12 @@ internal fun AddToPlaylistDialog(
     var creating by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("添加到歌单") },
+        title = { Text(stringResource(R.string.add_to_playlist)) },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 if (playlists.isEmpty() && !creating) {
                     Text(
-                        text = "还没有歌单，先新建一个吧。",
+                        text = stringResource(R.string.dialog_no_playlists),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -75,7 +78,7 @@ internal fun AddToPlaylistDialog(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "${playlist.trackCount} 首",
+                                text = stringResource(R.string.track_count, playlist.trackCount),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -86,7 +89,7 @@ internal fun AddToPlaylistDialog(
                     OutlinedTextField(
                         value = newName,
                         onValueChange = { newName = it },
-                        label = { Text("歌单名称") },
+                        label = { Text(stringResource(R.string.playlist_name_label)) },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -101,7 +104,7 @@ internal fun AddToPlaylistDialog(
                     onClick = { if (newName.isNotBlank()) onCreatePlaylist(newName.trim()) },
                     enabled = newName.isNotBlank()
                 ) {
-                    Text("创建并添加")
+                    Text(stringResource(R.string.dialog_create_and_add))
                 }
             } else {
                 TextButton(
@@ -110,12 +113,14 @@ internal fun AddToPlaylistDialog(
                         newName = ""
                     }
                 ) {
-                    Text("新建歌单")
+                    Text(stringResource(R.string.playlists_create))
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(DesignR.string.action_cancel))
+            }
         }
     )
 }
@@ -126,12 +131,12 @@ internal fun CreatePlaylistDialog(onDismiss: () -> Unit, onCreate: (String) -> U
     var name by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("新建歌单") },
+        title = { Text(stringResource(R.string.playlists_create)) },
         text = {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("歌单名称") },
+                label = { Text(stringResource(R.string.playlist_name_label)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -141,11 +146,13 @@ internal fun CreatePlaylistDialog(onDismiss: () -> Unit, onCreate: (String) -> U
                 onClick = { if (name.isNotBlank()) onCreate(name.trim()) },
                 enabled = name.isNotBlank()
             ) {
-                Text("创建")
+                Text(stringResource(R.string.dialog_create))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(DesignR.string.action_cancel))
+            }
         }
     )
 }

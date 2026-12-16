@@ -2,6 +2,7 @@ package app.curetto.player.feature.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.curetto.player.core.designsystem.text.UiText
 import app.curetto.player.core.model.ExclusionAuditItem
 import app.curetto.player.core.model.FilterRepository
 import app.curetto.player.core.model.TrackSummary
@@ -42,11 +43,11 @@ class FilterAuditViewModel @Inject constructor(private val filterRepository: Fil
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val _errorMessage = MutableStateFlow<String?>(null)
-    val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+    private val _errorMessage = MutableStateFlow<UiText?>(null)
+    val errorMessage: StateFlow<UiText?> = _errorMessage.asStateFlow()
 
-    private val _statusMessage = MutableSharedFlow<String>(extraBufferCapacity = 1)
-    val statusMessage: SharedFlow<String> = _statusMessage.asSharedFlow()
+    private val _statusMessage = MutableSharedFlow<UiText>(extraBufferCapacity = 1)
+    val statusMessage: SharedFlow<UiText> = _statusMessage.asSharedFlow()
 
     fun onSearchQueryChange(value: String) {
         _searchQuery.value = value
@@ -55,9 +56,16 @@ class FilterAuditViewModel @Inject constructor(private val filterRepository: Fil
     fun setForceIncluded(track: TrackSummary) {
         viewModelScope.launch {
             runCatching { filterRepository.setForceIncluded(track.trackFingerprint, true) }
-                .onSuccess { _statusMessage.tryEmit("已豁免《${track.title}》") }
+                .onSuccess {
+                    _statusMessage.tryEmit(
+                        UiText.StringResource(R.string.audit_exempted, track.title)
+                    )
+                }
                 .onFailure { error ->
-                    _errorMessage.value = "豁免失败：${error.message ?: "未知错误"}"
+                    _errorMessage.value = UiText.StringResource(
+                        R.string.audit_exempt_failed,
+                        error.message ?: UiText.StringResource(R.string.unknown_error)
+                    )
                 }
         }
     }

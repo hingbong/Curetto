@@ -13,6 +13,7 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -47,12 +48,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.curetto.mcpbridge.R
 import app.curetto.mcpbridge.data.BridgeLogEntry
 import app.curetto.mcpbridge.data.BridgePreferences
 import app.curetto.mcpbridge.data.CurettoIpcClient
@@ -73,6 +77,10 @@ import kotlinx.serialization.json.put
 @Composable
 fun BridgeScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val mcpUrlLabel = stringResource(R.string.clipboard_label_mcp_url)
+    val bearerTokenLabel = stringResource(R.string.clipboard_label_bearer_token)
+    val configLabel = stringResource(R.string.clipboard_label_config)
+    val promptLabel = stringResource(R.string.clipboard_label_prompt)
     val preferences = remember(context) { BridgePreferences(context) }
     val port by preferences.port.collectAsStateWithLifecycle(
         initialValue = BridgePreferences.DEFAULT_PORT
@@ -120,7 +128,8 @@ fun BridgeScreen(modifier: Modifier = Modifier) {
             }
             Toast.makeText(
                 context,
-                "Token 已重置，请重新启动服务",
+                ContextCompat.getContextForLanguage(context)
+                    .getString(R.string.token_reset_toast),
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -152,15 +161,21 @@ fun BridgeScreen(modifier: Modifier = Modifier) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Curetto Bridge",
+                        text = stringResource(R.string.app_name),
                         style = MaterialTheme.typography.headlineMedium
                     )
                     Text(
-                        text = "本机 Open Minis MCP 排序键桥接控制台",
+                        text = stringResource(R.string.bridge_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+            item {
+                LanguageCard(
+                    selected = currentLanguageOption(),
+                    onSelect = { option -> applyLanguageOption(option) }
+                )
             }
             item {
                 HealthCard(
@@ -190,23 +205,23 @@ fun BridgeScreen(modifier: Modifier = Modifier) {
                     port = port,
                     token = token,
                     onCopyUrl = {
-                        copyToClipboard(context, "MCP 地址", "http://127.0.0.1:$port/mcp")
+                        copyToClipboard(context, mcpUrlLabel, "http://127.0.0.1:$port/mcp")
                     },
                     onCopyToken = {
-                        copyToClipboard(context, "Bearer Token", token)
+                        copyToClipboard(context, bearerTokenLabel, token)
                     },
                     onResetToken = resetToken,
                     onCopyConfig = {
                         copyToClipboard(
                             context,
-                            "Open Minis 配置",
+                            configLabel,
                             buildOpenMinisConfig(port, token)
                         )
                     },
                     onCopyPrompt = {
                         copyToClipboard(
                             context,
-                            "AI 排序任务 Prompt",
+                            promptLabel,
                             buildSortKeyPrompt()
                         )
                     }
@@ -220,13 +235,13 @@ fun BridgeScreen(modifier: Modifier = Modifier) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "实时日志",
+                        text = stringResource(R.string.logs_title),
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.weight(1f)
                     )
                     if (logs.isNotEmpty()) {
                         TextButton(onClick = { McpLogBus.clear() }) {
-                            Text("清空日志")
+                            Text(stringResource(R.string.logs_clear))
                         }
                     }
                 }
@@ -234,7 +249,7 @@ fun BridgeScreen(modifier: Modifier = Modifier) {
             if (logs.isEmpty()) {
                 item {
                     Text(
-                        text = "暂无调用记录",
+                        text = stringResource(R.string.logs_empty),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -262,12 +277,12 @@ private fun HealthCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "连接体检",
+                    text = stringResource(R.string.health_title),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(onClick = onRefresh) {
-                    Text("重新检测")
+                    Text(stringResource(R.string.health_refresh))
                 }
             }
             when (health) {
@@ -281,14 +296,14 @@ private fun HealthCard(
                             strokeWidth = 2.dp
                         )
                         Text(
-                            text = "正在检测主应用与签名权限…",
+                            text = stringResource(R.string.health_checking),
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }
                 is BridgeHealth.Ok -> {
                     Text(
-                        text = "主应用已就绪 · Curetto ${health.version}",
+                        text = stringResource(R.string.health_ok, health.version),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -296,9 +311,9 @@ private fun HealthCard(
                         val ready = count == 0
                         Text(
                             text = if (ready) {
-                                "曲库排序键已全部就绪"
+                                stringResource(R.string.health_sort_keys_ready)
                             } else {
-                                "待补全排序键：$count 首"
+                                stringResource(R.string.health_sort_keys_missing, count)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (ready) {
@@ -319,21 +334,21 @@ private fun HealthCard(
             }
             if (ignoringBatteryOptimization) {
                 Text(
-                    text = "后台电池策略：无限制",
+                    text = stringResource(R.string.battery_unrestricted),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
             } else {
                 Text(
-                    text = "电池优化已开启：切至后台后系统可能冻结 MCP 连接或断开服务",
+                    text = stringResource(R.string.battery_optimized),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
                 OutlinedButton(onClick = onOpenBatterySettings) {
-                    Text("关闭电池限制")
+                    Text(stringResource(R.string.battery_disable_button))
                 }
                 Text(
-                    text = "若主应用被强杀后无法唤起，请同时允许 Curetto 主应用关联启动/不受电池限制。",
+                    text = stringResource(R.string.battery_associated_launch_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -360,14 +375,14 @@ private fun ServiceCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "MCP 服务",
+                text = stringResource(R.string.service_title),
                 style = MaterialTheme.typography.titleMedium
             )
             Text(
                 text = if (state.isRunning) {
-                    "运行中 http://127.0.0.1:${state.port}/mcp"
+                    stringResource(R.string.service_running, state.port)
                 } else {
-                    "已停止"
+                    stringResource(R.string.service_stopped)
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (state.isRunning) {
@@ -378,14 +393,17 @@ private fun ServiceCard(
             )
             if (state.isRunning) {
                 Text(
-                    text = "空闲自动休眠倒计时：${formatCountdown(state.remainingMs)}",
+                    text = stringResource(
+                        R.string.service_idle_countdown,
+                        formatCountdown(state.remainingMs)
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             state.error?.let { message ->
                 Text(
-                    text = "启动失败：$message",
+                    text = stringResource(R.string.service_start_failure, message),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
@@ -394,7 +412,13 @@ private fun ServiceCard(
                 onClick = if (state.isRunning) onStop else onStart,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(if (state.isRunning) "停止" else "启动 MCP 服务")
+                Text(
+                    if (state.isRunning) {
+                        stringResource(R.string.service_stop_button)
+                    } else {
+                        stringResource(R.string.service_start_button)
+                    }
+                )
             }
             OutlinedButton(
                 onClick = {
@@ -404,10 +428,10 @@ private fun ServiceCard(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !state.isRunning
             ) {
-                Text("修改端口")
+                Text(stringResource(R.string.service_edit_port))
             }
             Text(
-                text = "空闲自动停止（下次启动生效）",
+                text = stringResource(R.string.service_idle_timeout_label),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -419,14 +443,17 @@ private fun ServiceCard(
                     FilterChip(
                         selected = idleTimeoutMinutes == minutes,
                         onClick = { onChangeIdleTimeout(minutes) },
-                        label = { Text("$minutes 分钟") },
+                        label = { Text(stringResource(R.string.service_idle_minutes, minutes)) },
                         enabled = !state.isRunning
                     )
                 }
             }
             Text(
-                text = "服务仅监听 127.0.0.1:${if (state.isRunning) state.port else port}，" +
-                    "空闲 $idleTimeoutMinutes 分钟无请求自动停止。",
+                text = stringResource(
+                    R.string.service_description,
+                    if (state.isRunning) state.port else port,
+                    idleTimeoutMinutes
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -438,11 +465,11 @@ private fun ServiceCard(
         val showPortError = portInput.isNotEmpty() && !validPort
         AlertDialog(
             onDismissRequest = { showPortDialog = false },
-            title = { Text("修改 MCP 端口") },
+            title = { Text(stringResource(R.string.port_dialog_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "端口范围 1024–65535，保存后下次启动服务时生效。",
+                        text = stringResource(R.string.port_dialog_range),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -451,13 +478,13 @@ private fun ServiceCard(
                         onValueChange = { input ->
                             portInput = input.filter { char -> char.isDigit() }
                         },
-                        label = { Text("端口") },
+                        label = { Text(stringResource(R.string.port_dialog_label)) },
                         singleLine = true,
                         isError = showPortError
                     )
                     if (showPortError) {
                         Text(
-                            text = "端口需在 1024–65535 之间",
+                            text = stringResource(R.string.port_dialog_error),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )
@@ -474,12 +501,12 @@ private fun ServiceCard(
                     },
                     enabled = validPort
                 ) {
-                    Text("保存")
+                    Text(stringResource(R.string.port_dialog_save))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showPortDialog = false }) {
-                    Text("取消")
+                    Text(stringResource(R.string.port_dialog_cancel))
                 }
             }
         )
@@ -496,19 +523,23 @@ private fun OpenMinisCard(
     onCopyConfig: () -> Unit,
     onCopyPrompt: () -> Unit
 ) {
-    val tokenLabel = token.ifEmpty { "生成中…" }
+    val generatingLabel = stringResource(R.string.token_generating)
+    val tokenLabel = token.ifEmpty { generatingLabel }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Open Minis 极速配置",
+                text = stringResource(R.string.open_minis_title),
                 style = MaterialTheme.typography.titleMedium
             )
             Text(
-                text = "MCP 地址：http://127.0.0.1:$port/mcp\n" +
-                    "Bearer Token：$tokenLabel",
+                text = stringResource(
+                    R.string.open_minis_config_text,
+                    port,
+                    tokenLabel
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 3,
@@ -519,32 +550,31 @@ private fun OpenMinisCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(onClick = onCopyUrl, modifier = Modifier.weight(1f)) {
-                    Text("复制 MCP 地址")
+                    Text(stringResource(R.string.open_minis_copy_url))
                 }
                 OutlinedButton(
                     onClick = onCopyToken,
                     modifier = Modifier.weight(1f),
                     enabled = token.isNotEmpty()
                 ) {
-                    Text("复制 Bearer Token")
+                    Text(stringResource(R.string.open_minis_copy_token))
                 }
             }
             OutlinedButton(onClick = onResetToken, modifier = Modifier.fillMaxWidth()) {
-                Text("重置 Token")
+                Text(stringResource(R.string.open_minis_reset_token))
             }
             Button(
                 onClick = onCopyConfig,
                 modifier = Modifier.fillMaxWidth(),
                 enabled = token.isNotEmpty()
             ) {
-                Text("一键复制 Open Minis JSON 配置")
+                Text(stringResource(R.string.open_minis_copy_config))
             }
             OutlinedButton(onClick = onCopyPrompt, modifier = Modifier.fillMaxWidth()) {
-                Text("复制 AI 排序任务 Prompt")
+                Text(stringResource(R.string.open_minis_copy_prompt))
             }
             Text(
-                text = "配置 JSON 含 mcpServers → curetto → url 与 Authorization Header，" +
-                    "粘贴到 Open Minis 即可连接本机 127.0.0.1。",
+                text = stringResource(R.string.open_minis_config_description),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -578,7 +608,7 @@ private fun LogRow(entry: BridgeLogEntry) {
                 )
                 entry.updatedCount?.let { count ->
                     Text(
-                        text = "更新 $count 首",
+                        text = stringResource(R.string.log_updated_count, count),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -599,10 +629,52 @@ private fun LogRow(entry: BridgeLogEntry) {
     }
 }
 
+@Composable
+private fun LanguageCard(
+    selected: AppLanguageOption,
+    onSelect: (AppLanguageOption) -> Unit
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.language_title),
+                style = MaterialTheme.typography.titleSmall
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = selected == AppLanguageOption.SYSTEM,
+                    onClick = { onSelect(AppLanguageOption.SYSTEM) },
+                    label = { Text(stringResource(R.string.language_system)) }
+                )
+                FilterChip(
+                    selected = selected == AppLanguageOption.ENGLISH,
+                    onClick = { onSelect(AppLanguageOption.ENGLISH) },
+                    label = { Text(stringResource(R.string.language_english)) }
+                )
+                FilterChip(
+                    selected = selected == AppLanguageOption.CHINESE,
+                    onClick = { onSelect(AppLanguageOption.CHINESE) },
+                    label = { Text(stringResource(R.string.language_chinese)) }
+                )
+            }
+        }
+    }
+}
+
 private suspend fun checkHealth(context: Context): BridgeHealth = withContext(Dispatchers.IO) {
+    val localizedContext = ContextCompat.getContextForLanguage(context)
     if (!CurettoIpcClient.isTargetInstalled(context)) {
         return@withContext BridgeHealth.Error(
-            "未安装 Curetto 主应用（app.curetto.player）"
+            localizedContext.getString(
+                R.string.health_error_target_missing,
+                CurettoIpcClient.TARGET_PACKAGE
+            )
         )
     }
     CurettoIpcClient(context).ping().fold(
@@ -610,12 +682,17 @@ private suspend fun checkHealth(context: Context): BridgeHealth = withContext(Di
             if (ping.ok) {
                 BridgeHealth.Ok(ping.appVersion, ping.missingSortKeyCount)
             } else {
-                BridgeHealth.Error("主应用未就绪")
+                BridgeHealth.Error(
+                    localizedContext.getString(R.string.health_error_not_ready)
+                )
             }
         },
         onFailure = { error: Throwable ->
             BridgeHealth.Error(
-                "无法通过签名权限访问主应用：${error.message ?: error.javaClass.simpleName}"
+                localizedContext.getString(
+                    R.string.health_error_signature,
+                    error.message ?: error.javaClass.simpleName
+                )
             )
         }
     )
@@ -642,21 +719,24 @@ private fun buildOpenMinisConfig(port: Int, token: String): String = buildJsonOb
 }.toString()
 
 private fun buildSortKeyPrompt(): String = listOf(
-    "请连接本机 Curetto Bridge MCP 服务（使用配置好的 URL 与 Bearer Token）。",
-    "1. 分页调用 get_missing_sort_keys 列出待补全排序键的曲目，逐页处理直到全部完成。",
-    "2. 为含汉字的日文标题提供准确、官方的全角片假名读音，包括二次元当て字，" +
-        "例如「涙×」→「ナミダジャナイ」。",
-    "3. 纯英文标题请跳过，不要强行转片假名；纯假名等无需读音的标题也无需处理。",
-    "4. 使用 upsert_sort_keys 分批写入：items 数组每项包含 trackFingerprint 以及 " +
-        "titleSortKey 和/或 artistSortKey；不要编造 trackFingerprint。",
-    "5. 处理完当前页后继续获取下一页，直到没有更多待补全曲目（参考 totalMissing 与 " +
-        "hasMore）。"
+    "Connect to the local Curetto Bridge MCP server using the configured URL and Bearer token.",
+    "1. Call get_missing_sort_keys page by page until all missing tracks are processed " +
+        "(check totalMissing and hasMore).",
+    "2. For Japanese titles or artists containing Kanji, provide accurate official " +
+        "full-width Katakana readings, including anime/game ateji " +
+        "(e.g., 「涙×」 -> 「ナミダジャナイ」).",
+    "3. Skip pure English titles and titles that already consist only of kana/Latin characters.",
+    "4. Submit updates in batches using upsert_sort_keys with trackFingerprint and " +
+        "titleSortKey and/or artistSortKey. Never fabricate trackFingerprint.",
+    "5. Continue paging until no missing sort keys remain."
 ).joinToString("\n")
 
 private fun copyToClipboard(context: Context, label: String, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
-    Toast.makeText(context, "已复制$label", Toast.LENGTH_SHORT).show()
+    val message = ContextCompat.getContextForLanguage(context)
+        .getString(R.string.copied_toast, label)
+    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 }
 
 private fun isIgnoringBatteryOptimizations(context: Context): Boolean {
@@ -674,7 +754,9 @@ private fun openBatterySettings(context: Context) {
     val opened = runCatching { context.startActivity(detailsIntent) }.isSuccess ||
         runCatching { context.startActivity(listIntent) }.isSuccess
     if (!opened) {
-        Toast.makeText(context, "无法打开系统电池设置", Toast.LENGTH_LONG).show()
+        val message = ContextCompat.getContextForLanguage(context)
+            .getString(R.string.battery_settings_error_toast)
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
     }
 }
 
@@ -687,6 +769,32 @@ private fun formatCountdown(remainingMs: Long): String {
 
 private fun formatTime(timestampMs: Long): String =
     SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(timestampMs))
+
+private fun currentLanguageOption(): AppLanguageOption {
+    val locales = AppCompatDelegate.getApplicationLocales()
+    if (locales.isEmpty) return AppLanguageOption.SYSTEM
+    val language = locales[0]?.language.orEmpty()
+    return if (language.startsWith("zh")) {
+        AppLanguageOption.CHINESE
+    } else {
+        AppLanguageOption.ENGLISH
+    }
+}
+
+private fun applyLanguageOption(option: AppLanguageOption) {
+    val locales = when (option) {
+        AppLanguageOption.SYSTEM -> LocaleListCompat.getEmptyLocaleList()
+        AppLanguageOption.ENGLISH -> LocaleListCompat.forLanguageTags("en")
+        AppLanguageOption.CHINESE -> LocaleListCompat.forLanguageTags("zh-CN")
+    }
+    AppCompatDelegate.setApplicationLocales(locales)
+}
+
+private enum class AppLanguageOption {
+    SYSTEM,
+    ENGLISH,
+    CHINESE
+}
 
 private sealed interface BridgeHealth {
     data object Checking : BridgeHealth

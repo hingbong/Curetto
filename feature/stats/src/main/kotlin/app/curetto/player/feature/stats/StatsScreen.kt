@@ -52,14 +52,18 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.component.SectionHeader
 import app.curetto.player.core.designsystem.format.formatDurationMs
 import app.curetto.player.core.designsystem.image.CurettoArtwork
+import app.curetto.player.core.designsystem.text.UiText
+import app.curetto.player.core.designsystem.text.resolve
 import app.curetto.player.core.model.RankedAlbumStat
 import app.curetto.player.core.model.RankedArtistStat
 import app.curetto.player.core.model.RankedTrackStat
@@ -102,17 +106,22 @@ fun StatsScreen(modifier: Modifier = Modifier) {
             val message = result.fold(
                 onSuccess = {
                     if (share) {
-                        "已生成分享海报"
+                        UiText.StringResource(R.string.poster_share_ready)
                     } else {
-                        "海报已保存到相册 Pictures/Curetto"
+                        UiText.StringResource(R.string.poster_saved)
                     }
                 },
                 onFailure = { error ->
-                    val reason = error.message ?: "未知错误"
-                    if (share) "分享失败：$reason" else "保存失败：$reason"
+                    val reason = error.message
+                        ?: UiText.StringResource(R.string.unknown_error)
+                    if (share) {
+                        UiText.StringResource(R.string.share_failed, reason)
+                    } else {
+                        UiText.StringResource(R.string.save_failed, reason)
+                    }
                 }
             )
-            snackbarHostState.showSnackbar(message)
+            snackbarHostState.showSnackbar(message.resolve(context))
         }
     }
 
@@ -148,12 +157,12 @@ fun StatsScreen(modifier: Modifier = Modifier) {
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)
                 ) {
                     Text(
-                        text = "统计",
+                        text = stringResource(R.string.stats_title),
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "回顾你的聆听记录",
+                        text = stringResource(R.string.stats_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -233,27 +242,27 @@ private fun PeriodSelector(
         FilterChip(
             selected = selectedPeriod == StatsPeriod.Last7Days,
             onClick = { onSelectPeriod(StatsPeriod.Last7Days) },
-            label = { Text(text = "7天") }
+            label = { Text(text = stringResource(R.string.period_last_7_days)) }
         )
         FilterChip(
             selected = selectedPeriod == StatsPeriod.ThisMonth,
             onClick = { onSelectPeriod(StatsPeriod.ThisMonth) },
-            label = { Text(text = "本月") }
+            label = { Text(text = stringResource(R.string.period_this_month)) }
         )
         FilterChip(
             selected = selectedPeriod == StatsPeriod.ThisYear,
             onClick = { onSelectPeriod(StatsPeriod.ThisYear) },
-            label = { Text(text = "今年") }
+            label = { Text(text = stringResource(R.string.period_this_year)) }
         )
         FilterChip(
             selected = selectedPeriod == StatsPeriod.AllTime,
             onClick = { onSelectPeriod(StatsPeriod.AllTime) },
-            label = { Text(text = "全部") }
+            label = { Text(text = stringResource(R.string.period_all_time)) }
         )
         FilterChip(
             selected = selectedPeriod is StatsPeriod.Custom,
             onClick = onCustomClick,
-            label = { Text(text = "自定义") }
+            label = { Text(text = stringResource(R.string.period_custom)) }
         )
     }
 }
@@ -282,12 +291,12 @@ private fun CustomRangeDialog(
                     }
                 }
             ) {
-                Text(text = "确定")
+                Text(text = stringResource(R.string.action_confirm))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(text = "取消")
+                Text(text = stringResource(DesignR.string.action_cancel))
             }
         }
     ) {
@@ -319,11 +328,11 @@ private fun EmptyStatsCard() {
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "暂无播放记录",
+                text = stringResource(R.string.empty_stats_title),
                 style = MaterialTheme.typography.titleMedium
             )
             Text(
-                text = "播放歌曲后，这里会生成你的聆听回顾与分享海报。",
+                text = stringResource(R.string.empty_stats_body),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -334,6 +343,11 @@ private fun EmptyStatsCard() {
 
 @Composable
 private fun SummarySection(report: RecapReport) {
+    val peakHour = if (report.peakHourRangeLabel.isBlank()) {
+        stringResource(R.string.empty_value)
+    } else {
+        report.peakHourRangeLabel
+    }
     Column(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -343,13 +357,13 @@ private fun SummarySection(report: RecapReport) {
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             MetricCard(
-                title = "总聆听时长",
+                title = stringResource(R.string.metric_total_listening),
                 value = formatDurationMs(report.totalListenedMs),
                 modifier = Modifier.weight(1f)
             )
             MetricCard(
-                title = "有效播放",
-                value = "${report.totalValidPlays} 次",
+                title = stringResource(R.string.metric_valid_plays),
+                value = stringResource(R.string.plays_count, report.totalValidPlays),
                 modifier = Modifier.weight(1f)
             )
         }
@@ -358,18 +372,21 @@ private fun SummarySection(report: RecapReport) {
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             MetricCard(
-                title = "Hi-Res 占比",
+                title = stringResource(R.string.metric_hires_ratio),
                 value = formatHiResRatio(report.hiResPlayRatio),
                 modifier = Modifier.weight(1f)
             )
             MetricCard(
-                title = "最常听时段",
-                value = report.peakHourRangeLabel.ifBlank { "—" },
+                title = stringResource(R.string.metric_peak_hour),
+                value = peakHour,
                 modifier = Modifier.weight(1f)
             )
         }
         Text(
-            text = "共播放 ${report.distinctTracksPlayed} 首不同曲目",
+            text = stringResource(
+                R.string.summary_distinct_tracks,
+                report.distinctTracksPlayed
+            ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -401,11 +418,11 @@ private fun MetricCard(title: String, value: String, modifier: Modifier = Modifi
 private fun TopTracksSection(tracks: List<RankedTrackStat>) {
     Column {
         SectionHeader(
-            title = "Top 5 单曲",
-            subtitle = "按有效播放次数排序"
+            title = stringResource(R.string.section_top_tracks),
+            subtitle = stringResource(R.string.section_top_tracks_subtitle)
         )
         if (tracks.isEmpty()) {
-            EmptySectionCard(text = "暂无歌曲排行")
+            EmptySectionCard(text = stringResource(R.string.empty_top_tracks))
         } else {
             Card(
                 modifier = Modifier
@@ -454,13 +471,13 @@ private fun TopTrackRow(rank: Int, stat: RankedTrackStat) {
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = stat.title.ifBlank { "未知曲目" },
+                text = localizedTrackTitle(stat.title),
                 style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = stat.artistDisplay.ifBlank { "未知艺人" },
+                text = localizedArtistName(stat.artistDisplay),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -468,7 +485,7 @@ private fun TopTrackRow(rank: Int, stat: RankedTrackStat) {
             )
             if (resolved == null) {
                 Text(
-                    text = "本地文件未找到",
+                    text = stringResource(R.string.track_file_missing),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -477,7 +494,7 @@ private fun TopTrackRow(rank: Int, stat: RankedTrackStat) {
         Spacer(modifier = Modifier.width(8.dp))
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = "${stat.validPlayCount} 次",
+                text = stringResource(R.string.plays_count, stat.validPlayCount),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1
@@ -495,9 +512,9 @@ private fun TopTrackRow(rank: Int, stat: RankedTrackStat) {
 @Composable
 private fun TopArtistsSection(artists: List<RankedArtistStat>) {
     Column {
-        SectionHeader(title = "Top 5 艺人")
+        SectionHeader(title = stringResource(R.string.section_top_artists))
         if (artists.isEmpty()) {
-            EmptySectionCard(text = "暂无艺人排行")
+            EmptySectionCard(text = stringResource(R.string.empty_top_artists))
         } else {
             Card(
                 modifier = Modifier
@@ -544,14 +561,17 @@ private fun TopArtistRow(rank: Int, stat: RankedArtistStat) {
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = stat.artistName.ifBlank { "未知艺人" },
+                text = localizedArtistName(stat.artistName),
                 style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "${stat.validPlayCount} 次有效播放 · " +
-                    formatDurationMs(stat.totalListenedMs),
+                text = stringResource(
+                    R.string.artist_plays_summary,
+                    stat.validPlayCount,
+                    formatDurationMs(stat.totalListenedMs)
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -565,11 +585,11 @@ private fun TopArtistRow(rank: Int, stat: RankedArtistStat) {
 private fun TopAlbumsSection(albums: List<RankedAlbumStat>) {
     Column {
         SectionHeader(
-            title = "Top 3 专辑",
-            subtitle = "按累计有效播放时长排序"
+            title = stringResource(R.string.section_top_albums),
+            subtitle = stringResource(R.string.section_top_albums_subtitle)
         )
         if (albums.isEmpty()) {
-            EmptySectionCard(text = "暂无专辑排行")
+            EmptySectionCard(text = stringResource(R.string.empty_top_albums))
         } else {
             Card(
                 modifier = Modifier
@@ -616,20 +636,24 @@ private fun TopAlbumRow(rank: Int, stat: RankedAlbumStat) {
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = stat.albumName.ifBlank { "未知专辑" },
+                text = localizedAlbumName(stat.albumName),
                 style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = stat.artistDisplay.ifBlank { "未知艺人" },
+                text = localizedArtistName(stat.artistDisplay),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "${stat.distinctTracksPlayed} 首曲目 · ${stat.validPlayCount} 次播放",
+                text = stringResource(
+                    R.string.album_summary,
+                    stat.distinctTracksPlayed,
+                    stat.validPlayCount
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -673,8 +697,8 @@ private fun PosterSection(
 ) {
     Column {
         SectionHeader(
-            title = "分享海报",
-            subtitle = "9:16 流媒体风聆听回顾，可保存到相册或分享"
+            title = stringResource(R.string.section_poster_title),
+            subtitle = stringResource(R.string.section_poster_subtitle)
         )
         RecapPoster(
             report = report,
@@ -698,14 +722,14 @@ private fun PosterSection(
                 enabled = !exporting,
                 modifier = Modifier.weight(1f)
             ) {
-                Text(text = "保存到相册")
+                Text(text = stringResource(R.string.poster_save_button))
             }
             OutlinedButton(
                 onClick = onShare,
                 enabled = !exporting,
                 modifier = Modifier.weight(1f)
             ) {
-                Text(text = "分享")
+                Text(text = stringResource(R.string.poster_share_button))
             }
         }
         if (exporting) {
@@ -722,7 +746,7 @@ private fun PosterSection(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "正在生成海报…",
+                    text = stringResource(R.string.poster_generating),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

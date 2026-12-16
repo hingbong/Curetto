@@ -2,6 +2,7 @@ package app.curetto.player.core.scanner
 
 import android.content.Context
 import android.net.Uri
+import androidx.core.content.ContextCompat
 import androidx.room3.withWriteTransaction
 import app.curetto.player.core.database.CurettoDatabase
 import app.curetto.player.core.database.dao.FilterRuleDao
@@ -261,7 +262,10 @@ class BackupRepositoryImpl @Inject constructor(
             val playlistId = playlistDao.insertPlaylist(
                 PlaylistEntity(
                     playlistUuid = playlistDto.playlistUuid,
-                    name = playlistDto.name.ifBlank { DEFAULT_PLAYLIST_NAME },
+                    name = playlistDto.name.ifBlank {
+                        ContextCompat.getContextForLanguage(context)
+                            .getString(R.string.default_playlist_name)
+                    },
                     updatedAtMs = if (playlistDto.updatedAtMs > 0L) {
                         playlistDto.updatedAtMs
                     } else {
@@ -499,8 +503,4 @@ class BackupRepositoryImpl @Inject constructor(
         gridDensity = gridDensity.name,
         pinyinFallbackForHan = pinyinFallbackForHan
     )
-
-    companion object {
-        private const val DEFAULT_PLAYLIST_NAME = "New Playlist"
-    }
 }

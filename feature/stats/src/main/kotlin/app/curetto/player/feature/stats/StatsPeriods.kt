@@ -1,5 +1,8 @@
 package app.curetto.player.feature.stats
 
+import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import app.curetto.player.core.model.StatsPeriod
 import java.time.Instant
 import java.time.LocalDate
@@ -34,15 +37,25 @@ internal fun customPeriodFromPickerSelection(
 private fun utcDateOf(utcMillis: Long): LocalDate =
     Instant.ofEpochMilli(utcMillis).atZone(ZoneOffset.UTC).toLocalDate()
 
+/** String resource id for a fixed stats period; [StatsPeriod.Custom] uses the picker label. */
+@StringRes
+internal fun periodLabelRes(period: StatsPeriod): Int = when (period) {
+    StatsPeriod.Last7Days -> R.string.period_last_7_days
+    StatsPeriod.ThisMonth -> R.string.period_this_month
+    StatsPeriod.ThisYear -> R.string.period_this_year
+    StatsPeriod.AllTime -> R.string.period_all_time
+    is StatsPeriod.Custom -> R.string.period_custom
+}
+
 /** Human-readable label used on the stats screen and the share poster. */
-internal fun periodLabel(period: StatsPeriod, zoneId: ZoneId = ZoneId.systemDefault()): String =
-    when (period) {
-        StatsPeriod.Last7Days -> "近 7 天"
-        StatsPeriod.ThisMonth -> "本月"
-        StatsPeriod.ThisYear -> "今年"
-        StatsPeriod.AllTime -> "全部"
-        is StatsPeriod.Custom -> customRangeLabel(period, zoneId)
-    }
+@Composable
+internal fun periodLabel(
+    period: StatsPeriod,
+    zoneId: ZoneId = ZoneId.systemDefault()
+): String = when (period) {
+    is StatsPeriod.Custom -> customRangeLabel(period, zoneId)
+    else -> stringResource(periodLabelRes(period))
+}
 
 internal fun customRangeLabel(
     period: StatsPeriod.Custom,

@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -56,12 +57,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.component.SectionHeader
+import app.curetto.player.core.designsystem.text.UiText
+import app.curetto.player.core.designsystem.text.asString
+import app.curetto.player.core.designsystem.text.resolve
+import app.curetto.player.core.model.AppLanguage
 import app.curetto.player.core.model.ArtworkColorMode
 import app.curetto.player.core.model.FilterRule
 import app.curetto.player.core.model.GridDensity
@@ -89,6 +96,7 @@ fun SettingsScreen(onOpenFilterAudit: () -> Unit, modifier: Modifier = Modifier)
     val operationStatus by viewModel.operationStatus.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
     val importResult by viewModel.importResult.collectAsStateWithLifecycle()
+    val currentLanguage by viewModel.currentLanguage.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -97,7 +105,7 @@ fun SettingsScreen(onOpenFilterAudit: () -> Unit, modifier: Modifier = Modifier)
 
     LaunchedEffect(viewModel, snackbarHostState) {
         viewModel.statusMessage.collect { message ->
-            snackbarHostState.showSnackbar(message)
+            snackbarHostState.showSnackbar(message.resolve(context))
         }
     }
 
@@ -144,12 +152,12 @@ fun SettingsScreen(onOpenFilterAudit: () -> Unit, modifier: Modifier = Modifier)
                     )
                 ) {
                     Text(
-                        text = "设置",
+                        text = stringResource(R.string.settings_title),
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "扫描目录、过滤规则、外观与数据备份",
+                        text = stringResource(R.string.settings_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -184,6 +192,8 @@ fun SettingsScreen(onOpenFilterAudit: () -> Unit, modifier: Modifier = Modifier)
             item {
                 PlaybackPreferencesSection(
                     preferences = preferences,
+                    currentLanguage = currentLanguage,
+                    onLanguageChange = viewModel::setAppLanguage,
                     onAudioOffloadingChange = viewModel::setAudioOffloading,
                     onArtworkColorModeChange = viewModel::setArtworkColorMode,
                     onGridDensityChange = viewModel::setGridDensity
@@ -212,11 +222,11 @@ fun SettingsScreen(onOpenFilterAudit: () -> Unit, modifier: Modifier = Modifier)
     errorMessage?.let { message ->
         AlertDialog(
             onDismissRequest = viewModel::dismissError,
-            title = { Text(text = "提示") },
-            text = { Text(text = message) },
+            title = { Text(text = stringResource(R.string.notice_title)) },
+            text = { Text(text = message.asString()) },
             confirmButton = {
                 TextButton(onClick = viewModel::dismissError) {
-                    Text(text = "知道了")
+                    Text(text = stringResource(DesignR.string.action_ok))
                 }
             }
         )
@@ -235,7 +245,7 @@ private fun handlePickedDirectory(context: Context, uri: Uri, viewModel: Setting
     val relativePath = relativePathFromTreeDocumentId(documentId)
     if (relativePath == null) {
         viewModel.reportError(
-            "无法识别所选目录，请选择内部存储或存储卡中的文件夹"
+            UiText.StringResource(R.string.unrecognized_directory)
         )
         return
     }
@@ -246,7 +256,7 @@ private fun handlePickedDirectory(context: Context, uri: Uri, viewModel: Setting
         )
     }.isSuccess
     if (!permissionGranted) {
-        viewModel.reportError("无法获取该目录的长期读取权限，请重试")
+        viewModel.reportError(UiText.StringResource(R.string.whitelist_permission_failed))
         return
     }
     viewModel.addWhitelistPath(relativePath)
@@ -261,8 +271,8 @@ private fun WhitelistSection(
 ) {
     Column {
         SectionHeader(
-            title = "白名单目录",
-            subtitle = "仅扫描这些目录下的本地音频（相对存储根目录）"
+            title = stringResource(R.string.whitelist_title),
+            subtitle = stringResource(R.string.whitelist_subtitle)
         )
         Card(
             modifier = Modifier
@@ -275,7 +285,7 @@ private fun WhitelistSection(
             ) {
                 if (paths.isEmpty()) {
                     Text(
-                        text = "尚未添加白名单目录，曲库将为空",
+                        text = stringResource(R.string.whitelist_empty),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -301,7 +311,10 @@ private fun WhitelistSection(
                             IconButton(onClick = { onRemovePath(path) }) {
                                 Icon(
                                     imageVector = Icons.Filled.Delete,
-                                    contentDescription = "移除 $path"
+                                    contentDescription = stringResource(
+                                        R.string.whitelist_remove_description,
+                                        path
+                                    )
                                 )
                             }
                         }
@@ -321,18 +334,21 @@ private fun WhitelistSection(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(text = "添加目录")
+                        Text(text = stringResource(R.string.whitelist_add_button))
                     }
                     OutlinedButton(
                         onClick = onReset,
                         enabled = paths != listOf(DEFAULT_WHITELIST_PATH),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(text = "重置默认")
+                        Text(text = stringResource(R.string.whitelist_reset_button))
                     }
                 }
                 Text(
-                    text = "默认目录：$DEFAULT_WHITELIST_PATH",
+                    text = stringResource(
+                        R.string.whitelist_default_path,
+                        DEFAULT_WHITELIST_PATH
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -352,8 +368,8 @@ private fun FilterRulesSection(
 ) {
     Column {
         SectionHeader(
-            title = "过滤规则",
-            subtitle = "命中规则的曲目会被自动屏蔽，可在审计页单曲豁免",
+            title = stringResource(R.string.filter_rules_title),
+            subtitle = stringResource(R.string.filter_rules_subtitle),
             action = {
                 TextButton(onClick = onAddClick) {
                     Icon(
@@ -362,7 +378,7 @@ private fun FilterRulesSection(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = "新增规则")
+                    Text(text = stringResource(R.string.filter_rules_add))
                 }
             }
         )
@@ -376,7 +392,7 @@ private fun FilterRulesSection(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "测试规则",
+                    text = stringResource(R.string.rule_tester_title),
                     style = MaterialTheme.typography.titleSmall
                 )
                 OutlinedTextField(
@@ -384,8 +400,10 @@ private fun FilterRulesSection(
                     onValueChange = onTestTextChange,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text(text = "输入歌曲标题") },
-                    placeholder = { Text(text = "实时查看会命中哪些规则") }
+                    label = { Text(text = stringResource(R.string.rule_tester_input_label)) },
+                    placeholder = {
+                        Text(text = stringResource(R.string.rule_tester_placeholder))
+                    }
                 )
                 if (testText.isNotBlank()) {
                     RuleTesterResults(rules = rules, testText = testText)
@@ -404,7 +422,7 @@ private fun FilterRulesSection(
             ) {
                 if (rules.isEmpty()) {
                     Text(
-                        text = "暂无过滤规则",
+                        text = stringResource(R.string.filter_rules_empty),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -432,7 +450,7 @@ private fun RuleTesterResults(rules: List<FilterRule>, testText: String) {
     val evaluations = remember(rules, testText) { evaluateFilterRules(rules, testText) }
     if (rules.isEmpty()) {
         Text(
-            text = "暂无规则可测试",
+            text = stringResource(R.string.rule_tester_empty),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -443,9 +461,9 @@ private fun RuleTesterResults(rules: List<FilterRule>, testText: String) {
     }
     Text(
         text = if (hitCount > 0) {
-            "命中 $hitCount 条已启用规则，该曲目会被过滤"
+            stringResource(R.string.rule_tester_hit, hitCount)
         } else {
-            "未命中任何已启用规则"
+            stringResource(R.string.rule_tester_no_hit)
         },
         style = MaterialTheme.typography.bodySmall,
         color = if (hitCount > 0) {
@@ -463,10 +481,10 @@ private fun RuleTesterResults(rules: List<FilterRule>, testText: String) {
 private fun RuleTestRow(evaluation: RuleTestEvaluation) {
     val rule = evaluation.rule
     val statusLabel = when {
-        evaluation.invalidPattern -> "正则无效"
-        evaluation.matched && rule.isEnabled -> "命中"
-        evaluation.matched -> "命中（规则已关闭）"
-        else -> "未命中"
+        evaluation.invalidPattern -> stringResource(R.string.rule_status_invalid)
+        evaluation.matched && rule.isEnabled -> stringResource(R.string.rule_status_hit)
+        evaluation.matched -> stringResource(R.string.rule_status_hit_disabled)
+        else -> stringResource(R.string.rule_status_no_hit)
     }
     val statusColor = when {
         evaluation.invalidPattern -> MaterialTheme.colorScheme.error
@@ -517,7 +535,7 @@ private fun RuleRow(
                 )
                 if (rule.isPreset) {
                     Text(
-                        text = "预置",
+                        text = stringResource(R.string.rule_preset_badge),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -545,25 +563,38 @@ private fun RuleRow(
             IconButton(onClick = { onDelete(rule) }) {
                 Icon(
                     imageVector = Icons.Filled.Delete,
-                    contentDescription = "删除规则 ${rule.name}"
+                    contentDescription = stringResource(
+                        R.string.rule_delete_description,
+                        rule.name
+                    )
                 )
             }
         }
     }
 }
 
+@Composable
 private fun ruleDescription(rule: FilterRule): String {
     val matchLabel = when (rule.matchType) {
-        RuleMatchType.CONTAINS_IGNORE_CASE -> "包含（忽略大小写）"
-        RuleMatchType.REGEX -> "正则"
+        RuleMatchType.CONTAINS_IGNORE_CASE -> stringResource(R.string.rule_match_contains)
+        RuleMatchType.REGEX -> stringResource(R.string.rule_match_regex)
     }
     val fieldLabel = when (rule.targetField) {
-        RuleTargetField.TITLE_OR_FILENAME -> "标题/文件名"
-        RuleTargetField.RELATIVE_PATH -> "相对路径"
-        RuleTargetField.ARTIST -> "艺人"
+        RuleTargetField.TITLE_OR_FILENAME -> stringResource(R.string.rule_field_title_filename)
+        RuleTargetField.RELATIVE_PATH -> stringResource(R.string.rule_field_relative_path)
+        RuleTargetField.ARTIST -> stringResource(R.string.rule_field_artist)
     }
-    val duration = rule.maxDurationSec?.let { seconds -> " · ≤ ${seconds}s" }.orEmpty()
-    return "$matchLabel · $fieldLabel$duration"
+    val maxDurationSec = rule.maxDurationSec
+    return if (maxDurationSec == null) {
+        stringResource(R.string.rule_description, matchLabel, fieldLabel)
+    } else {
+        stringResource(
+            R.string.rule_description_with_duration,
+            matchLabel,
+            fieldLabel,
+            maxDurationSec
+        )
+    }
 }
 
 @Composable
@@ -597,7 +628,7 @@ private fun AddRuleDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(text = "新增过滤规则") },
+        title = { Text(text = stringResource(R.string.add_rule_title)) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -607,61 +638,61 @@ private fun AddRuleDialog(
                     value = name,
                     onValueChange = { value -> name = value },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text(text = "规则名称") },
+                    label = { Text(text = stringResource(R.string.rule_name_label)) },
                     singleLine = true
                 )
                 OutlinedTextField(
                     value = pattern,
                     onValueChange = { value -> pattern = value },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text(text = "匹配内容") },
+                    label = { Text(text = stringResource(R.string.rule_pattern_label)) },
                     placeholder = {
                         Text(
                             text = if (matchType == RuleMatchType.REGEX) {
-                                "例如 off vocal|オフボーカル"
+                                stringResource(R.string.rule_pattern_placeholder_regex)
                             } else {
-                                "例如 off vocal"
+                                stringResource(R.string.rule_pattern_placeholder_contains)
                             }
                         )
                     },
                     singleLine = true,
                     isError = patternInvalid,
                     supportingText = if (patternInvalid) {
-                        { Text(text = "正则表达式无效") }
+                        { Text(text = stringResource(R.string.rule_invalid_regex)) }
                     } else {
                         null
                     }
                 )
                 Text(
-                    text = "匹配方式",
+                    text = stringResource(R.string.rule_match_type_label),
                     style = MaterialTheme.typography.labelLarge
                 )
                 ChoiceRow(
-                    label = "包含关键词（忽略大小写）",
+                    label = stringResource(R.string.rule_match_contains_option),
                     selected = matchType == RuleMatchType.CONTAINS_IGNORE_CASE,
                     onClick = { matchType = RuleMatchType.CONTAINS_IGNORE_CASE }
                 )
                 ChoiceRow(
-                    label = "正则表达式",
+                    label = stringResource(R.string.rule_match_regex_option),
                     selected = matchType == RuleMatchType.REGEX,
                     onClick = { matchType = RuleMatchType.REGEX }
                 )
                 Text(
-                    text = "匹配字段",
+                    text = stringResource(R.string.rule_field_label),
                     style = MaterialTheme.typography.labelLarge
                 )
                 ChoiceRow(
-                    label = "标题 / 文件名",
+                    label = stringResource(R.string.rule_target_title_filename_option),
                     selected = targetField == RuleTargetField.TITLE_OR_FILENAME,
                     onClick = { targetField = RuleTargetField.TITLE_OR_FILENAME }
                 )
                 ChoiceRow(
-                    label = "相对路径",
+                    label = stringResource(R.string.rule_target_relative_path_option),
                     selected = targetField == RuleTargetField.RELATIVE_PATH,
                     onClick = { targetField = RuleTargetField.RELATIVE_PATH }
                 )
                 ChoiceRow(
-                    label = "艺人",
+                    label = stringResource(R.string.rule_target_artist_option),
                     selected = targetField == RuleTargetField.ARTIST,
                     onClick = { targetField = RuleTargetField.ARTIST }
                 )
@@ -673,11 +704,11 @@ private fun AddRuleDialog(
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text(text = "最长时长（秒，可选）") },
+                    label = { Text(text = stringResource(R.string.rule_max_duration_label)) },
                     singleLine = true,
                     isError = maxDurationInvalid,
                     supportingText = if (maxDurationInvalid) {
-                        { Text(text = "请输入正整数") }
+                        { Text(text = stringResource(R.string.rule_max_duration_error)) }
                     } else {
                         null
                     },
@@ -698,12 +729,12 @@ private fun AddRuleDialog(
                     )
                 }
             ) {
-                Text(text = "保存")
+                Text(text = stringResource(DesignR.string.action_save))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(text = "取消")
+                Text(text = stringResource(DesignR.string.action_cancel))
             }
         }
     )
@@ -736,8 +767,8 @@ private fun LibraryToolsSection(
 ) {
     Column {
         SectionHeader(
-            title = "曲库与排序",
-            subtitle = "过滤审计、Curetto Bridge 排序键补全与拼音归类"
+            title = stringResource(R.string.library_tools_title),
+            subtitle = stringResource(R.string.library_tools_subtitle)
         )
         Card(
             modifier = Modifier
@@ -746,14 +777,14 @@ private fun LibraryToolsSection(
         ) {
             Column {
                 SettingsNavigationRow(
-                    title = "已过滤曲目审计",
-                    subtitle = "查看被屏蔽的伴奏/语音，支持单曲豁免",
+                    title = stringResource(R.string.audit_title),
+                    subtitle = stringResource(R.string.audit_entry_subtitle),
                     onClick = onOpenFilterAudit
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 SettingsNavigationRow(
-                    title = "排序键桥接 (Curetto Bridge)",
-                    subtitle = "通过 Open Minis MCP 补全汉字/假名排序键",
+                    title = stringResource(R.string.bridge_entry_title),
+                    subtitle = stringResource(R.string.bridge_entry_subtitle),
                     onClick = onOpenBridge
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -765,11 +796,11 @@ private fun LibraryToolsSection(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "未标注汉字按拼音归类",
+                            text = stringResource(R.string.pinyin_fallback_title),
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = "适合华语或中英混排曲库；仅影响展示排序，不改写桥接标记",
+                            text = stringResource(R.string.pinyin_fallback_description),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -817,14 +848,18 @@ private fun openBridge(context: Context) {
     if (launchIntent == null) {
         Toast.makeText(
             context,
-            "未安装 Curetto Bridge (app.curetto.mcpbridge)",
+            context.getString(R.string.bridge_not_installed),
             Toast.LENGTH_SHORT
         ).show()
         return
     }
     runCatching { context.startActivity(launchIntent) }
         .onFailure {
-            Toast.makeText(context, "无法打开 Curetto Bridge", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                context.getString(R.string.bridge_open_failed),
+                Toast.LENGTH_SHORT
+            ).show()
         }
 }
 
@@ -833,14 +868,16 @@ private const val BRIDGE_PACKAGE = "app.curetto.mcpbridge"
 @Composable
 private fun PlaybackPreferencesSection(
     preferences: UserPreferences,
+    currentLanguage: AppLanguage,
+    onLanguageChange: (AppLanguage) -> Unit,
     onAudioOffloadingChange: (Boolean) -> Unit,
     onArtworkColorModeChange: (ArtworkColorMode) -> Unit,
     onGridDensityChange: (GridDensity) -> Unit
 ) {
     Column {
         SectionHeader(
-            title = "播放与外观",
-            subtitle = "音频直通、封面取色与网格密度"
+            title = stringResource(R.string.playback_title),
+            subtitle = stringResource(R.string.playback_subtitle)
         )
         Card(
             modifier = Modifier
@@ -851,17 +888,43 @@ private fun PlaybackPreferencesSection(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = stringResource(R.string.language_title),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = stringResource(R.string.language_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AppLanguage.entries.forEach { language ->
+                            FilterChip(
+                                selected = currentLanguage == language,
+                                onClick = { onLanguageChange(language) },
+                                label = { Text(text = languageLabel(language)) }
+                            )
+                        }
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "音频 Offload",
+                            text = stringResource(R.string.audio_offload_title),
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
                             text = if (preferences.audioOffloading) {
-                                "已开启：启用硬件音频直通"
+                                stringResource(R.string.audio_offload_on)
                             } else {
-                                "已关闭：使用默认音频输出路径"
+                                stringResource(R.string.audio_offload_off)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -875,7 +938,7 @@ private fun PlaybackPreferencesSection(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "封面取色模式",
+                        text = stringResource(R.string.artwork_color_mode_title),
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
@@ -890,7 +953,9 @@ private fun PlaybackPreferencesSection(
                             onClick = {
                                 onArtworkColorModeChange(ArtworkColorMode.VIBRANT_FIRST)
                             },
-                            label = { Text(text = "封面取色") }
+                            label = {
+                                Text(text = stringResource(R.string.artwork_color_mode_vibrant))
+                            }
                         )
                         FilterChip(
                             selected = preferences.artworkColorMode ==
@@ -898,14 +963,16 @@ private fun PlaybackPreferencesSection(
                             onClick = {
                                 onArtworkColorModeChange(ArtworkColorMode.SYSTEM_DYNAMIC)
                             },
-                            label = { Text(text = "系统动态取色") }
+                            label = {
+                                Text(text = stringResource(R.string.artwork_color_mode_system))
+                            }
                         )
                     }
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "网格密度",
+                        text = stringResource(R.string.grid_density_title),
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
@@ -928,23 +995,33 @@ private fun PlaybackPreferencesSection(
     }
 }
 
+@Composable
+private fun languageLabel(language: AppLanguage): String = when (language) {
+    AppLanguage.SYSTEM -> stringResource(R.string.language_follow_system)
+    AppLanguage.ENGLISH -> stringResource(R.string.language_english)
+    AppLanguage.SIMPLIFIED_CHINESE -> stringResource(R.string.language_chinese)
+}
+
+@Composable
 private fun artworkColorModeDescription(mode: ArtworkColorMode): String = when (mode) {
     ArtworkColorMode.VIBRANT_FIRST ->
-        "当前：从封面提取主色生成主题（Android 12+ 也可切换系统动态取色）"
+        stringResource(R.string.artwork_color_mode_vibrant_desc)
     ArtworkColorMode.SYSTEM_DYNAMIC ->
-        "当前：跟随系统壁纸动态取色（Android 12+，旧版本自动回退）"
+        stringResource(R.string.artwork_color_mode_system_desc)
 }
 
+@Composable
 private fun gridDensityLabel(density: GridDensity): String = when (density) {
-    GridDensity.COMPACT -> "紧凑"
-    GridDensity.STANDARD -> "标准"
-    GridDensity.RELAXED -> "宽松"
+    GridDensity.COMPACT -> stringResource(R.string.grid_density_compact)
+    GridDensity.STANDARD -> stringResource(R.string.grid_density_standard)
+    GridDensity.RELAXED -> stringResource(R.string.grid_density_relaxed)
 }
 
+@Composable
 private fun gridDensityDescription(density: GridDensity): String = when (density) {
-    GridDensity.COMPACT -> "当前：紧凑（专辑/艺人网格最小 132dp）"
-    GridDensity.STANDARD -> "当前：标准（专辑/艺人网格最小 156dp）"
-    GridDensity.RELAXED -> "当前：宽松（专辑/艺人网格最小 184dp）"
+    GridDensity.COMPACT -> stringResource(R.string.grid_density_compact_desc)
+    GridDensity.STANDARD -> stringResource(R.string.grid_density_standard_desc)
+    GridDensity.RELAXED -> stringResource(R.string.grid_density_relaxed_desc)
 }
 
 @Composable
@@ -956,8 +1033,8 @@ private fun BackupSection(
     val busy = status != BackupOperationStatus.IDLE
     Column {
         SectionHeader(
-            title = "备份与恢复",
-            subtitle = "导出或导入 curetto-backup-v1.json"
+            title = stringResource(R.string.backup_title),
+            subtitle = stringResource(R.string.backup_subtitle)
         )
         Card(
             modifier = Modifier
@@ -969,9 +1046,7 @@ private fun BackupSection(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "备份包含播放记录、歌单、过滤规则、单曲豁免与偏好设置。" +
-                        "导入会按 eventUuid / playlistUuid 幂等合并，" +
-                        "不会删除现有数据。",
+                    text = stringResource(R.string.backup_description),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -984,14 +1059,14 @@ private fun BackupSection(
                         enabled = !busy,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(text = "导出备份")
+                        Text(text = stringResource(R.string.backup_export_button))
                     }
                     OutlinedButton(
                         onClick = onImport,
                         enabled = !busy,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(text = "导入备份")
+                        Text(text = stringResource(R.string.backup_import_button))
                     }
                 }
                 if (busy) {
@@ -1005,8 +1080,10 @@ private fun BackupSection(
                         )
                         Text(
                             text = when (status) {
-                                BackupOperationStatus.EXPORTING -> "正在导出备份…"
-                                BackupOperationStatus.IMPORTING -> "正在导入备份…"
+                                BackupOperationStatus.EXPORTING ->
+                                    stringResource(R.string.backup_exporting)
+                                BackupOperationStatus.IMPORTING ->
+                                    stringResource(R.string.backup_importing)
                                 BackupOperationStatus.IDLE -> ""
                             },
                             style = MaterialTheme.typography.bodySmall,
@@ -1023,25 +1100,34 @@ private fun BackupSection(
 private fun ImportResultDialog(result: ImportResult, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(text = "导入完成") },
+        title = { Text(text = stringResource(R.string.import_result_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ImportResultRow(label = "新增播放记录", count = result.insertedPlayEvents)
                 ImportResultRow(
-                    label = "跳过重复播放记录",
+                    label = stringResource(R.string.import_result_inserted_events),
+                    count = result.insertedPlayEvents
+                )
+                ImportResultRow(
+                    label = stringResource(R.string.import_result_skipped_duplicates),
                     count = result.skippedDuplicateEvents
                 )
-                ImportResultRow(label = "合并歌单", count = result.mergedPlaylists)
-                ImportResultRow(label = "导入过滤规则", count = result.importedRules)
                 ImportResultRow(
-                    label = "重新关联本机曲目",
+                    label = stringResource(R.string.import_result_merged_playlists),
+                    count = result.mergedPlaylists
+                )
+                ImportResultRow(
+                    label = stringResource(R.string.import_result_imported_rules),
+                    count = result.importedRules
+                )
+                ImportResultRow(
+                    label = stringResource(R.string.import_result_relinked_tracks),
                     count = result.relinkedTracksCount
                 )
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text(text = "完成")
+                Text(text = stringResource(R.string.action_done))
             }
         }
     )

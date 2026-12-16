@@ -1,5 +1,6 @@
 package app.curetto.player.feature.player
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,18 +33,21 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.curetto.player.core.designsystem.format.formatArtists
+import app.curetto.player.core.designsystem.R as DesignR
+import app.curetto.player.core.designsystem.format.formatArtistsLocalized
 import app.curetto.player.core.designsystem.format.formatDurationMs
 import app.curetto.player.core.model.PlayOrderMode
 import app.curetto.player.core.model.SleepTimerState
 import app.curetto.player.core.model.TrackSummary
 
-internal fun PlayOrderMode.displayLabel(): String = when (this) {
-    PlayOrderMode.SEQUENTIAL -> "顺序"
-    PlayOrderMode.SHUFFLE -> "随机"
-    PlayOrderMode.SMART_PICK -> "优选随机"
+@StringRes
+internal fun PlayOrderMode.displayLabelRes(): Int = when (this) {
+    PlayOrderMode.SEQUENTIAL -> R.string.order_mode_sequential
+    PlayOrderMode.SHUFFLE -> R.string.order_mode_shuffle
+    PlayOrderMode.SMART_PICK -> R.string.order_mode_smart
 }
 
 /** Queue sheet listing the gateway queue; clicking an item calls `skipToQueueIndex`. */
@@ -69,7 +73,7 @@ internal fun QueueBottomSheet(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "播放队列（${queue.size}）",
+                text = stringResource(R.string.queue_title, queue.size),
                 style = MaterialTheme.typography.titleMedium
             )
             Spacer(modifier = Modifier.width(8.dp))
@@ -79,7 +83,7 @@ internal fun QueueBottomSheet(
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer
             ) {
                 Text(
-                    text = playOrderMode.displayLabel(),
+                    text = stringResource(playOrderMode.displayLabelRes()),
                     style = MaterialTheme.typography.labelSmall,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                 )
@@ -87,7 +91,7 @@ internal fun QueueBottomSheet(
         }
         if (queue.isEmpty()) {
             Text(
-                text = "播放队列是空的",
+                text = stringResource(R.string.queue_empty),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
@@ -113,7 +117,7 @@ internal fun QueueBottomSheet(
                         if (isCurrent) {
                             Icon(
                                 imageVector = Icons.Filled.MusicNote,
-                                contentDescription = "正在播放",
+                                contentDescription = stringResource(R.string.now_playing_title),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -134,7 +138,7 @@ internal fun QueueBottomSheet(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = formatArtists(track),
+                                text = formatArtistsLocalized(track),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -147,7 +151,10 @@ internal fun QueueBottomSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         IconButton(onClick = { onRemove(index) }) {
-                            Icon(imageVector = Icons.Filled.Close, contentDescription = "从队列移除")
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(R.string.queue_remove)
+                            )
                         }
                     }
                 }
@@ -168,14 +175,18 @@ internal fun SleepTimerDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("睡眠定时") },
+        title = { Text(stringResource(R.string.sleep_timer_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = when {
-                        sleepTimer.stopAfterCurrentTrack -> "当前曲目播放结束后停止。"
-                        sleepTimer.isActive -> "还剩 ${formatDurationMs(sleepTimer.remainingMs)} 后停止。"
-                        else -> "选择倒计时时长，或让播放器在播完当前曲目后停止。"
+                        sleepTimer.stopAfterCurrentTrack ->
+                            stringResource(R.string.sleep_timer_status_stop_after_track)
+                        sleepTimer.isActive -> stringResource(
+                            R.string.sleep_timer_status_remaining,
+                            formatDurationMs(sleepTimer.remainingMs)
+                        )
+                        else -> stringResource(R.string.sleep_timer_status_idle)
                     },
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -213,20 +224,20 @@ internal fun SleepTimerDialog(
                     onClick = onStopAfterCurrentTrack,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("播完当前曲目后停止")
+                    Text(stringResource(R.string.sleep_timer_stop_after_track))
                 }
                 if (sleepTimer.isActive) {
                     TextButton(
                         onClick = onCancel,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("取消定时")
+                        Text(stringResource(R.string.sleep_timer_cancel))
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
+            TextButton(onClick = onDismiss) { Text(stringResource(DesignR.string.action_close)) }
         }
     )
 }
@@ -234,6 +245,6 @@ internal fun SleepTimerDialog(
 @Composable
 private fun SleepMinutesButton(minutes: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
     FilledTonalButton(onClick = onClick, modifier = modifier) {
-        Text("$minutes 分钟")
+        Text(stringResource(R.string.sleep_timer_minutes, minutes))
     }
 }

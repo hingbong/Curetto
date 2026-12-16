@@ -75,7 +75,7 @@ object BridgeRuntime {
 /**
  * Short-lived dataSync foreground service running the loopback MCP endpoint.
  * It stops itself after the configured idle timeout without a valid request and exposes a
- * "立即停止" notification action.
+ * "Stop Now" notification action.
  */
 class BridgeMcpService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -117,7 +117,9 @@ class BridgeMcpService : Service() {
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        BridgeRuntime.onError("系统后台数据同步配额已达上限，服务已自动停止")
+        val message = ContextCompat.getContextForLanguage(this)
+            .getString(R.string.service_error_timeout)
+        BridgeRuntime.onError(message)
         stopSelf()
     }
 
@@ -148,7 +150,9 @@ class BridgeMcpService : Service() {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            BridgeRuntime.onError(e.message ?: "无法启动 MCP 服务")
+            val fallback = ContextCompat.getContextForLanguage(this)
+                .getString(R.string.service_error_start_failed)
+            BridgeRuntime.onError(e.message ?: fallback)
             stopSelf()
         }
     }
@@ -187,6 +191,7 @@ class BridgeMcpService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun buildNotification(port: Int): Notification {
+        val localizedContext = ContextCompat.getContextForLanguage(this)
         val stopIntent = Intent(this, BridgeMcpService::class.java).setAction(ACTION_STOP)
         val stopPendingIntent = PendingIntent.getService(
             this,
@@ -205,16 +210,23 @@ class BridgeMcpService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_bridge)
-            .setContentTitle(getString(R.string.notification_title))
+            .setContentTitle(localizedContext.getString(R.string.notification_title))
             .setContentText(
-                getString(R.string.notification_text, "http://127.0.0.1:$port/mcp")
+                localizedContext.getString(
+                    R.string.notification_text,
+                    "http://127.0.0.1:$port/mcp"
+                )
             )
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setContentIntent(openPendingIntent)
-            .addAction(0, getString(R.string.notification_stop), stopPendingIntent)
+            .addAction(
+                0,
+                localizedContext.getString(R.string.notification_stop),
+                stopPendingIntent
+            )
             .build()
     }
 
@@ -237,12 +249,15 @@ class BridgeMcpService : Service() {
         fun createNotificationChannel(context: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
             val manager = context.getSystemService(NotificationManager::class.java)
+            val localizedContext = ContextCompat.getContextForLanguage(context)
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                context.getString(R.string.notification_channel_name),
+                localizedContext.getString(R.string.notification_channel_name),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = context.getString(R.string.notification_channel_description)
+                description = localizedContext.getString(
+                    R.string.notification_channel_description
+                )
                 setShowBadge(false)
             }
             manager?.createNotificationChannel(channel)

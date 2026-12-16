@@ -106,11 +106,12 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
         )
         put(
             "instructions",
-            "使用 get_missing_sort_keys 分页列出仍需补全排序键的曲目；" +
-                "为含汉字的日文标题提供准确、官方的全角片假名读音（含二次元当て字，" +
-                "如「涙×」→「ナミダジャナイ」）；纯英文标题请跳过，不要强行转片假名；" +
-                "最后通过 upsert_sort_keys 批量写入（items 数组，每项提供 " +
-                "trackFingerprint 以及 titleSortKey 和/或 artistSortKey）。"
+            "Use get_missing_sort_keys to page through tracks that need sort keys. " +
+                "Provide accurate official full-width Katakana readings for Japanese " +
+                "titles containing Kanji (including anime/game ateji, e.g. " +
+                "「涙×」->「ナミダジャナイ」). Skip pure English or already-kana titles. " +
+                "Batch updates via upsert_sort_keys using trackFingerprint and " +
+                "titleSortKey and/or artistSortKey."
         )
     }
 
@@ -123,8 +124,10 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
                         put("name", "get_missing_sort_keys")
                         put(
                             "description",
-                            "分页列出仍需补全排序键的曲目（包含标题、艺人、专辑与当前排序键）。" +
-                                "可先用 includeAlreadySorted 全量巡检，再只为汉字标题提供读音。"
+                            "List tracks missing sort keys with pagination (includes title, " +
+                                "artists, album, fileName, currentSortKey, and " +
+                                "currentArtistSortKey). Set includeAlreadySorted=true to " +
+                                "inspect the full library."
                         )
                         put(
                             "inputSchema",
@@ -133,7 +136,7 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
                                     put(
                                         "limit",
                                         integerProperty(
-                                            description = "每页数量，默认 50，最大 200",
+                                            description = "Page size, default 50, max 200",
                                             defaultValue = 50,
                                             minimum = 1,
                                             maximum = 200
@@ -142,7 +145,7 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
                                     put(
                                         "offset",
                                         integerProperty(
-                                            description = "分页偏移，默认 0",
+                                            description = "Pagination offset, default 0",
                                             defaultValue = 0,
                                             minimum = 0,
                                             maximum = null
@@ -151,14 +154,16 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
                                     put(
                                         "includeAlreadySorted",
                                         booleanProperty(
-                                            description = "为 true 时连已有排序键的曲目一并返回",
+                                            description = "When true, include tracks that " +
+                                                "already have sort keys",
                                             defaultValue = false
                                         )
                                     )
                                     put(
                                         "includeExcluded",
                                         booleanProperty(
-                                            description = "为 true 时包含已隐藏/排除的曲目，默认只处理可见曲目",
+                                            description = "When true, include hidden/excluded " +
+                                                "tracks (default only visible tracks)",
                                             defaultValue = false
                                         )
                                     )
@@ -172,7 +177,8 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
                         put("name", "search_tracks")
                         put(
                             "description",
-                            "按标题、专辑、文件名或艺人搜索曲目，最多返回 30 条并附带当前排序键。"
+                            "Search visible library tracks by title, album, fileName, or " +
+                                "artist (returns up to 30 tracks with current sort keys)."
                         )
                         put(
                             "inputSchema",
@@ -180,7 +186,7 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
                                 properties = buildJsonObject {
                                     put(
                                         "query",
-                                        stringProperty("搜索关键词")
+                                        stringProperty("Search keyword")
                                     )
                                 },
                                 required = listOf("query")
@@ -193,10 +199,11 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
                         put("name", "upsert_sort_keys")
                         put(
                             "description",
-                            "写入曲目排序键并立即同步到 Curetto 曲库（按 fingerprint 优先，" +
-                                "未命中时按 semanticKey 关联）。请使用官方准确的全角片假名：" +
-                                "二次元当て字示例「涙×」→「ナミダジャナイ」；" +
-                                "若为纯英文歌名则无需强行转片假名。"
+                            "Persist track sort keys and sync them to the Curetto library " +
+                                "(matches trackFingerprint first, falling back to " +
+                                "semanticKey). Use official full-width Katakana for " +
+                                "Japanese Kanji/ateji (e.g. 「涙×」->「ナミダジャナイ」); do " +
+                                "not transliterate pure English titles."
                         )
                         put(
                             "inputSchema",
@@ -207,7 +214,7 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
                                         buildJsonObject {
                                             put("type", "array")
                                             put("minItems", 1)
-                                            put("description", "待写入的排序键列表")
+                                            put("description", "Sort-key entries to upsert")
                                             put("items", upsertItemSchema())
                                         }
                                     )
@@ -223,10 +230,25 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
 
     private fun upsertItemSchema(): JsonObject = objectSchema(
         properties = buildJsonObject {
-            put("trackFingerprint", stringProperty("曲目音频指纹"))
-            put("semanticKey", stringProperty("曲目语义键（可选，用于兜底关联）"))
-            put("titleSortKey", stringProperty("标题排序键，如全角片假名读音；与 artistSortKey 可独立更新，至少提供一个"))
-            put("artistSortKey", stringProperty("艺人排序键，可选；与 titleSortKey 可独立更新，至少提供一个"))
+            put("trackFingerprint", stringProperty("Track audio fingerprint"))
+            put(
+                "semanticKey",
+                stringProperty("Track semantic key (optional fallback match)")
+            )
+            put(
+                "titleSortKey",
+                stringProperty(
+                    "Title sort key, e.g. full-width Katakana reading; updates " +
+                        "independently of artistSortKey, at least one required"
+                )
+            )
+            put(
+                "artistSortKey",
+                stringProperty(
+                    "Artist sort key, optional; updates independently of titleSortKey, " +
+                        "at least one required"
+                )
+            )
         },
         required = listOf("trackFingerprint")
     )
@@ -325,7 +347,7 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
             onSuccess = { jsonText ->
                 McpLogBus.record(
                     toolName = "search_tracks",
-                    summary = "查询「${query.take(30)}」"
+                    summary = "Search \"${query.take(30)}\""
                 )
                 ToolCallOutcome.Result(toolResult(jsonText, isError = false))
             },
@@ -360,7 +382,7 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
                 val notFound = counts?.second ?: 0
                 McpLogBus.record(
                     toolName = "upsert_sort_keys",
-                    summary = "更新 $updated 首，未找到 $notFound 条",
+                    summary = "Updated $updated, not found $notFound",
                     updatedCount = updated
                 )
                 ToolCallOutcome.Result(toolResult(jsonText, isError = false))
@@ -399,12 +421,12 @@ class McpDispatcher(private val ipcClient: CurettoIpcClient) {
         val returned = (obj["items"] as? JsonArray)?.size ?: 0
         val hasMore = obj["hasMore"].primitiveContent()?.toBooleanStrictOrNull()
         val pagination = when (hasMore) {
-            true -> "，还有更多"
-            false -> "，已全部返回"
+            true -> ", more remaining"
+            false -> ", all returned"
             null -> ""
         }
-        "待补全 $total 首，返回 $returned 条$pagination"
-    }.getOrDefault("已读取待补全曲目")
+        "Missing $total, returned $returned$pagination"
+    }.getOrDefault("Loaded missing sort keys")
 
     private fun parseUpsertCounts(text: String): Pair<Int, Int>? = runCatching {
         val obj = json.parseToJsonElement(text) as JsonObject

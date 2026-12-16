@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="now_playing_title">Now Playing</string>
+    <string name="now_playing_empty">No track playing</string>
+    <string name="player_collapse">Collapse player</string>
+    <string name="lyrics_expand">Expand lyrics</string>
+    <string name="lyrics_tap_to_expand">Tap to expand lyrics</string>
+    <string name="lyrics_back_to_artwork">Back to artwork</string>
+    <string name="lyrics_collapse">Collapse lyrics</string>
+    <string name="queue_title">Queue (%1$d)</string>
+    <string name="queue_empty">The queue is empty</string>
+    <string name="queue_remove">Remove from queue</string>
+    <string name="action_queue">Queue</string>
+    <string name="action_previous">Previous</string>
+    <string name="action_next">Next</string>
+    <string name="action_play">Play</string>
+    <string name="action_pause">Pause</string>
+    <string name="order_mode_sequential">Sequential</string>
+    <string name="order_mode_shuffle">Shuffle</string>
+    <string name="order_mode_smart">Smart</string>
+    <string name="order_desc_sequential">Sequential play (tap to switch to shuffle)</string>
+    <string name="order_desc_shuffle">Shuffle play (tap to switch to smart pick)</string>
+    <string name="order_desc_smart">Smart pick (tap to switch to sequential)</string>
+    <string name="repeat_enable_all">Enable repeat all</string>
+    <string name="repeat_switch_to_one">Switch to repeat one</string>
+    <string name="repeat_disable">Turn repeat off</string>
+    <string name="sleep_timer_title">Sleep Timer</string>
+    <string name="sleep_timer_stop_after_track">Stop after track</string>
+    <string name="sleep_timer_remaining">Timer %1$s</string>
+    <string name="sleep_timer_status_stop_after_track">Playback will stop after the current track.</string>
+    <string name="sleep_timer_status_remaining">Stopping in %1$s.</string>
+    <string name="sleep_timer_status_idle">Choose a countdown, or let the player stop after the current track.</string>
+    <string name="sleep_timer_cancel">Cancel timer</string>
+    <string name="sleep_timer_minutes">%1$d min</string>
+</resources>

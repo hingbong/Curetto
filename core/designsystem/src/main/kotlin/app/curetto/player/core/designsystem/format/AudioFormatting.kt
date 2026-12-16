@@ -1,5 +1,8 @@
 package app.curetto.player.core.designsystem.format
 
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import app.curetto.player.core.designsystem.R
 import app.curetto.player.core.model.TrackSummary
 import java.util.Locale
 import kotlin.math.abs
@@ -42,7 +45,12 @@ fun formatAudioSpec(track: TrackSummary): String {
 }
 
 /** Artists shown for a track, falling back to album artists when the performer list is empty. */
-fun formatArtists(track: TrackSummary): String {
+fun formatArtists(track: TrackSummary, fallbackArtist: String): String {
     val names = track.artists.ifEmpty { track.albumArtists }
-    return names.joinToString(separator = " / ").ifEmpty { "未知艺人" }
+    return names.joinToString(separator = " / ").ifEmpty { fallbackArtist }
 }
+
+/** [formatArtists] with the localized unknown-artist fallback, for use in Compose UI. */
+@Composable
+fun formatArtistsLocalized(track: TrackSummary): String =
+    formatArtists(track, stringResource(R.string.unknown_artist))

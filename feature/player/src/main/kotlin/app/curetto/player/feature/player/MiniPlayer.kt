@@ -23,13 +23,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import app.curetto.player.core.designsystem.format.formatArtists
+import app.curetto.player.core.designsystem.format.formatArtistsLocalized
 import app.curetto.player.core.designsystem.image.CurettoArtwork
 import app.curetto.player.core.model.PlaybackState
 import app.curetto.player.core.model.PlayerGateway
@@ -105,7 +106,7 @@ fun MiniPlayer(onExpand: () -> Unit, modifier: Modifier = Modifier) {
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = formatArtists(track),
+                        text = formatArtistsLocalized(track),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -119,14 +120,18 @@ fun MiniPlayer(onExpand: () -> Unit, modifier: Modifier = Modifier) {
                         } else {
                             Icons.Filled.PlayArrow
                         },
-                        contentDescription = if (state.isPlaying) "暂停" else "播放",
+                        contentDescription = if (state.isPlaying) {
+                            stringResource(R.string.action_pause)
+                        } else {
+                            stringResource(R.string.action_play)
+                        },
                         modifier = Modifier.size(28.dp)
                     )
                 }
                 IconButton(onClick = { viewModel.skipNext() }) {
                     Icon(
                         imageVector = Icons.Filled.SkipNext,
-                        contentDescription = "下一首",
+                        contentDescription = stringResource(R.string.action_next),
                         modifier = Modifier.size(28.dp)
                     )
                 }

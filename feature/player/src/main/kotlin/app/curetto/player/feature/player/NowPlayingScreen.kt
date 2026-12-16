@@ -65,6 +65,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,9 +73,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.component.HiResBadge
 import app.curetto.player.core.designsystem.component.TwoLineLyricsView
-import app.curetto.player.core.designsystem.format.formatArtists
+import app.curetto.player.core.designsystem.format.formatArtistsLocalized
 import app.curetto.player.core.designsystem.format.formatAudioSpec
 import app.curetto.player.core.designsystem.format.formatDurationMs
 import app.curetto.player.core.designsystem.image.AudioArtwork
@@ -226,11 +228,11 @@ private fun NowPlayingContent(
                         IconButton(onClick = onCollapse) {
                             Icon(
                                 imageVector = Icons.Filled.KeyboardArrowDown,
-                                contentDescription = "收起播放页"
+                                contentDescription = stringResource(R.string.player_collapse)
                             )
                         }
                         Text(
-                            text = "正在播放",
+                            text = stringResource(R.string.now_playing_title),
                             style = MaterialTheme.typography.titleMedium,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.weight(1f)
@@ -241,7 +243,7 @@ private fun NowPlayingContent(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Lyrics,
-                                contentDescription = "展开歌词"
+                                contentDescription = stringResource(R.string.lyrics_expand)
                             )
                         }
                     }
@@ -249,7 +251,7 @@ private fun NowPlayingContent(
                     if (track == null) {
                         Spacer(modifier = Modifier.height(48.dp))
                         Text(
-                            text = "暂无正在播放的歌曲",
+                            text = stringResource(R.string.now_playing_empty),
                             style = MaterialTheme.typography.titleMedium,
                             color = scheme.onSurfaceVariant
                         )
@@ -278,7 +280,7 @@ private fun NowPlayingContent(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        text = formatArtists(track),
+                        text = formatArtistsLocalized(track),
                         style = MaterialTheme.typography.titleMedium,
                         color = scheme.primary,
                         textAlign = TextAlign.Center,
@@ -334,7 +336,7 @@ private fun NowPlayingContent(
                         IconButton(onClick = onSkipPrevious) {
                             Icon(
                                 imageVector = Icons.Filled.SkipPrevious,
-                                contentDescription = "上一首",
+                                contentDescription = stringResource(R.string.action_previous),
                                 modifier = Modifier.size(36.dp)
                             )
                         }
@@ -347,7 +349,7 @@ private fun NowPlayingContent(
                         IconButton(onClick = onSkipNext) {
                             Icon(
                                 imageVector = Icons.Filled.SkipNext,
-                                contentDescription = "下一首",
+                                contentDescription = stringResource(R.string.action_next),
                                 modifier = Modifier.size(36.dp)
                             )
                         }
@@ -359,9 +361,9 @@ private fun NowPlayingContent(
                                     Icons.Filled.Repeat
                                 },
                                 contentDescription = when (state.repeatMode) {
-                                    RepeatMode.OFF -> "开启列表循环"
-                                    RepeatMode.ALL -> "切换单曲循环"
-                                    RepeatMode.ONE -> "关闭循环"
+                                    RepeatMode.OFF -> stringResource(R.string.repeat_enable_all)
+                                    RepeatMode.ALL -> stringResource(R.string.repeat_switch_to_one)
+                                    RepeatMode.ONE -> stringResource(R.string.repeat_disable)
                                 },
                                 tint = if (state.repeatMode == RepeatMode.OFF) {
                                     scheme.onSurfaceVariant
@@ -390,7 +392,7 @@ private fun NowPlayingContent(
                             modifier = Modifier.fillMaxWidth()
                         )
                         Text(
-                            text = "点击展开歌词",
+                            text = stringResource(R.string.lyrics_tap_to_expand),
                             style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 6.dp)
@@ -410,17 +412,20 @@ private fun NowPlayingContent(
                                 contentDescription = null
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("播放队列 (${state.queue.size})")
+                            Text(stringResource(R.string.queue_title, state.queue.size))
                         }
                         TextButton(onClick = { showSleepTimer = true }) {
                             Icon(imageVector = Icons.Filled.Timer, contentDescription = null)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = when {
-                                    state.sleepTimer.stopAfterCurrentTrack -> "播完当前曲目停止"
-                                    state.sleepTimer.isActive ->
-                                        "定时 ${formatDurationMs(state.sleepTimer.remainingMs)}"
-                                    else -> "睡眠定时"
+                                    state.sleepTimer.stopAfterCurrentTrack ->
+                                        stringResource(R.string.sleep_timer_stop_after_track)
+                                    state.sleepTimer.isActive -> stringResource(
+                                        R.string.sleep_timer_remaining,
+                                        formatDurationMs(state.sleepTimer.remainingMs)
+                                    )
+                                    else -> stringResource(R.string.sleep_timer_title)
                                 }
                             )
                         }
@@ -503,7 +508,7 @@ private fun ExpandedLyricsContent(
             IconButton(onClick = onCollapseLyrics) {
                 Icon(
                     imageVector = Icons.Filled.KeyboardArrowDown,
-                    contentDescription = "返回封面"
+                    contentDescription = stringResource(R.string.lyrics_back_to_artwork)
                 )
             }
             Column(
@@ -517,7 +522,7 @@ private fun ExpandedLyricsContent(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = formatArtists(track),
+                    text = formatArtistsLocalized(track),
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.primary,
                     maxLines = 1,
@@ -527,7 +532,7 @@ private fun ExpandedLyricsContent(
             IconButton(onClick = onCollapseLyrics) {
                 Icon(
                     imageVector = Icons.Filled.Lyrics,
-                    contentDescription = "收起歌词"
+                    contentDescription = stringResource(R.string.lyrics_collapse)
                 )
             }
         }
@@ -561,7 +566,7 @@ private fun ExpandedLyricsContent(
             IconButton(onClick = onSkipPrevious) {
                 Icon(
                     imageVector = Icons.Filled.SkipPrevious,
-                    contentDescription = "上一首"
+                    contentDescription = stringResource(R.string.action_previous)
                 )
             }
             PlayPauseButton(
@@ -573,13 +578,13 @@ private fun ExpandedLyricsContent(
             IconButton(onClick = onSkipNext) {
                 Icon(
                     imageVector = Icons.Filled.SkipNext,
-                    contentDescription = "下一首"
+                    contentDescription = stringResource(R.string.action_next)
                 )
             }
             IconButton(onClick = onOpenQueue) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                    contentDescription = "播放队列"
+                    contentDescription = stringResource(R.string.action_queue)
                 )
             }
         }
@@ -601,7 +606,7 @@ private fun FullLyricsPane(
     if (lines.isEmpty()) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
             Text(
-                text = "暂无歌词",
+                text = stringResource(DesignR.string.no_lyrics),
                 style = MaterialTheme.typography.bodyLarge,
                 color = scheme.onSurfaceVariant
             )
@@ -814,14 +819,13 @@ private fun PlayOrderButton(
         PlayOrderMode.SMART_PICK -> Icons.Filled.AutoAwesome
     }
     val description = when (mode) {
-        PlayOrderMode.SEQUENTIAL -> "顺序播放（点击切换随机）"
-        PlayOrderMode.SHUFFLE -> "随机播放（点击切换优选）"
-        PlayOrderMode.SMART_PICK -> "优选播放（点击切换顺序）"
+        PlayOrderMode.SEQUENTIAL -> stringResource(R.string.order_desc_sequential)
+        PlayOrderMode.SHUFFLE -> stringResource(R.string.order_desc_shuffle)
+        PlayOrderMode.SMART_PICK -> stringResource(R.string.order_desc_smart)
     }
     val badge = when (mode) {
         PlayOrderMode.SEQUENTIAL -> null
-        PlayOrderMode.SHUFFLE -> "随机"
-        PlayOrderMode.SMART_PICK -> "优选"
+        PlayOrderMode.SHUFFLE, PlayOrderMode.SMART_PICK -> stringResource(mode.displayLabelRes())
     }
     val tint = if (mode == PlayOrderMode.SEQUENTIAL) {
         scheme.onSurfaceVariant
@@ -878,7 +882,11 @@ private fun PlayPauseButton(
             } else {
                 Icons.Filled.PlayArrow
             },
-            contentDescription = if (isPlaying) "暂停" else "播放",
+            contentDescription = if (isPlaying) {
+                stringResource(R.string.action_pause)
+            } else {
+                stringResource(R.string.action_play)
+            },
             modifier = Modifier.size(iconSize)
         )
     }

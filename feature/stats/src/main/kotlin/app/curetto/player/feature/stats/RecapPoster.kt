@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -144,7 +145,7 @@ private fun PosterHeader(periodLabel: String) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "Curetto",
+            text = stringResource(R.string.poster_brand),
             color = Color.White,
             fontSize = 20.sp,
             lineHeight = 24.sp,
@@ -173,9 +174,14 @@ private fun PosterHeader(periodLabel: String) {
 
 @Composable
 private fun PosterHero(report: RecapReport) {
+    val peakHour = if (report.peakHourRangeLabel.isBlank()) {
+        stringResource(R.string.empty_value)
+    } else {
+        report.peakHourRangeLabel
+    }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
-            text = "聆听回顾",
+            text = stringResource(R.string.poster_recap_title),
             color = Color.White.copy(alpha = 0.72f),
             fontSize = 9.sp,
             lineHeight = 11.sp,
@@ -191,8 +197,11 @@ private fun PosterHero(report: RecapReport) {
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = "${report.totalValidPlays} 次有效播放 · Hi-Res " +
-                formatHiResRatio(report.hiResPlayRatio),
+            text = stringResource(
+                R.string.poster_valid_plays_hires,
+                report.totalValidPlays,
+                formatHiResRatio(report.hiResPlayRatio)
+            ),
             color = Color.White.copy(alpha = 0.78f),
             fontSize = 10.sp,
             lineHeight = 13.sp,
@@ -200,7 +209,7 @@ private fun PosterHero(report: RecapReport) {
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = "最常听时段 ${report.peakHourRangeLabel.ifBlank { "—" }}",
+            text = stringResource(R.string.poster_peak_hour, peakHour),
             color = Color.White.copy(alpha = 0.62f),
             fontSize = 9.sp,
             lineHeight = 12.sp,
@@ -225,7 +234,7 @@ private fun PosterCollage(covers: List<PosterCover>) {
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "Curetto",
+                    text = stringResource(R.string.poster_brand),
                     color = Color.White.copy(alpha = 0.85f),
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
@@ -267,20 +276,20 @@ private fun PosterCoverTile(cover: PosterCover?, tileSize: Dp, corner: Dp) {
 private fun PosterRankings(report: RecapReport) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (report.topTracks.isNotEmpty()) {
-            PosterSectionLabel(text = "TOP 单曲")
+            PosterSectionLabel(text = stringResource(R.string.poster_section_top_tracks))
             report.topTracks.take(3).forEachIndexed { index, stat ->
                 PosterTrackRow(rank = index + 1, stat = stat)
             }
         }
         if (report.topArtists.isNotEmpty()) {
-            PosterSectionLabel(text = "TOP 艺人")
+            PosterSectionLabel(text = stringResource(R.string.poster_section_top_artists))
             report.topArtists.take(3).forEachIndexed { index, stat ->
                 PosterArtistRow(rank = index + 1, stat = stat)
             }
         }
         if (report.topTracks.isEmpty() && report.topArtists.isEmpty()) {
             Text(
-                text = "暂无排行数据",
+                text = stringResource(R.string.poster_empty_rankings),
                 color = Color.White.copy(alpha = 0.62f),
                 fontSize = 10.sp,
                 lineHeight = 13.sp
@@ -317,7 +326,7 @@ private fun PosterTrackRow(rank: Int, stat: RankedTrackStat) {
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = stat.title.ifBlank { "未知曲目" },
+                text = localizedTrackTitle(stat.title),
                 color = Color.White,
                 fontSize = 11.sp,
                 lineHeight = 13.sp,
@@ -325,7 +334,7 @@ private fun PosterTrackRow(rank: Int, stat: RankedTrackStat) {
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = stat.artistDisplay.ifBlank { "未知艺人" },
+                text = localizedArtistName(stat.artistDisplay),
                 color = Color.White.copy(alpha = 0.62f),
                 fontSize = 8.sp,
                 lineHeight = 10.sp,
@@ -335,7 +344,7 @@ private fun PosterTrackRow(rank: Int, stat: RankedTrackStat) {
         }
         Spacer(modifier = Modifier.width(6.dp))
         Text(
-            text = "${stat.validPlayCount} 次",
+            text = stringResource(R.string.plays_count, stat.validPlayCount),
             color = Color.White.copy(alpha = 0.8f),
             fontSize = 8.sp,
             lineHeight = 10.sp,
@@ -359,7 +368,7 @@ private fun PosterArtistRow(rank: Int, stat: RankedArtistStat) {
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = stat.artistName.ifBlank { "未知艺人" },
+            text = localizedArtistName(stat.artistName),
             modifier = Modifier.weight(1f),
             color = Color.White,
             fontSize = 10.sp,
@@ -369,7 +378,7 @@ private fun PosterArtistRow(rank: Int, stat: RankedArtistStat) {
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
-            text = "${stat.validPlayCount} 次",
+            text = stringResource(R.string.plays_count, stat.validPlayCount),
             color = Color.White.copy(alpha = 0.8f),
             fontSize = 8.sp,
             lineHeight = 10.sp,
@@ -385,7 +394,7 @@ private fun PosterFooter() {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = "Curetto",
+            text = stringResource(R.string.poster_brand),
             color = Color.White.copy(alpha = 0.55f),
             fontSize = 8.sp,
             lineHeight = 10.sp,
@@ -394,7 +403,7 @@ private fun PosterFooter() {
         )
         Spacer(modifier = Modifier.weight(1f))
         Text(
-            text = "本地 Hi-Fi 音乐 · 聆听回顾",
+            text = stringResource(R.string.poster_footer),
             color = Color.White.copy(alpha = 0.45f),
             fontSize = 8.sp,
             lineHeight = 10.sp

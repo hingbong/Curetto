@@ -46,6 +46,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -86,7 +87,7 @@ internal fun EmptyTabMessage(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Section label for a track sort key (A-Z, あ/か/さ/..., 漢 for unresolved kanji, or #). */
+/** Section label for a track sort key (A-Z, kana, kanji for unresolved kanji, or #). */
 internal fun sectionKeyFor(sortKey: String?): String = JapaneseSorting.sectionKey(sortKey)
 
 @Composable
@@ -100,7 +101,13 @@ internal fun SongsTab(
     onAddToPlaylist: (TrackSummary) -> Unit
 ) {
     if (tracks.isEmpty()) {
-        EmptyTabMessage(if (query.isBlank()) "暂无歌曲" else "没有找到匹配的歌曲")
+        EmptyTabMessage(
+            if (query.isBlank()) {
+                stringResource(R.string.songs_empty)
+            } else {
+                stringResource(R.string.songs_no_match)
+            }
+        )
         return
     }
     val grouped: Map<String, List<Int>> = remember(tracks) {
@@ -131,12 +138,12 @@ internal fun SongsTab(
             FilledTonalButton(onClick = onPlayRandom) {
                 Icon(imageVector = Icons.Filled.Shuffle, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("随机播放")
+                Text(stringResource(R.string.play_random))
             }
             FilledTonalButton(onClick = onSmartPick) {
                 Icon(imageVector = Icons.Filled.AutoAwesome, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("优选播放")
+                Text(stringResource(R.string.songs_play_smart))
             }
         }
         Box(modifier = Modifier.fillMaxSize()) {
@@ -197,7 +204,7 @@ internal fun SongsTab(
 @Composable
 internal fun AlbumsTab(albums: List<AlbumSummary>, gridMinSize: Dp, onOpenAlbum: (String) -> Unit) {
     if (albums.isEmpty()) {
-        EmptyTabMessage("暂无专辑")
+        EmptyTabMessage(stringResource(R.string.albums_empty))
         return
     }
     LazyVerticalGrid(
@@ -257,7 +264,7 @@ private fun AlbumCard(album: AlbumSummary, onClick: () -> Unit) {
                     )
                 }
                 Text(
-                    text = "${album.trackCount} 首",
+                    text = stringResource(R.string.track_count, album.trackCount),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -273,7 +280,7 @@ internal fun ArtistsTab(
     onOpenArtist: (String) -> Unit
 ) {
     if (artists.isEmpty()) {
-        EmptyTabMessage("暂无艺人")
+        EmptyTabMessage(stringResource(R.string.artists_empty))
         return
     }
     LazyVerticalGrid(
@@ -319,7 +326,11 @@ private fun ArtistCard(artist: ArtistSummary, onClick: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             )
             Text(
-                text = "${artist.trackCount} 首 · ${artist.albumCount} 张专辑",
+                text = stringResource(
+                    R.string.artist_summary,
+                    artist.trackCount,
+                    artist.albumCount
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -332,7 +343,7 @@ private fun ArtistCard(artist: ArtistSummary, onClick: () -> Unit) {
 @Composable
 internal fun FoldersTab(folders: List<FolderSummary>, onOpenFolder: (String) -> Unit) {
     if (folders.isEmpty()) {
-        EmptyTabMessage("暂无文件夹")
+        EmptyTabMessage(stringResource(R.string.folders_empty))
         return
     }
     LazyColumn(
@@ -372,7 +383,7 @@ internal fun FoldersTab(folders: List<FolderSummary>, onOpenFolder: (String) -> 
                     )
                 }
                 Text(
-                    text = "${folder.trackCount} 首",
+                    text = stringResource(R.string.track_count, folder.trackCount),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -399,11 +410,11 @@ internal fun PlaylistsTab(
             FilledTonalButton(onClick = { showCreateDialog = true }) {
                 Icon(imageVector = Icons.Filled.Add, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("新建歌单")
+                Text(stringResource(R.string.playlists_create))
             }
         }
         if (playlists.isEmpty()) {
-            EmptyTabMessage("还没有歌单。到「歌曲」页的更多菜单里把歌曲加入歌单。")
+            EmptyTabMessage(stringResource(R.string.playlists_empty))
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = gridMinSize),
@@ -468,7 +479,7 @@ private fun PlaylistCard(playlist: PlaylistSummary, onClick: () -> Unit) {
                     )
                 }
                 Text(
-                    text = "${playlist.trackCount} 首",
+                    text = stringResource(R.string.track_count, playlist.trackCount),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -486,7 +497,7 @@ internal fun GenresTab(
 ) {
     var selectedGenre by remember { mutableStateOf<GenreSummary?>(null) }
     if (genres.isEmpty()) {
-        EmptyTabMessage("暂无流派信息")
+        EmptyTabMessage(stringResource(R.string.genres_empty))
         return
     }
     LazyColumn(
@@ -516,7 +527,7 @@ internal fun GenresTab(
                         .padding(horizontal = 12.dp)
                 )
                 Text(
-                    text = "${genre.trackCount} 首",
+                    text = stringResource(R.string.track_count, genre.trackCount),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -532,13 +543,13 @@ internal fun GenresTab(
         }
         ModalBottomSheet(onDismissRequest = { selectedGenre = null }) {
             Text(
-                text = "流派 · ${genre.name}",
+                text = stringResource(R.string.genre_sheet_title, genre.name),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
             if (genreTracks.isEmpty()) {
                 Text(
-                    text = "这个流派下没有可播放的曲目",
+                    text = stringResource(R.string.genre_sheet_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)

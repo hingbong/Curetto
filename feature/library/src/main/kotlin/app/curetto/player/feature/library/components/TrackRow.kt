@@ -25,13 +25,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.curetto.player.core.designsystem.component.HiResBadge
-import app.curetto.player.core.designsystem.format.formatArtists
+import app.curetto.player.core.designsystem.format.formatArtistsLocalized
 import app.curetto.player.core.designsystem.format.formatDurationMs
 import app.curetto.player.core.designsystem.image.CurettoArtwork
 import app.curetto.player.core.model.TrackSummary
+import app.curetto.player.feature.library.R
 
 /** Standard song row: cover, title, artists, Hi-Res badge and duration. */
 @Composable
@@ -70,7 +72,7 @@ internal fun TrackRow(
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = formatArtists(track),
+                    text = formatArtistsLocalized(track),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -101,11 +103,14 @@ internal fun TrackOverflowMenu(
     var expanded by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
         IconButton(onClick = { expanded = true }) {
-            Icon(imageVector = Icons.Filled.MoreVert, contentDescription = "更多操作")
+            Icon(
+                imageVector = Icons.Filled.MoreVert,
+                contentDescription = stringResource(R.string.track_more_actions)
+            )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
-                text = { Text("下一首播放") },
+                text = { Text(stringResource(R.string.track_play_next)) },
                 onClick = {
                     expanded = false
                     onEnqueueNext()
@@ -116,7 +121,7 @@ internal fun TrackOverflowMenu(
             )
             if (onAddToPlaylist != null) {
                 DropdownMenuItem(
-                    text = { Text("添加到歌单") },
+                    text = { Text(stringResource(R.string.add_to_playlist)) },
                     onClick = {
                         expanded = false
                         onAddToPlaylist()

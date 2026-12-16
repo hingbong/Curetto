@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,6 +40,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.component.HiResBadge
 import app.curetto.player.core.designsystem.image.CurettoArtwork
 import app.curetto.player.core.model.LibraryRepository
@@ -125,7 +127,7 @@ fun AlbumDetailScreen(
                     IconButton(onClick = onBack) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回"
+                            contentDescription = stringResource(DesignR.string.action_back)
                         )
                     }
                 }
@@ -140,7 +142,7 @@ fun AlbumDetailScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "专辑中暂无本地曲目",
+                    text = stringResource(R.string.album_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -195,10 +197,15 @@ fun AlbumDetailScreen(
                             )
                         }
                         Text(
-                            text = listOfNotNull(
-                                year?.toString(),
-                                "${tracks.size} 首"
-                            ).joinToString(separator = " · "),
+                            text = if (year != null) {
+                                stringResource(
+                                    R.string.album_summary_with_year,
+                                    year.toString(),
+                                    tracks.size
+                                )
+                            } else {
+                                stringResource(R.string.track_count, tracks.size)
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 2.dp)
@@ -214,7 +221,7 @@ fun AlbumDetailScreen(
                                     contentDescription = null
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("播放全部")
+                                Text(stringResource(R.string.play_all))
                             }
                             FilledTonalButton(onClick = viewModel::playRandom) {
                                 Icon(
@@ -222,7 +229,7 @@ fun AlbumDetailScreen(
                                     contentDescription = null
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("随机播放")
+                                Text(stringResource(R.string.play_random))
                             }
                         }
                     }

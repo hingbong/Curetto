@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="now_playing_title">正在播放</string>
+    <string name="now_playing_empty">暂无正在播放的歌曲</string>
+    <string name="player_collapse">收起播放页</string>
+    <string name="lyrics_expand">展开歌词</string>
+    <string name="lyrics_tap_to_expand">点击展开歌词</string>
+    <string name="lyrics_back_to_artwork">返回封面</string>
+    <string name="lyrics_collapse">收起歌词</string>
+    <string name="queue_title">播放队列 (%1$d)</string>
+    <string name="queue_empty">播放队列是空的</string>
+    <string name="queue_remove">从队列移除</string>
+    <string name="action_queue">播放队列</string>
+    <string name="action_previous">上一首</string>
+    <string name="action_next">下一首</string>
+    <string name="action_play">播放</string>
+    <string name="action_pause">暂停</string>
+    <string name="order_mode_sequential">顺序</string>
+    <string name="order_mode_shuffle">随机</string>
+    <string name="order_mode_smart">优选</string>
+    <string name="order_desc_sequential">顺序播放（点击切换随机）</string>
+    <string name="order_desc_shuffle">随机播放（点击切换优选）</string>
+    <string name="order_desc_smart">优选播放（点击切换顺序）</string>
+    <string name="repeat_enable_all">开启列表循环</string>
+    <string name="repeat_switch_to_one">切换单曲循环</string>
+    <string name="repeat_disable">关闭循环</string>
+    <string name="sleep_timer_title">睡眠定时</string>
+    <string name="sleep_timer_stop_after_track">播完当前曲目停止</string>
+    <string name="sleep_timer_remaining">定时 %1$s</string>
+    <string name="sleep_timer_status_stop_after_track">当前曲目播放结束后停止。</string>
+    <string name="sleep_timer_status_remaining">还剩 %1$s 后停止。</string>
+    <string name="sleep_timer_status_idle">选择倒计时时长，或让播放器在播完当前曲目后停止。</string>
+    <string name="sleep_timer_cancel">取消定时</string>
+    <string name="sleep_timer_minutes">%1$d 分钟</string>
+</resources>
