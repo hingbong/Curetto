@@ -14,6 +14,7 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -42,7 +43,7 @@ class SortKeyBridgeProvider : ContentProvider() {
             BridgeEntryPoint::class.java
         )
         return when (method) {
-            METHOD_PING -> runBlocking {
+            METHOD_PING -> runBlocking(Dispatchers.IO) {
                 Bundle().apply {
                     putBoolean(KEY_OK, true)
                     putString(KEY_APP_VERSION, readAppVersion(appContext))
@@ -52,13 +53,13 @@ class SortKeyBridgeProvider : ContentProvider() {
                     )
                 }
             }
-            METHOD_GET_MISSING_SORT_KEYS -> runBlocking {
+            METHOD_GET_MISSING_SORT_KEYS -> runBlocking(Dispatchers.IO) {
                 resultBundle(getMissingSortKeys(entryPoint, extras))
             }
-            METHOD_SEARCH_TRACKS -> runBlocking {
+            METHOD_SEARCH_TRACKS -> runBlocking(Dispatchers.IO) {
                 resultBundle(searchTracks(entryPoint, extras))
             }
-            METHOD_UPSERT_SORT_KEYS -> runBlocking {
+            METHOD_UPSERT_SORT_KEYS -> runBlocking(Dispatchers.IO) {
                 resultBundle(upsertSortKeys(entryPoint, arg))
             }
             else -> null

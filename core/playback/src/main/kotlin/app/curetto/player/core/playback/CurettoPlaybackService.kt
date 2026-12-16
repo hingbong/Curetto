@@ -27,6 +27,8 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.catch
@@ -34,6 +36,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Owns the single ExoPlayer instance and exposes it to the rest of the app through Media3.
@@ -63,6 +66,7 @@ class CurettoPlaybackService : MediaLibraryService() {
     private var pendingManualSelection = false
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val eventWriterScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val activeEventWrites = mutableSetOf<Job>()
 
     private val playerListener = object : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -142,6 +146,7 @@ class CurettoPlaybackService : MediaLibraryService() {
         mediaSession?.release()
         mediaSession = null
         exoPlayer.release()
+        finishEventWrites()
         super.onDestroy()
     }
 
@@ -226,14 +231,32 @@ class CurettoPlaybackService : MediaLibraryService() {
     }
 
     private fun writePlayEvent(record: PlayEventRecord) {
-        eventWriterScope.launch {
-            try {
-                statsRepository.recordPlayEvent(record)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Exception) {
-                Log.w(TAG, "Unable to persist play event", error)
+        val job = eventWriterScope.launch {
+            withContext(NonCancellable) {
+                try {
+                    statsRepository.recordPlayEvent(record)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Exception) {
+                    Log.w(TAG, "Unable to persist play event", error)
+                }
             }
+        }
+        synchronized(activeEventWrites) { activeEventWrites.add(job) }
+        job.invokeOnCompletion {
+            synchronized(activeEventWrites) { activeEventWrites.remove(job) }
+        }
+    }
+
+    private fun finishEventWrites() {
+        val pending = synchronized(activeEventWrites) { activeEventWrites.toList() }
+        if (pending.isEmpty()) {
+            eventWriterScope.cancel()
+            return
+        }
+        eventWriterScope.launch {
+            pending.forEach { job -> job.join() }
+            eventWriterScope.cancel()
         }
     }
 

@@ -74,7 +74,7 @@ object BridgeRuntime {
 
 /**
  * Short-lived dataSync foreground service running the loopback MCP endpoint.
- * It stops itself after [IDLE_TIMEOUT_MS] without a valid request and exposes a
+ * It stops itself after the configured idle timeout without a valid request and exposes a
  * "立即停止" notification action.
  */
 class BridgeMcpService : Service() {
@@ -87,6 +87,9 @@ class BridgeMcpService : Service() {
 
     @Volatile
     private var lastActivityElapsedMs = 0L
+
+    @Volatile
+    private var idleTimeoutMs = BridgePreferences.DEFAULT_IDLE_TIMEOUT_MINUTES * 60_000L
     private var activePort = BridgePreferences.DEFAULT_PORT
 
     override fun onCreate() {
@@ -113,11 +116,18 @@ class BridgeMcpService : Service() {
         return Service.START_NOT_STICKY
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        BridgeRuntime.onError("系统后台数据同步配额已达上限，服务已自动停止")
+        stopSelf()
+    }
+
     private suspend fun startServer() {
         try {
             val port = preferences.currentPort()
             val token = preferences.ensureBearerToken()
+            val idleTimeoutMinutes = preferences.currentIdleTimeoutMinutes()
             activePort = port
+            idleTimeoutMs = idleTimeoutMinutes * 60_000L
             val dispatcher = McpDispatcher(ipcClient)
             val newServer = withContext(Dispatchers.IO) {
                 LoopbackHttpServer(
@@ -146,7 +156,7 @@ class BridgeMcpService : Service() {
     private fun markActivity() {
         lastActivityElapsedMs = SystemClock.elapsedRealtime()
         if (server != null) {
-            BridgeRuntime.onStarted(activePort, IDLE_TIMEOUT_MS)
+            BridgeRuntime.onStarted(activePort, idleTimeoutMs)
         }
     }
 
@@ -154,7 +164,7 @@ class BridgeMcpService : Service() {
         while (currentCoroutineContext().isActive) {
             delay(1_000L)
             val elapsed = SystemClock.elapsedRealtime() - lastActivityElapsedMs
-            val remaining = (IDLE_TIMEOUT_MS - elapsed).coerceAtLeast(0L)
+            val remaining = (idleTimeoutMs - elapsed).coerceAtLeast(0L)
             BridgeRuntime.onCountdown(remaining)
             if (remaining <= 0L) {
                 stopSelf()
@@ -210,7 +220,6 @@ class BridgeMcpService : Service() {
 
     companion object {
         const val ACTION_STOP = "app.curetto.mcpbridge.action.STOP"
-        const val IDLE_TIMEOUT_MS = 10 * 60 * 1000L
         private const val NOTIFICATION_ID = 38420
         private const val CHANNEL_ID = "curetto_bridge_mcp"
         private const val STOP_REQUEST_CODE = 1

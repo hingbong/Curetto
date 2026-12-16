@@ -131,7 +131,7 @@ class LibraryRepositoryImpl @Inject constructor(
         }.flowOn(Dispatchers.Default)
 
     override fun observeArtists(): Flow<List<ArtistSummary>> =
-        visibleTrackProjections.map { projections ->
+        combine(visibleTrackProjections, pinyinFallbackForHan) { projections, pinyinFallback ->
             val accumulators = LinkedHashMap<String, ArtistAccumulator>()
             for (track in projections) {
                 for (artist in track.artists) {
@@ -140,8 +140,7 @@ class LibraryRepositoryImpl @Inject constructor(
             }
             accumulators.map { (name, accumulator) ->
                 val sortKey = accumulator.explicitSortKey
-                    ?: SortKeyGenerator.localSortKey(name)
-                    ?: SortKeyGenerator.normalize(name)
+                    ?: artistSortKey(name, pinyinFallback)
                 ArtistSummary(
                     name = name,
                     sortKey = sortKey,
@@ -153,6 +152,15 @@ class LibraryRepositoryImpl @Inject constructor(
                 SortKeyGenerator.compareLabels(left.name, left.sortKey, right.name, right.sortKey)
             }
         }.flowOn(Dispatchers.Default)
+
+    private fun artistSortKey(name: String, pinyinFallback: Boolean): String {
+        if (pinyinFallback) {
+            return SortKeyGenerator.effectiveSortKey(null, name, pinyinFallback = true)
+                ?: SortKeyGenerator.localSortKey(name)
+                ?: SortKeyGenerator.normalize(name)
+        }
+        return SortKeyGenerator.localSortKey(name) ?: SortKeyGenerator.normalize(name)
+    }
 
     override fun observeArtistTracks(artistName: String): Flow<List<TrackSummary>> =
         combine(visibleTrackProjections, pinyinFallbackForHan) { projections, pinyinFallback ->

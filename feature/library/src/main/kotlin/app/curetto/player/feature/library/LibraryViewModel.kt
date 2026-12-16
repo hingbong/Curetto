@@ -63,37 +63,37 @@ class LibraryViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ScanProgress())
 
     val albums: StateFlow<List<AlbumSummary>> = libraryRepository.observeAlbums()
-        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val artists: StateFlow<List<ArtistSummary>> = libraryRepository.observeArtists()
-        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val folders: StateFlow<List<FolderSummary>> = libraryRepository.observeFolders()
-        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val playlists: StateFlow<List<PlaylistSummary>> = libraryRepository.observePlaylists()
-        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** All visible tracks, unaffected by the search query, used for derived lists. */
     val allTracks: StateFlow<List<TrackSummary>> = libraryRepository.observeVisibleTracks("")
-        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Visible tracks filtered by the search query, in the repository's sortKey order. */
     val tracks: StateFlow<List<TrackSummary>> = query
         .map { it.trim() }
         .distinctUntilChanged()
         .flatMapLatest { text -> libraryRepository.observeVisibleTracks(text) }
-        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val albumArtists: StateFlow<List<ArtistSummary>> = allTracks
         .map(::deriveAlbumArtists)
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val genres: StateFlow<List<GenreSummary>> = allTracks
         .map(::deriveGenres)
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()

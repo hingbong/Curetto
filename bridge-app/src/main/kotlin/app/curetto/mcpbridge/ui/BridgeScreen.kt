@@ -4,8 +4,12 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +29,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,6 +50,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.curetto.mcpbridge.data.BridgeLogEntry
 import app.curetto.mcpbridge.data.BridgePreferences
@@ -71,11 +78,17 @@ fun BridgeScreen(modifier: Modifier = Modifier) {
         initialValue = BridgePreferences.DEFAULT_PORT
     )
     val token by preferences.bearerToken.collectAsStateWithLifecycle(initialValue = "")
+    val idleTimeoutMinutes by preferences.idleTimeoutMinutes.collectAsStateWithLifecycle(
+        initialValue = BridgePreferences.DEFAULT_IDLE_TIMEOUT_MINUTES
+    )
     val serviceState by BridgeRuntime.state.collectAsStateWithLifecycle()
     val logs by McpLogBus.entries.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var health by remember { mutableStateOf<BridgeHealth>(BridgeHealth.Checking) }
     var healthRefresh by remember { mutableIntStateOf(0) }
+    var ignoringBatteryOptimization by remember {
+        mutableStateOf(isIgnoringBatteryOptimizations(context))
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -120,6 +133,10 @@ fun BridgeScreen(modifier: Modifier = Modifier) {
         health = BridgeHealth.Checking
         health = checkHealth(context)
     }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        ignoringBatteryOptimization = isIgnoringBatteryOptimizations(context)
+        healthRefresh++
+    }
     LaunchedEffect(serviceState.isRunning) {
         if (serviceState.isRunning) healthRefresh++
     }
@@ -146,16 +163,25 @@ fun BridgeScreen(modifier: Modifier = Modifier) {
                 }
             }
             item {
-                HealthCard(health = health, onRefresh = { healthRefresh++ })
+                HealthCard(
+                    health = health,
+                    ignoringBatteryOptimization = ignoringBatteryOptimization,
+                    onRefresh = { healthRefresh++ },
+                    onOpenBatterySettings = { openBatterySettings(context) }
+                )
             }
             item {
                 ServiceCard(
                     state = serviceState,
                     port = port,
+                    idleTimeoutMinutes = idleTimeoutMinutes,
                     onStart = startService,
                     onStop = stopService,
                     onChangePort = { newPort ->
                         scope.launch { preferences.setPort(newPort) }
+                    },
+                    onChangeIdleTimeout = { minutes ->
+                        scope.launch { preferences.setIdleTimeoutMinutes(minutes) }
                     }
                 )
             }
@@ -223,7 +249,12 @@ fun BridgeScreen(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun HealthCard(health: BridgeHealth, onRefresh: () -> Unit) {
+private fun HealthCard(
+    health: BridgeHealth,
+    ignoringBatteryOptimization: Boolean,
+    onRefresh: () -> Unit,
+    onOpenBatterySettings: () -> Unit
+) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -286,6 +317,27 @@ private fun HealthCard(health: BridgeHealth, onRefresh: () -> Unit) {
                     )
                 }
             }
+            if (ignoringBatteryOptimization) {
+                Text(
+                    text = "后台电池策略：无限制",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            } else {
+                Text(
+                    text = "电池优化已开启：切至后台后系统可能冻结 MCP 连接或断开服务",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+                OutlinedButton(onClick = onOpenBatterySettings) {
+                    Text("关闭电池限制")
+                }
+                Text(
+                    text = "若主应用被强杀后无法唤起，请同时允许 Curetto 主应用关联启动/不受电池限制。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -294,9 +346,11 @@ private fun HealthCard(health: BridgeHealth, onRefresh: () -> Unit) {
 private fun ServiceCard(
     state: BridgeServiceState,
     port: Int,
+    idleTimeoutMinutes: Int,
     onStart: () -> Unit,
     onStop: () -> Unit,
-    onChangePort: (Int) -> Unit
+    onChangePort: (Int) -> Unit,
+    onChangeIdleTimeout: (Int) -> Unit
 ) {
     var showPortDialog by remember { mutableStateOf(false) }
     var portInput by remember { mutableStateOf("") }
@@ -353,8 +407,26 @@ private fun ServiceCard(
                 Text("修改端口")
             }
             Text(
+                text = "空闲自动停止（下次启动生效）",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BridgePreferences.IDLE_TIMEOUT_OPTIONS.forEach { minutes ->
+                    FilterChip(
+                        selected = idleTimeoutMinutes == minutes,
+                        onClick = { onChangeIdleTimeout(minutes) },
+                        label = { Text("$minutes 分钟") },
+                        enabled = !state.isRunning
+                    )
+                }
+            }
+            Text(
                 text = "服务仅监听 127.0.0.1:${if (state.isRunning) state.port else port}，" +
-                    "10 分钟无请求自动停止。",
+                    "空闲 $idleTimeoutMinutes 分钟无请求自动停止。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -585,6 +657,25 @@ private fun copyToClipboard(context: Context, label: String, text: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     clipboard?.setPrimaryClip(ClipData.newPlainText(label, text))
     Toast.makeText(context, "已复制$label", Toast.LENGTH_SHORT).show()
+}
+
+private fun isIgnoringBatteryOptimizations(context: Context): Boolean {
+    val powerManager = context.getSystemService(PowerManager::class.java) ?: return false
+    return powerManager.isIgnoringBatteryOptimizations(context.packageName)
+}
+
+private fun openBatterySettings(context: Context) {
+    val detailsIntent = Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.parse("package:${context.packageName}")
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val listIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val opened = runCatching { context.startActivity(detailsIntent) }.isSuccess ||
+        runCatching { context.startActivity(listIntent) }.isSuccess
+    if (!opened) {
+        Toast.makeText(context, "无法打开系统电池设置", Toast.LENGTH_LONG).show()
+    }
 }
 
 private fun formatCountdown(remainingMs: Long): String {

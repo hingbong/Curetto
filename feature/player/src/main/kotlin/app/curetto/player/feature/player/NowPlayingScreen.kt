@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -201,220 +202,231 @@ private fun NowPlayingContent(
                 onOpenQueue = { showQueue = true }
             )
         } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(scrollState)
-                    .padding(horizontal = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Row(
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val artworkMaxSize = if (maxHeight < 760.dp) {
+                    248.dp
+                } else if (maxHeight < 840.dp) {
+                    276.dp
+                } else {
+                    312.dp
+                }
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .fillMaxSize()
+                        .verticalScroll(scrollState)
+                        .padding(horizontal = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    IconButton(onClick = onCollapse) {
-                        Icon(
-                            imageVector = Icons.Filled.KeyboardArrowDown,
-                            contentDescription = "收起播放页"
-                        )
-                    }
-                    Text(
-                        text = "正在播放",
-                        style = MaterialTheme.typography.titleMedium,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(
-                        onClick = { isLyricsExpanded = true },
-                        enabled = track != null
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Lyrics,
-                            contentDescription = "展开歌词"
-                        )
-                    }
-                }
-
-                if (track == null) {
-                    Spacer(modifier = Modifier.height(48.dp))
-                    Text(
-                        text = "暂无正在播放的歌曲",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = scheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(48.dp))
-                    return@Column
-                }
-
-                Spacer(modifier = Modifier.height(4.dp))
-                CurettoArtwork(
-                    contentUri = track.contentUri,
-                    albumKey = track.albumKey,
-                    contentDescription = track.title,
-                    modifier = Modifier
-                        .widthIn(max = 320.dp)
-                        .fillMaxWidth()
-                        .aspectRatio(1f),
-                    shape = RoundedCornerShape(28.dp)
-                )
-                Spacer(modifier = Modifier.height(20.dp))
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    text = formatArtists(track),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = scheme.primary,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp)
-                )
-                val audioSpec = formatAudioSpec(track)
-                if (track.isHiRes || audioSpec.isNotEmpty()) {
                     Row(
-                        modifier = Modifier.padding(top = 6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (track.isHiRes) {
-                            HiResBadge()
-                            if (audioSpec.isNotEmpty()) Spacer(modifier = Modifier.width(8.dp))
+                        IconButton(onClick = onCollapse) {
+                            Icon(
+                                imageVector = Icons.Filled.KeyboardArrowDown,
+                                contentDescription = "收起播放页"
+                            )
                         }
-                        if (audioSpec.isNotEmpty()) {
-                            Text(
-                                text = audioSpec,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = scheme.onSurfaceVariant
+                        Text(
+                            text = "正在播放",
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { isLyricsExpanded = true },
+                            enabled = track != null
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Lyrics,
+                                contentDescription = "展开歌词"
                             )
                         }
                     }
-                }
 
-                Spacer(modifier = Modifier.height(14.dp))
-                PlaybackProgressSection(
-                    durationMs = durationMs,
-                    shownPositionMs = shownPositionMs,
-                    shownFraction = shownFraction,
-                    isPlaying = state.isPlaying,
-                    onDragUpdate = onDragUpdate,
-                    onSeekToFraction = onSeekToFraction
-                )
+                    if (track == null) {
+                        Spacer(modifier = Modifier.height(48.dp))
+                        Text(
+                            text = "暂无正在播放的歌曲",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = scheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(48.dp))
+                        return@Column
+                    }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    PlayOrderButton(
-                        mode = state.playOrderMode,
-                        onClick = onCyclePlayOrderMode
+                    Spacer(modifier = Modifier.height(4.dp))
+                    CurettoArtwork(
+                        contentUri = track.contentUri,
+                        albumKey = track.albumKey,
+                        contentDescription = track.title,
+                        modifier = Modifier
+                            .widthIn(max = artworkMaxSize)
+                            .fillMaxWidth()
+                            .aspectRatio(1f),
+                        shape = RoundedCornerShape(28.dp)
                     )
-                    IconButton(onClick = onSkipPrevious) {
-                        Icon(
-                            imageVector = Icons.Filled.SkipPrevious,
-                            contentDescription = "上一首",
-                            modifier = Modifier.size(36.dp)
-                        )
-                    }
-                    PlayPauseButton(
-                        isPlaying = state.isPlaying,
-                        onClick = onTogglePlayPause,
-                        size = 72.dp,
-                        iconSize = 36.dp
-                    )
-                    IconButton(onClick = onSkipNext) {
-                        Icon(
-                            imageVector = Icons.Filled.SkipNext,
-                            contentDescription = "下一首",
-                            modifier = Modifier.size(36.dp)
-                        )
-                    }
-                    IconButton(onClick = onCycleRepeatMode) {
-                        Icon(
-                            imageVector = if (state.repeatMode == RepeatMode.ONE) {
-                                Icons.Filled.RepeatOne
-                            } else {
-                                Icons.Filled.Repeat
-                            },
-                            contentDescription = when (state.repeatMode) {
-                                RepeatMode.OFF -> "开启列表循环"
-                                RepeatMode.ALL -> "切换单曲循环"
-                                RepeatMode.ONE -> "关闭循环"
-                            },
-                            tint = if (state.repeatMode == RepeatMode.OFF) {
-                                scheme.onSurfaceVariant
-                            } else {
-                                scheme.primary
-                            }
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { isLyricsExpanded = true }
-                        .background(scheme.surfaceContainerLow.copy(alpha = 0.6f))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    TwoLineLyricsView(
-                        lines = lyrics,
-                        currentTimeMs = shownPositionMs,
-                        onLineClick = { line -> onSeek(line.startTimeMs) },
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        text = "点击展开歌词",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 6.dp)
+                        text = formatArtists(track),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.primary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
                     )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(onClick = { showQueue = true }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                            contentDescription = null
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("播放队列 (${state.queue.size})")
-                    }
-                    TextButton(onClick = { showSleepTimer = true }) {
-                        Icon(imageVector = Icons.Filled.Timer, contentDescription = null)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = when {
-                                state.sleepTimer.stopAfterCurrentTrack -> "播完当前曲目停止"
-                                state.sleepTimer.isActive ->
-                                    "定时 ${formatDurationMs(state.sleepTimer.remainingMs)}"
-                                else -> "睡眠定时"
+                    val audioSpec = formatAudioSpec(track)
+                    if (track.isHiRes || audioSpec.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.padding(top = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (track.isHiRes) {
+                                HiResBadge()
+                                if (audioSpec.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                }
                             }
+                            if (audioSpec.isNotEmpty()) {
+                                Text(
+                                    text = audioSpec,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = scheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    PlaybackProgressSection(
+                        durationMs = durationMs,
+                        shownPositionMs = shownPositionMs,
+                        shownFraction = shownFraction,
+                        isPlaying = state.isPlaying,
+                        onDragUpdate = onDragUpdate,
+                        onSeekToFraction = onSeekToFraction
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PlayOrderButton(
+                            mode = state.playOrderMode,
+                            onClick = onCyclePlayOrderMode
+                        )
+                        IconButton(onClick = onSkipPrevious) {
+                            Icon(
+                                imageVector = Icons.Filled.SkipPrevious,
+                                contentDescription = "上一首",
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                        PlayPauseButton(
+                            isPlaying = state.isPlaying,
+                            onClick = onTogglePlayPause,
+                            size = 72.dp,
+                            iconSize = 36.dp
+                        )
+                        IconButton(onClick = onSkipNext) {
+                            Icon(
+                                imageVector = Icons.Filled.SkipNext,
+                                contentDescription = "下一首",
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                        IconButton(onClick = onCycleRepeatMode) {
+                            Icon(
+                                imageVector = if (state.repeatMode == RepeatMode.ONE) {
+                                    Icons.Filled.RepeatOne
+                                } else {
+                                    Icons.Filled.Repeat
+                                },
+                                contentDescription = when (state.repeatMode) {
+                                    RepeatMode.OFF -> "开启列表循环"
+                                    RepeatMode.ALL -> "切换单曲循环"
+                                    RepeatMode.ONE -> "关闭循环"
+                                },
+                                tint = if (state.repeatMode == RepeatMode.OFF) {
+                                    scheme.onSurfaceVariant
+                                } else {
+                                    scheme.primary
+                                }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { isLyricsExpanded = true }
+                            .background(scheme.surfaceContainerLow.copy(alpha = 0.6f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        TwoLineLyricsView(
+                            lines = lyrics,
+                            currentTimeMs = shownPositionMs,
+                            onLineClick = { line -> onSeek(line.startTimeMs) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            text = "点击展开歌词",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 6.dp)
                         )
                     }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { showQueue = true }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                contentDescription = null
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("播放队列 (${state.queue.size})")
+                        }
+                        TextButton(onClick = { showSleepTimer = true }) {
+                            Icon(imageVector = Icons.Filled.Timer, contentDescription = null)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = when {
+                                    state.sleepTimer.stopAfterCurrentTrack -> "播完当前曲目停止"
+                                    state.sleepTimer.isActive ->
+                                        "定时 ${formatDurationMs(state.sleepTimer.remainingMs)}"
+                                    else -> "睡眠定时"
+                                }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
-                Spacer(modifier = Modifier.height(24.dp))
             }
         }
     }

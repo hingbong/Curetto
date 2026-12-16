@@ -23,13 +23,19 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.guava.await
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -65,7 +71,7 @@ class PlayerGatewayImpl @Inject constructor(
             state.copy(sleepTimer = sleepTimer)
         }.stateIn(
             scope = scope,
-            started = SharingStarted.Eagerly,
+            started = SharingStarted.WhileSubscribed(5_000L),
             initialValue = mutablePlayerState.value.copy(
                 sleepTimer = sleepTimerCoordinator.state.value
             )
@@ -95,13 +101,30 @@ class PlayerGatewayImpl @Inject constructor(
 
     init {
         scope.launch {
-            while (isActive) {
-                delay(POSITION_POLL_INTERVAL_MS)
-                val controller = currentController
-                if (controller != null && controller.isPlaying) {
-                    refreshState(controller, rebuildQueue = false)
+            val activelySubscribed = playbackState.subscriptionCount
+                .map { count -> count > 0 }
+                .distinctUntilChanged()
+            combine(
+                mutablePlayerState.map { state -> state.isPlaying }.distinctUntilChanged(),
+                activelySubscribed
+            ) { isPlaying, subscribed -> isPlaying && subscribed }
+                .distinctUntilChanged()
+                .flatMapLatest { active ->
+                    if (active) positionTicker() else emptyFlow<Unit>()
                 }
-            }
+                .collect {
+                    val controller = currentController ?: return@collect
+                    if (controller.isPlaying) {
+                        refreshState(controller, rebuildQueue = false)
+                    }
+                }
+        }
+    }
+
+    private fun positionTicker(): Flow<Unit> = flow {
+        while (true) {
+            emit(Unit)
+            delay(POSITION_POLL_INTERVAL_MS)
         }
     }
 
@@ -112,34 +135,44 @@ class PlayerGatewayImpl @Inject constructor(
         orderMode: PlayOrderMode?
     ) {
         if (tracks.isEmpty()) return
+        val snapshotTracks = tracks.toList()
         withContext(Dispatchers.Main.immediate) {
             val controller = connectedController() ?: return@withContext
             val mode = orderMode ?: currentOrderMode
-            val safeStartIndex = startIndex.coerceIn(0, tracks.lastIndex)
-            originalQueue = tracks
+            val safeStartIndex = startIndex.coerceIn(0, snapshotTracks.lastIndex)
+            val prepared = withContext(Dispatchers.Default) {
+                val orderedTracks = when (mode) {
+                    PlayOrderMode.SEQUENTIAL -> snapshotTracks
+                    PlayOrderMode.SHUFFLE -> {
+                        val selected = snapshotTracks[safeStartIndex]
+                        val remaining = snapshotTracks.filterIndexed { index, _ ->
+                            index != safeStartIndex
+                        }
+                        listOf(selected) + remaining.shuffled()
+                    }
+                    PlayOrderMode.SMART_PICK -> {
+                        val selected = snapshotTracks[safeStartIndex]
+                        val remaining = snapshotTracks.filterIndexed { index, _ ->
+                            index != safeStartIndex
+                        }
+                        val signals = playEventDao.getSmartPickSignals()
+                        listOf(selected) + smartQueueRanker.rank(remaining, signals)
+                    }
+                }
+                val start = if (mode == PlayOrderMode.SEQUENTIAL) safeStartIndex else 0
+                orderedTracks.map { track -> track.toMediaItem() } to start
+            }
+            val mediaItems = prepared.first
+            val start = prepared.second
+            originalQueue = snapshotTracks
             currentOrderMode = mode
             knownTracks.clear()
-            tracks.forEach { track ->
+            snapshotTracks.forEach { track ->
                 knownTracks[track.fileId.toString()] = track
             }
-            val orderedTracks = when (mode) {
-                PlayOrderMode.SEQUENTIAL -> tracks
-                PlayOrderMode.SHUFFLE -> {
-                    val selected = tracks[safeStartIndex]
-                    val remaining = tracks.filterIndexed { index, _ -> index != safeStartIndex }
-                    listOf(selected) + remaining.shuffled()
-                }
-                PlayOrderMode.SMART_PICK -> {
-                    val selected = tracks[safeStartIndex]
-                    val remaining = tracks.filterIndexed { index, _ -> index != safeStartIndex }
-                    val signals = playEventDao.getSmartPickSignals()
-                    listOf(selected) + smartQueueRanker.rank(remaining, signals)
-                }
-            }
-            val start = if (mode == PlayOrderMode.SEQUENTIAL) safeStartIndex else 0
             if (isManualSelection) controller.markManualSelection()
             controller.shuffleModeEnabled = false
-            controller.setMediaItems(orderedTracks.map { track -> track.toMediaItem() }, start, 0L)
+            controller.setMediaItems(mediaItems, start, 0L)
             controller.prepare()
             controller.play()
             refreshState(controller, rebuildQueue = true)
@@ -148,16 +181,20 @@ class PlayerGatewayImpl @Inject constructor(
 
     override suspend fun playRandom(tracks: List<TrackSummary>, smartPick: Boolean) {
         if (tracks.isEmpty()) return
+        val snapshotTracks = tracks.toList()
         val mode = if (smartPick) PlayOrderMode.SMART_PICK else PlayOrderMode.SHUFFLE
-        val startIndex = if (smartPick) {
-            val signals = playEventDao.getSmartPickSignals()
-            val topTrack = smartQueueRanker.rank(tracks, signals).firstOrNull() ?: tracks.first()
-            tracks.indexOfFirst { it.fileId == topTrack.fileId }.coerceAtLeast(0)
-        } else {
-            Random.nextInt(tracks.size)
+        val startIndex = withContext(Dispatchers.Default) {
+            if (smartPick) {
+                val signals = playEventDao.getSmartPickSignals()
+                val topTrack = smartQueueRanker.rank(snapshotTracks, signals).firstOrNull()
+                    ?: snapshotTracks.first()
+                snapshotTracks.indexOfFirst { it.fileId == topTrack.fileId }.coerceAtLeast(0)
+            } else {
+                Random.nextInt(snapshotTracks.size)
+            }
         }
         playTracks(
-            tracks = tracks,
+            tracks = snapshotTracks,
             startIndex = startIndex,
             isManualSelection = false,
             orderMode = mode
@@ -396,37 +433,49 @@ class PlayerGatewayImpl @Inject constructor(
         val visibleQueue = buildQueue(controller, count)
         val currentTrack = visibleQueue.getOrNull(currentIdx) ?: return
         val currentFileId = currentTrack.fileId
+        val originalSnapshot = originalQueue.toList()
         if (mode == PlayOrderMode.SEQUENTIAL) {
-            val originalIndex = originalQueue.indexOfFirst { it.fileId == currentFileId }
+            val originalIndex = originalSnapshot.indexOfFirst { it.fileId == currentFileId }
             if (originalIndex < 0) return
+            val before = originalSnapshot.subList(0, originalIndex)
+            val after = originalSnapshot.subList(originalIndex + 1, originalSnapshot.size)
+            val items = withContext(Dispatchers.Default) {
+                val beforeItems = before.map { track -> track.toMediaItem() }
+                val afterItems = after.map { track -> track.toMediaItem() }
+                beforeItems to afterItems
+            }
             if (currentIdx + 1 < count) controller.removeMediaItems(currentIdx + 1, count)
             if (currentIdx > 0) controller.removeMediaItems(0, currentIdx)
-            val before = originalQueue.subList(0, originalIndex)
-            val after = originalQueue.subList(originalIndex + 1, originalQueue.size)
+            val beforeItems = items.first
+            val afterItems = items.second
             if (before.isNotEmpty()) {
-                controller.addMediaItems(0, before.map { it.toMediaItem() })
+                controller.addMediaItems(0, beforeItems)
             }
             if (after.isNotEmpty()) {
-                controller.addMediaItems(after.map { it.toMediaItem() })
+                controller.addMediaItems(afterItems)
             }
             return
         }
         if (currentIdx > 0) controller.removeMediaItems(0, currentIdx)
         val remainingCount = controller.mediaItemCount
         if (remainingCount > 1) controller.removeMediaItems(1, remainingCount)
-        val candidates = originalQueue.filter { it.fileId != currentFileId }
+        val candidates = originalSnapshot.filter { it.fileId != currentFileId }
         if (candidates.isEmpty()) return
-        val ordered = when (mode) {
-            PlayOrderMode.SHUFFLE -> candidates.shuffled()
-            PlayOrderMode.SMART_PICK -> {
-                val signals = playEventDao.getSmartPickSignals()
-                smartQueueRanker.rank(candidates, signals)
+        val ordered = withContext(Dispatchers.Default) {
+            val orderedTracks = when (mode) {
+                PlayOrderMode.SHUFFLE -> candidates.shuffled()
+                PlayOrderMode.SMART_PICK -> {
+                    val signals = playEventDao.getSmartPickSignals()
+                    smartQueueRanker.rank(candidates, signals)
+                }
+                PlayOrderMode.SEQUENTIAL -> emptyList()
             }
-            PlayOrderMode.SEQUENTIAL -> emptyList()
+            orderedTracks to orderedTracks.map { track -> track.toMediaItem() }
         }
-        if (ordered.isNotEmpty()) {
-            ordered.forEach { track -> knownTracks[track.fileId.toString()] = track }
-            controller.addMediaItems(ordered.map { it.toMediaItem() })
+        val orderedTracks = ordered.first
+        if (orderedTracks.isNotEmpty()) {
+            orderedTracks.forEach { track -> knownTracks[track.fileId.toString()] = track }
+            controller.addMediaItems(ordered.second)
         }
     }
 
