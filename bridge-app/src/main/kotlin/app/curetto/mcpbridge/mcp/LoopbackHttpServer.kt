@@ -42,7 +42,7 @@ class LoopbackHttpServer(
     @Throws(IOException::class)
     fun start() {
         if (running) return
-        val socket = ServerSocket(port, 50, InetAddress.getLoopbackAddress())
+        val socket = ServerSocket(port, 50, LOOPBACK_BIND_ADDRESS)
         serverSocket = socket
         running = true
         acceptThread = Thread({ acceptLoop(socket) }, "curetto-bridge-http").apply {
@@ -338,6 +338,9 @@ class LoopbackHttpServer(
     }.toString()
 
     private companion object {
+        // Android's InetAddress.getLoopbackAddress() returns IPv6 ::1, while clients connect to
+        // 127.0.0.1, so bind explicitly to the IPv4 loopback address.
+        private val LOOPBACK_BIND_ADDRESS = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
         const val PATH_HEALTH = "/health"
         const val PATH_MCP = "/mcp"
         const val HEADER_AUTHORIZATION = "authorization"
