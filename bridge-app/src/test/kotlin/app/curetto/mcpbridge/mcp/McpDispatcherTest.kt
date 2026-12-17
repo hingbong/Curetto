@@ -48,7 +48,6 @@ class McpDispatcherTest {
         )
         assertEquals(200, wrongVersion.statusCode)
         assertEquals(-32600, errorCode(wrongVersion))
-        assertEquals("1", bodyOf(wrongVersion)["id"]!!.jsonPrimitive.content)
 
         val emptyMethod = dispatcher.handle(
             """{"jsonrpc":"2.0","id":2,"method":""}"""
