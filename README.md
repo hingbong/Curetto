@@ -14,37 +14,33 @@ loopback-only MCP endpoint for Open Minis so AI can fill in Japanese sort-key re
 ./gradlew assembleRelease
 ```
 
-The project targets Android 17 (API 37 with minor platform 2 for Compose 1.13) and
-minimum API 29. The Gradle wrapper pins 9.9.4 (above the 9.6.0 minimum required by
-AGP 9.5.1), and builds Kotlin through AGP's built-in Kotlin support; annotations are
-processed exclusively with KSP.
+The project targets Android 17 (API 37) with minimum API 29. Kotlin is built through AGP's
+built-in Kotlin support, and annotations are processed exclusively with KSP. Dependency
+versions are managed in `gradle/libs.versions.toml`.
 
-CI runs the four commands above on `ubuntu-latest` with JDK 21 and the Android 37.2
-platform, and is the authoritative build/test environment.
+CI runs the same checks on `ubuntu-latest` and is the authoritative build/test environment.
+It runs on pushes to `main` and manual dispatches.
 
-Release signing is configured through GitHub Actions secrets or repository variables
+Release signing uses GitHub Actions secrets or repository variables
 `APK_SIGN_KEYSTORE_BASE64` (the one-line base64 of the JKS keystore),
-`APK_SIGN_KEYSTORE_PASSWORD`, `APK_SIGN_KEY_ALIAS`, and `APK_SIGN_KEY_PASSWORD`. CI
-exports them to Gradle as `CURETTO_KEYSTORE_PATH`, `CURETTO_KEYSTORE_PASSWORD`,
-`CURETTO_KEYSTORE_ALIAS`, and `CURETTO_KEYSTORE_KEY_PASSWORD`. Both `:app` and
-`:bridge-app` read that same configuration, so the signature-protected sort-key provider
+`APK_SIGN_KEYSTORE_PASSWORD`, `APK_SIGN_KEY_ALIAS`, and `APK_SIGN_KEY_PASSWORD`. Both `:app`
+and `:bridge-app` share this configuration, so the signature-protected sort-key provider
 stays accessible. Without a configured release keystore, both release APKs fall back to
 the shared debug keystore for personal sideload. On pushes to `main`, CI publishes both
-APKs to the fixed `curetto-latest` GitHub Release and replaces its old assets on every
-build (the build/publish handoff artifact is retained for 1 day only). Pull-request runs
-are verification-only and publish nothing.
+APKs to the fixed `curetto-latest` GitHub Release, replacing its assets on every build;
+the build/publish handoff artifact is kept for one day.
 
 ## Modules
 
 | Module | Responsibility |
 |---|---|
 | `:core:model` | Pure-JVM domain models and repository/gateway contracts |
-| `:core:database` | Room 3 (`androidx.room3`) schema, DAOs, preset filter seeding |
+| `:core:database` | Room schema, DAOs and preset filter seeding |
 | `:core:datastore` | Split Preferences DataStore files: user preferences vs device state |
 | `:core:scanner` | MediaStore scanning, pure-Kotlin tag parsing, fingerprints, filters, playlists, backup |
 | `:core:playback` | `MediaLibraryService`, ExoPlayer, `PlayerGateway`, play-event tracking, sleep timer |
 | `:core:stats` | Listening statistics, recap aggregation and Hi-Res accounting |
-| `:core:designsystem` | Material 3 Expressive theme, artwork color extraction, Coil 3 artwork loading, shared UI |
+| `:core:designsystem` | Material 3 Expressive theme, artwork color extraction and loading, shared UI |
 | `:feature:library` | Library tabs, fast index, detail screens, playlist editing, filtered-track audit entry |
 | `:feature:player` | Floating mini player and full Now Playing screen |
 | `:feature:stats` | Period recap cards, top lists and the 9:16 shareable poster |
@@ -57,12 +53,9 @@ capabilities are injected through interfaces declared in `:core:model`.
 
 ## Adaptive layout
 
-The app shell uses `NavigationSuiteScaffold` for the three top-level destinations and
-`NavDisplay` from Navigation 3 for secondary routes. `rememberListDetailSceneStrategy`
-arranges the library root and its album/artist/folder/playlist details in the Material 3
-`ListDetailPaneScaffold`, so expanded windows show the list and detail side by side while
-compact windows fall back to a single pane. Album and artist grids use
-`GridCells.Adaptive` sized from the user's `GridDensity` preference.
+The app shell uses `NavigationSuiteScaffold` for top-level destinations and a list-detail
+layout for library details, collapsing to a single pane on compact windows. Album and
+artist grids use `GridCells.Adaptive` sized from the user's `GridDensity` preference.
 
 ## Playback and privacy notes
 
@@ -96,10 +89,3 @@ compact windows fall back to a single pane. Album and artist grids use
   device transfer. Only `curetto.db` and `user_preferences.preferences_pb` are included.
   On first launch after a restore, the device-instance guard clears stale physical
   track rows while keeping play events, playlists, rules and overrides.
-
-## Tooling versions
-
-The module version catalog lives at `gradle/libs.versions.toml`. Key versions:
-Gradle 9.9.4, AGP 9.5.1, Kotlin 2.5.0, KSP 2.3.15, Compose BOM 2026.12.00,
-Material3 1.5.0, Navigation 3 1.2.2, Room 3.0.3, Media3 1.11.1, Hilt 2.61,
-Coil 3.7.0.
