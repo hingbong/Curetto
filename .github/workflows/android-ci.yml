@@ -4,9 +4,6 @@ on:
   push:
     branches:
       - main
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
@@ -112,7 +109,7 @@ jobs:
           if-no-files-found: error
 
   # Publishing needs a write token, so it is a separate job with its own narrow grant;
-  # the build job - and every PR run - only ever sees a read token.
+  # the build job only ever sees a read token.
   publish:
     if: github.ref == 'refs/heads/main'
     needs: build
