@@ -270,7 +270,10 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
                         key = NowPlayingKey,
                         contentKey = NOW_PLAYING_CONTENT_KEY
                     ) {
-                        NowPlayingScreen(onCollapse = collapseNowPlaying)
+                        NowPlayingScreen(
+                            onCollapse = collapseNowPlaying,
+                            isPresented = nowPlaying
+                        )
                     }
                 }
                 val libraryEntries = rememberDecoratedEntries(
@@ -329,7 +332,11 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
                     modifier = Modifier.align(Alignment.BottomCenter)
                 ) {
                     MiniPlayer(
-                        onExpand = { activeBackStack.add(NowPlayingKey) },
+                        onExpand = {
+                            if (activeBackStack.lastOrNull() !is NowPlayingKey) {
+                                activeBackStack.add(NowPlayingKey)
+                            }
+                        },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                     )
                 }

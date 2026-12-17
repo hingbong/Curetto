@@ -89,6 +89,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.component.HiResBadge
@@ -119,7 +121,11 @@ import kotlinx.coroutines.withContext
  * NowPlayingKey; the collapse button calls [onCollapse].
  */
 @Composable
-fun NowPlayingScreen(onCollapse: () -> Unit, modifier: Modifier = Modifier) {
+fun NowPlayingScreen(
+    onCollapse: () -> Unit,
+    modifier: Modifier = Modifier,
+    isPresented: Boolean = true
+) {
     val viewModel: NowPlayingViewModel = hiltViewModel()
     val state by viewModel.playbackState.collectAsStateWithLifecycle()
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
@@ -132,6 +138,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit, modifier: Modifier = Modifier) {
         NowPlayingContent(
             state = state,
             lyrics = lyrics,
+            isPresented = isPresented,
             onCollapse = onCollapse,
             trackDetail = trackDetail,
             onOpenTrackDetail = viewModel::openTrackDetail,
@@ -156,6 +163,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit, modifier: Modifier = Modifier) {
 private fun NowPlayingContent(
     state: PlaybackState,
     lyrics: List<LrcLine>,
+    isPresented: Boolean,
     trackDetail: TrackDetail?,
     onCollapse: () -> Unit,
     onOpenTrackDetail: () -> Unit,
@@ -210,6 +218,7 @@ private fun NowPlayingContent(
     }
     val collapseDrag = rememberCollapseDragState(
         enabled = track != null && !isLyricsExpanded,
+        isPresented = isPresented,
         onCollapse = onCollapse
     )
     LaunchedEffect(isLyricsExpanded) {
@@ -224,6 +233,13 @@ private fun NowPlayingContent(
         label = "nowPlayingMode",
         modifier = modifier
             .fillMaxSize()
+            .graphicsLayer {
+                translationY = if (track != null && !isLyricsExpanded) {
+                    collapseDrag.offset.value
+                } else {
+                    0f
+                }
+            }
             .background(backgroundBrush)
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) { showLyrics ->
@@ -246,11 +262,7 @@ private fun NowPlayingContent(
                 onOpenQueue = { showQueue = true }
             )
         } else {
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { translationY = collapseDrag.offset.value }
-            ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val artworkMaxSize = if (maxHeight < 760.dp) {
                     248.dp
                 } else if (maxHeight < 840.dp) {
@@ -544,19 +556,36 @@ private class CollapseDragState(
  * The page follows the finger, then either collapses at [onCollapse] or springs back.
  */
 @Composable
-private fun rememberCollapseDragState(enabled: Boolean, onCollapse: () -> Unit): CollapseDragState {
+private fun rememberCollapseDragState(
+    enabled: Boolean,
+    isPresented: Boolean,
+    onCollapse: () -> Unit
+): CollapseDragState {
     val offset = remember { Animatable(0f) }
+    var isCollapsing by remember { mutableStateOf(false) }
     val currentOnCollapse by rememberUpdatedState(onCollapse)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
     val density = LocalDensity.current
     val touchSlop = LocalViewConfiguration.current.touchSlop
     val collapseThreshold = with(density) { 120.dp.toPx() }
     val flingThreshold = with(density) { 600.dp.toPx() }
 
     LaunchedEffect(enabled) {
-        if (!enabled) offset.snapTo(0f)
+        if (!enabled) {
+            isCollapsing = false
+            offset.snapTo(0f)
+        }
     }
 
-    val modifier = if (!enabled) {
+    LaunchedEffect(isPresented, lifecycleState) {
+        if (isPresented && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)) {
+            isCollapsing = false
+            offset.snapTo(0f)
+        }
+    }
+
+    val modifier = if (!enabled || !isPresented || isCollapsing) {
         Modifier
     } else {
         Modifier.pointerInput(collapseThreshold, flingThreshold, touchSlop) {
@@ -609,6 +638,7 @@ private fun rememberCollapseDragState(enabled: Boolean, onCollapse: () -> Unit):
 
                         if (dragging) {
                             if (dragOffset >= collapseThreshold || velocityY >= flingThreshold) {
+                                isCollapsing = true
                                 currentOnCollapse()
                             } else {
                                 launch {
