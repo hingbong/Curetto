@@ -89,6 +89,28 @@ internal fun GridDensity.gridCellMinSize(): Dp = when (this) {
     GridDensity.RELAXED -> 220.dp
 }
 
+private data class LibraryGridMetrics(
+    val contentPadding: PaddingValues,
+    val spacing: Dp,
+    val cardPadding: PaddingValues,
+    val artistCardPadding: PaddingValues
+)
+
+private fun GridDensity.gridMetrics(): LibraryGridMetrics = when (this) {
+    GridDensity.COMPACT -> LibraryGridMetrics(
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 96.dp),
+        spacing = 8.dp,
+        cardPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        artistCardPadding = PaddingValues(8.dp)
+    )
+    GridDensity.STANDARD, GridDensity.RELAXED -> LibraryGridMetrics(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+        spacing = 12.dp,
+        cardPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        artistCardPadding = PaddingValues(12.dp)
+    )
+}
+
 @Composable
 internal fun EmptyTabMessage(text: String, modifier: Modifier = Modifier) {
     Box(
@@ -417,12 +439,14 @@ internal fun AlbumsTab(
     albums: List<AlbumSummary>,
     query: String,
     gridMinSize: Dp,
+    gridDensity: GridDensity,
     sortField: AlbumSortField,
     sortDirection: SortDirection,
     onSortSelect: (AlbumSortField) -> Unit,
     onOpenAlbum: (String) -> Unit
 ) {
     val gridState = rememberLazyGridState()
+    val gridMetrics = gridDensity.gridMetrics()
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -453,17 +477,16 @@ internal fun AlbumsTab(
                 state = gridState,
                 columns = GridCells.Adaptive(minSize = gridMinSize),
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 8.dp,
-                    bottom = 96.dp
-                ),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentPadding = gridMetrics.contentPadding,
+                horizontalArrangement = Arrangement.spacedBy(gridMetrics.spacing),
+                verticalArrangement = Arrangement.spacedBy(gridMetrics.spacing)
             ) {
                 gridItems(items = albums, key = { it.albumKey }) { album ->
-                    AlbumCard(album = album, onClick = { onOpenAlbum(album.albumKey) })
+                    AlbumCard(
+                        album = album,
+                        contentPadding = gridMetrics.cardPadding,
+                        onClick = { onOpenAlbum(album.albumKey) }
+                    )
                 }
             }
         }
@@ -471,7 +494,11 @@ internal fun AlbumsTab(
 }
 
 @Composable
-private fun AlbumCard(album: AlbumSummary, onClick: () -> Unit) {
+private fun AlbumCard(
+    album: AlbumSummary,
+    contentPadding: PaddingValues,
+    onClick: () -> Unit
+) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -486,7 +513,7 @@ private fun AlbumCard(album: AlbumSummary, onClick: () -> Unit) {
                     .fillMaxWidth()
                     .aspectRatio(1f)
             )
-            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Column(modifier = Modifier.padding(contentPadding)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = album.albumName,
@@ -528,12 +555,14 @@ internal fun ArtistsTab(
     artists: List<ArtistSummary>,
     query: String,
     gridMinSize: Dp,
+    gridDensity: GridDensity,
     sortField: ArtistSortField,
     sortDirection: SortDirection,
     onSortSelect: (ArtistSortField) -> Unit,
     onOpenArtist: (String) -> Unit
 ) {
     val gridState = rememberLazyGridState()
+    val gridMetrics = gridDensity.gridMetrics()
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -564,17 +593,16 @@ internal fun ArtistsTab(
                 state = gridState,
                 columns = GridCells.Adaptive(minSize = gridMinSize),
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 8.dp,
-                    bottom = 96.dp
-                ),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentPadding = gridMetrics.contentPadding,
+                horizontalArrangement = Arrangement.spacedBy(gridMetrics.spacing),
+                verticalArrangement = Arrangement.spacedBy(gridMetrics.spacing)
             ) {
                 gridItems(items = artists, key = { it.name }) { artist ->
-                    ArtistCard(artist = artist, onClick = { onOpenArtist(artist.name) })
+                    ArtistCard(
+                        artist = artist,
+                        contentPadding = gridMetrics.artistCardPadding,
+                        onClick = { onOpenArtist(artist.name) }
+                    )
                 }
             }
         }
@@ -582,14 +610,18 @@ internal fun ArtistsTab(
 }
 
 @Composable
-private fun ArtistCard(artist: ArtistSummary, onClick: () -> Unit) {
+private fun ArtistCard(
+    artist: ArtistSummary,
+    contentPadding: PaddingValues,
+    onClick: () -> Unit
+) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(contentPadding),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             CurettoArtwork(
@@ -694,6 +726,7 @@ internal fun PlaylistsTab(
     playlists: List<PlaylistSummary>,
     query: String,
     gridMinSize: Dp,
+    gridDensity: GridDensity,
     sortField: PlaylistSortField,
     sortDirection: SortDirection,
     onSortSelect: (PlaylistSortField) -> Unit,
@@ -702,6 +735,7 @@ internal fun PlaylistsTab(
 ) {
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
     val gridState = rememberLazyGridState()
+    val gridMetrics = gridDensity.gridMetrics()
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -737,17 +771,16 @@ internal fun PlaylistsTab(
                 state = gridState,
                 columns = GridCells.Adaptive(minSize = gridMinSize),
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 8.dp,
-                    bottom = 96.dp
-                ),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentPadding = gridMetrics.contentPadding,
+                horizontalArrangement = Arrangement.spacedBy(gridMetrics.spacing),
+                verticalArrangement = Arrangement.spacedBy(gridMetrics.spacing)
             ) {
                 gridItems(items = playlists, key = { it.id }) { playlist ->
-                    PlaylistCard(playlist = playlist, onClick = { onOpenPlaylist(playlist.id) })
+                    PlaylistCard(
+                        playlist = playlist,
+                        contentPadding = gridMetrics.cardPadding,
+                        onClick = { onOpenPlaylist(playlist.id) }
+                    )
                 }
             }
         }
@@ -764,7 +797,11 @@ internal fun PlaylistsTab(
 }
 
 @Composable
-private fun PlaylistCard(playlist: PlaylistSummary, onClick: () -> Unit) {
+private fun PlaylistCard(
+    playlist: PlaylistSummary,
+    contentPadding: PaddingValues,
+    onClick: () -> Unit
+) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -779,7 +816,7 @@ private fun PlaylistCard(playlist: PlaylistSummary, onClick: () -> Unit) {
                     .fillMaxWidth()
                     .aspectRatio(1f)
             )
-            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Column(modifier = Modifier.padding(contentPadding)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.QueueMusic,

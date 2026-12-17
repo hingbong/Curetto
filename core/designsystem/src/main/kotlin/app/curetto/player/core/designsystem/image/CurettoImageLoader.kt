@@ -4,7 +4,6 @@ import android.content.Context
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.memoryCacheMaxSizePercentWhileInBackground
-import coil3.request.crossfade
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -15,6 +14,9 @@ import javax.inject.Singleton
 /**
  * Builds the Curetto Coil loader. The loader has no disk cache: artwork lives in the audio file
  * and is memory-cached per album and size only.
+ *
+ * Crossfade stays off globally. Compose recreates an AsyncImage request when a cover scrolls back
+ * into view, and fading in a memory-cache hit makes lists and detail pages flash their placeholder.
  */
 object CurettoImageLoader {
     @JvmStatic
@@ -27,7 +29,6 @@ object CurettoImageLoader {
             }
             // Release artwork memory when the app goes to the background (Android 17 memory cap).
             .memoryCacheMaxSizePercentWhileInBackground(0.2)
-            .crossfade(true)
             .build()
     }
 

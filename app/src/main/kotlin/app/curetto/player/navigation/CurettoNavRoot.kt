@@ -266,7 +266,10 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
                             onBack = { settingsBackStack.removeLastOrNull() }
                         )
                     }
-                    entry<NowPlayingKey> {
+                    entry(
+                        key = NowPlayingKey,
+                        contentKey = NOW_PLAYING_CONTENT_KEY
+                    ) {
                         NowPlayingScreen(onCollapse = collapseNowPlaying)
                     }
                 }
@@ -301,13 +304,19 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
                         SinglePaneSceneStrategy<NavKey>()
                     ),
                     transitionSpec = {
-                        if (targetState.endsAtRootDestination()) {
-                            tabSwitchTransition()
-                        } else {
-                            pushTransition()
+                        when {
+                            targetState.showsNowPlaying() -> nowPlayingEnterTransition()
+                            targetState.endsAtRootDestination() -> tabSwitchTransition()
+                            else -> pushTransition()
                         }
                     },
-                    popTransitionSpec = { popTransition() },
+                    popTransitionSpec = {
+                        if (initialState.showsNowPlaying()) {
+                            nowPlayingExitTransition()
+                        } else {
+                            popTransition()
+                        }
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -338,6 +347,7 @@ private enum class RootDestination {
 private const val LIBRARY_ROOT_CONTENT_KEY = "root:library"
 private const val STATS_ROOT_CONTENT_KEY = "root:stats"
 private const val SETTINGS_ROOT_CONTENT_KEY = "root:settings"
+private const val NOW_PLAYING_CONTENT_KEY = "player:now-playing"
 
 private val ROOT_CONTENT_KEYS: Set<Any> = setOf(
     LIBRARY_ROOT_CONTENT_KEY,
@@ -379,8 +389,20 @@ private fun Scene<NavKey>.endsAtRootDestination(): Boolean {
     return contentKey in ROOT_CONTENT_KEYS
 }
 
+private fun Scene<NavKey>.showsNowPlaying(): Boolean =
+    entries.any { it.contentKey == NOW_PLAYING_CONTENT_KEY }
+
 private fun AnimatedContentTransitionScope<Scene<NavKey>>.tabSwitchTransition(): ContentTransform =
     fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+
+private fun nowPlayingEnterTransition(): ContentTransform = (
+    slideInVertically(tween(320)) { fullHeight -> fullHeight } + fadeIn(tween(220))
+    ) togetherWith fadeOut(tween(160))
+
+private fun nowPlayingExitTransition(): ContentTransform =
+    fadeIn(tween(220)) togetherWith (
+        slideOutVertically(tween(320)) { fullHeight -> fullHeight } + fadeOut(tween(160))
+        )
 
 private fun AnimatedContentTransitionScope<Scene<NavKey>>.pushTransition(): ContentTransform = (
     slideIntoContainer(

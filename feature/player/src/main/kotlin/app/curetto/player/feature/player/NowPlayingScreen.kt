@@ -1,5 +1,6 @@
 package app.curetto.player.feature.player
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -7,6 +8,9 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -208,14 +212,22 @@ private fun NowPlayingContent(
         enabled = track != null && !isLyricsExpanded,
         onCollapse = onCollapse
     )
+    LaunchedEffect(isLyricsExpanded) {
+        if (isLyricsExpanded) collapseDrag.offset.snapTo(0f)
+    }
 
-    Box(
+    AnimatedContent(
+        targetState = track != null && isLyricsExpanded,
+        transitionSpec = {
+            fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+        },
+        label = "nowPlayingMode",
         modifier = modifier
             .fillMaxSize()
             .background(backgroundBrush)
             .windowInsetsPadding(WindowInsets.safeDrawing)
-    ) {
-        if (track != null && isLyricsExpanded) {
+    ) { showLyrics ->
+        if (showLyrics && track != null) {
             ExpandedLyricsContent(
                 state = state,
                 track = track,

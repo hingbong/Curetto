@@ -6,6 +6,11 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -173,105 +178,118 @@ fun LibraryScreen(
                             .padding(16.dp)
                     )
                 } else {
-                    when (selectedTab) {
-                        LibraryTab.SONGS -> tabStateHolder.SaveableStateProvider(
-                            LibraryTab.SONGS.name
-                        ) {
-                            val tracks by viewModel.tracks.collectAsStateWithLifecycle()
-                            SongsTab(
-                                tracks = tracks,
-                                query = query,
-                                currentPlayingFileId = currentPlayingFileId,
-                                locateRequest = locateRequest,
-                                onLocateConsumed = viewModel::consumeLocateRequest,
-                                onPlay = viewModel::playAt,
-                                onPlayAll = viewModel::playAll,
-                                onPlayRandom = { viewModel.playRandom(smartPick = false) },
-                                onSmartPick = { viewModel.playRandom(smartPick = true) },
-                                sortField = preferences.trackSortField,
-                                sortDirection = preferences.trackSortDirection,
-                                onSortSelect = viewModel::setTrackSort,
-                                onEnqueueNext = viewModel::enqueueNext,
-                                onAddToPlaylist = { track -> addToPlaylistTarget = track }
-                            )
-                        }
-                        LibraryTab.ALBUMS -> tabStateHolder.SaveableStateProvider(
-                            LibraryTab.ALBUMS.name
-                        ) {
-                            val albums by viewModel.albums.collectAsStateWithLifecycle()
-                            AlbumsTab(
-                                albums = albums,
-                                query = query,
-                                gridMinSize = gridMinSize,
-                                sortField = preferences.albumSortField,
-                                sortDirection = preferences.albumSortDirection,
-                                onSortSelect = viewModel::setAlbumSort,
-                                onOpenAlbum = onOpenAlbum
-                            )
-                        }
-                        LibraryTab.ARTISTS -> tabStateHolder.SaveableStateProvider(
-                            LibraryTab.ARTISTS.name
-                        ) {
-                            val artists by viewModel.artists.collectAsStateWithLifecycle()
-                            ArtistsTab(
-                                artists = artists,
-                                query = query,
-                                gridMinSize = gridMinSize,
-                                sortField = preferences.artistSortField,
-                                sortDirection = preferences.artistSortDirection,
-                                onSortSelect = viewModel::setArtistSort,
-                                onOpenArtist = onOpenArtist
-                            )
-                        }
-                        LibraryTab.ALBUM_ARTISTS -> tabStateHolder.SaveableStateProvider(
-                            LibraryTab.ALBUM_ARTISTS.name
-                        ) {
-                            val artists by viewModel.albumArtists.collectAsStateWithLifecycle()
-                            ArtistsTab(
-                                artists = artists,
-                                query = query,
-                                gridMinSize = gridMinSize,
-                                sortField = preferences.artistSortField,
-                                sortDirection = preferences.artistSortDirection,
-                                onSortSelect = viewModel::setArtistSort,
-                                onOpenArtist = onOpenArtist
-                            )
-                        }
-                        LibraryTab.FOLDERS -> tabStateHolder.SaveableStateProvider(
-                            LibraryTab.FOLDERS.name
-                        ) {
-                            val folders by viewModel.folders.collectAsStateWithLifecycle()
-                            FoldersTab(
-                                folders = folders,
-                                query = query,
-                                onOpenFolder = onOpenFolder
-                            )
-                        }
-                        LibraryTab.PLAYLISTS -> tabStateHolder.SaveableStateProvider(
-                            LibraryTab.PLAYLISTS.name
-                        ) {
-                            val playlists by viewModel.playlists.collectAsStateWithLifecycle()
-                            PlaylistsTab(
-                                playlists = playlists,
-                                query = query,
-                                gridMinSize = gridMinSize,
-                                sortField = preferences.playlistSortField,
-                                sortDirection = preferences.playlistSortDirection,
-                                onSortSelect = viewModel::setPlaylistSort,
-                                onOpenPlaylist = onOpenPlaylist,
-                                onCreatePlaylist = viewModel::createPlaylist
-                            )
-                        }
-                        LibraryTab.GENRES -> tabStateHolder.SaveableStateProvider(
-                            LibraryTab.GENRES.name
-                        ) {
-                            val genres by viewModel.genres.collectAsStateWithLifecycle()
-                            GenresTab(
-                                genres = genres,
-                                query = query,
-                                allTracks = allTracks,
-                                onPlayTracks = viewModel::playTracks
-                            )
+                    AnimatedContent(
+                        targetState = selectedTab,
+                        transitionSpec = {
+                            fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                        },
+                        label = "libraryTab",
+                        modifier = Modifier.fillMaxSize()
+                    ) { targetTab ->
+                        when (targetTab) {
+                            LibraryTab.SONGS -> tabStateHolder.SaveableStateProvider(
+                                targetTab.name
+                            ) {
+                                val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+                                SongsTab(
+                                    tracks = tracks,
+                                    query = query,
+                                    currentPlayingFileId = currentPlayingFileId,
+                                    locateRequest = locateRequest,
+                                    onLocateConsumed = viewModel::consumeLocateRequest,
+                                    onPlay = viewModel::playAt,
+                                    onPlayAll = viewModel::playAll,
+                                    onPlayRandom = { viewModel.playRandom(smartPick = false) },
+                                    onSmartPick = { viewModel.playRandom(smartPick = true) },
+                                    sortField = preferences.trackSortField,
+                                    sortDirection = preferences.trackSortDirection,
+                                    onSortSelect = viewModel::setTrackSort,
+                                    onEnqueueNext = viewModel::enqueueNext,
+                                    onAddToPlaylist = { track -> addToPlaylistTarget = track }
+                                )
+                            }
+                            LibraryTab.ALBUMS -> tabStateHolder.SaveableStateProvider(
+                                targetTab.name
+                            ) {
+                                val albums by viewModel.albums.collectAsStateWithLifecycle()
+                                AlbumsTab(
+                                    albums = albums,
+                                    query = query,
+                                    gridMinSize = gridMinSize,
+                                    gridDensity = preferences.gridDensity,
+                                    sortField = preferences.albumSortField,
+                                    sortDirection = preferences.albumSortDirection,
+                                    onSortSelect = viewModel::setAlbumSort,
+                                    onOpenAlbum = onOpenAlbum
+                                )
+                            }
+                            LibraryTab.ARTISTS -> tabStateHolder.SaveableStateProvider(
+                                targetTab.name
+                            ) {
+                                val artists by viewModel.artists.collectAsStateWithLifecycle()
+                                ArtistsTab(
+                                    artists = artists,
+                                    query = query,
+                                    gridMinSize = gridMinSize,
+                                    gridDensity = preferences.gridDensity,
+                                    sortField = preferences.artistSortField,
+                                    sortDirection = preferences.artistSortDirection,
+                                    onSortSelect = viewModel::setArtistSort,
+                                    onOpenArtist = onOpenArtist
+                                )
+                            }
+                            LibraryTab.ALBUM_ARTISTS -> tabStateHolder.SaveableStateProvider(
+                                targetTab.name
+                            ) {
+                                val artists by viewModel.albumArtists.collectAsStateWithLifecycle()
+                                ArtistsTab(
+                                    artists = artists,
+                                    query = query,
+                                    gridMinSize = gridMinSize,
+                                    gridDensity = preferences.gridDensity,
+                                    sortField = preferences.artistSortField,
+                                    sortDirection = preferences.artistSortDirection,
+                                    onSortSelect = viewModel::setArtistSort,
+                                    onOpenArtist = onOpenArtist
+                                )
+                            }
+                            LibraryTab.FOLDERS -> tabStateHolder.SaveableStateProvider(
+                                targetTab.name
+                            ) {
+                                val folders by viewModel.folders.collectAsStateWithLifecycle()
+                                FoldersTab(
+                                    folders = folders,
+                                    query = query,
+                                    onOpenFolder = onOpenFolder
+                                )
+                            }
+                            LibraryTab.PLAYLISTS -> tabStateHolder.SaveableStateProvider(
+                                targetTab.name
+                            ) {
+                                val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+                                PlaylistsTab(
+                                    playlists = playlists,
+                                    query = query,
+                                    gridMinSize = gridMinSize,
+                                    gridDensity = preferences.gridDensity,
+                                    sortField = preferences.playlistSortField,
+                                    sortDirection = preferences.playlistSortDirection,
+                                    onSortSelect = viewModel::setPlaylistSort,
+                                    onOpenPlaylist = onOpenPlaylist,
+                                    onCreatePlaylist = viewModel::createPlaylist
+                                )
+                            }
+                            LibraryTab.GENRES -> tabStateHolder.SaveableStateProvider(
+                                targetTab.name
+                            ) {
+                                val genres by viewModel.genres.collectAsStateWithLifecycle()
+                                GenresTab(
+                                    genres = genres,
+                                    query = query,
+                                    allTracks = allTracks,
+                                    onPlayTracks = viewModel::playTracks
+                                )
+                            }
                         }
                     }
                 }
