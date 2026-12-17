@@ -68,6 +68,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -246,7 +247,9 @@ private fun NowPlayingContent(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationY = if (track != null && !isLyricsExpanded) {
+                    translationY = if (track != null && !isLyricsExpanded &&
+                        !(isPresented && collapseDrag.isCollapsing)
+                    ) {
                         collapseDrag.offset.value
                     } else {
                         0f
@@ -568,8 +571,13 @@ private class CollapseDragState(
     val modifier: Modifier,
     val hostModifier: Modifier,
     val topBarModifier: Modifier,
-    val artworkModifier: Modifier
-)
+    val artworkModifier: Modifier,
+    private val isCollapsingState: State<Boolean>
+) {
+    // Exposed as state so the draw-time offset check reacts without recomposing the screen.
+    val isCollapsing: Boolean
+        get() = isCollapsingState.value
+}
 
 /**
  * Resolves drag handles in the coordinate space of the fixed host. The stored [LayoutCoordinates]
@@ -620,7 +628,8 @@ private fun rememberCollapseDragState(
 ): CollapseDragState {
     val offset = remember { Animatable(0f) }
     val bounds = remember { CollapseDragBounds() }
-    var isCollapsing by remember { mutableStateOf(false) }
+    val isCollapsingState = remember { mutableStateOf(false) }
+    var isCollapsing by isCollapsingState
     val currentOnCollapse by rememberUpdatedState(onCollapse)
     val currentIsPresented by rememberUpdatedState(isPresented)
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -632,15 +641,15 @@ private fun rememberCollapseDragState(
 
     LaunchedEffect(enabled) {
         if (!enabled) {
-            isCollapsing = false
             offset.snapTo(0f)
+            isCollapsing = false
         }
     }
 
     LaunchedEffect(isPresented, lifecycleState) {
         if (isPresented && lifecycleState.isAtLeast(Lifecycle.State.RESUMED)) {
-            isCollapsing = false
             offset.snapTo(0f)
+            isCollapsing = false
         }
     }
 
@@ -726,7 +735,8 @@ private fun rememberCollapseDragState(
         modifier = modifier,
         hostModifier = bounds.hostModifier,
         topBarModifier = bounds.topBarModifier,
-        artworkModifier = bounds.artworkModifier
+        artworkModifier = bounds.artworkModifier,
+        isCollapsingState = isCollapsingState
     )
 }
 
