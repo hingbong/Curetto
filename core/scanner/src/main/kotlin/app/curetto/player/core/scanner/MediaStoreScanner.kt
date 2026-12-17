@@ -112,7 +112,6 @@ class MediaStoreScanner @Inject constructor(@ApplicationContext private val cont
      * (lowercase basename without extension) to content URI, or null when the Files collection
      * could not be queried (for example missing permission), so the caller keeps old bindings.
      */
-    @Suppress("DEPRECATION")
     fun queryLrcFiles(whitelistPaths: List<String>): Map<String, String>? {
         val prefixes = whitelistPaths
             .mapNotNull { LibraryPathMatcher.normalizeDirectoryPrefix(it) }

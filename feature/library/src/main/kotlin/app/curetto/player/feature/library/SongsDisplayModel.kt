@@ -1,8 +1,15 @@
 package app.curetto.player.feature.library
 
-import app.curetto.player.core.model.JapaneseSortText
 import app.curetto.player.core.model.TrackSortField
 import app.curetto.player.core.model.TrackSummary
+import app.curetto.player.core.model.songsSectionKeyFor
+
+/** One row of the paged songs list: either a section header or an actual track. */
+sealed interface SongListItem {
+    data class Header(val sectionKey: String, val anchorFileId: Long) : SongListItem
+
+    data class Track(val summary: TrackSummary) : SongListItem
+}
 
 /** One run of adjacent tracks sharing the same section label. */
 internal data class SongsDisplaySection(
@@ -93,13 +100,40 @@ private fun sectionKeyForTrack(
     track: TrackSummary,
     sortField: TrackSortField,
     albumFallback: String
-): String = when (sortField) {
-    TrackSortField.TITLE -> JapaneseSorting.sectionKey(track.sortKey)
-    TrackSortField.ARTIST -> {
-        val sortKey = track.artistSortKey
-            ?: JapaneseSortText.localSortKey(track.artists.firstOrNull().orEmpty())
-        JapaneseSorting.sectionKey(sortKey)
+): String = songsSectionKeyFor(
+    sortField = sortField,
+    sortKey = track.sortKey,
+    artistSortKey = track.artistSortKey,
+    artists = track.artists,
+    albumName = track.albumName,
+    albumFallback = albumFallback
+)
+
+/**
+ * LazyColumn item index of the track at [trackIndex] once section headers are included.
+ *
+ * The paged list inserts one header before the first track of every adjacent section run, so the
+ * index is the track offset plus the number of section headers at or before it. Linear sorts
+ * (date added, duration) have no headers.
+ */
+internal fun songItemIndexForTrack(
+    tracks: List<TrackSummary>,
+    trackIndex: Int,
+    sortField: TrackSortField,
+    albumFallback: String = ""
+): Int {
+    if (trackIndex !in tracks.indices) return -1
+    if (sortField == TrackSortField.DATE_ADDED || sortField == TrackSortField.DURATION) {
+        return trackIndex
     }
-    TrackSortField.ALBUM -> track.albumName.ifBlank { albumFallback }
-    TrackSortField.DATE_ADDED, TrackSortField.DURATION -> albumFallback
+    var headers = 0
+    var previousKey: String? = null
+    for (index in 0..trackIndex) {
+        val key = sectionKeyForTrack(tracks[index], sortField, albumFallback)
+        if (key != previousKey) {
+            headers++
+            previousKey = key
+        }
+    }
+    return trackIndex + headers
 }

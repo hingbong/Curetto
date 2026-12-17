@@ -2,8 +2,10 @@ package app.curetto.player.bridge
 
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import app.curetto.player.core.database.dao.TrackDao
 import app.curetto.player.core.database.dao.TrackSortKeyDao
@@ -151,13 +153,23 @@ class SortKeyBridgeProvider : ContentProvider() {
         putString(RESULT_KEY, json)
     }
 
-    @Suppress("DEPRECATION")
     private fun readAppVersion(appContext: android.content.Context): String = try {
-        val info = appContext.packageManager.getPackageInfo(appContext.packageName, 0)
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            appContext.packageManager.getPackageInfo(
+                appContext.packageName,
+                PackageManager.PackageInfoFlags.of(0L)
+            )
+        } else {
+            getLegacyPackageInfo(appContext.packageManager, appContext.packageName)
+        }
         info.versionName ?: "unknown"
     } catch (e: Exception) {
         "unknown"
     }
+
+    @Suppress("DEPRECATION")
+    private fun getLegacyPackageInfo(packageManager: PackageManager, packageName: String) =
+        packageManager.getPackageInfo(packageName, 0)
 
     private fun JsonObject.optionalString(key: String): String? {
         val element = this[key] ?: return null

@@ -1,7 +1,9 @@
 package app.curetto.player.core.scanner
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.room3.withWriteTransaction
 import app.curetto.player.core.database.CurettoDatabase
@@ -11,7 +13,6 @@ import app.curetto.player.core.database.dao.PlaylistDao
 import app.curetto.player.core.database.dao.TrackDao
 import app.curetto.player.core.database.dao.TrackOverrideDao
 import app.curetto.player.core.database.dao.TrackSortKeyDao
-import app.curetto.player.core.database.entity.PlayEventEntity
 import app.curetto.player.core.database.entity.PlaylistEntity
 import app.curetto.player.core.database.entity.PlaylistTrackEntity
 import app.curetto.player.core.database.entity.TrackOverrideEntity
@@ -42,10 +43,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.decodeFromStream
-import kotlinx.serialization.json.encodeToStream
 
 /**
  * SAF backup/restore of the global library state as `curetto-backup-v1.json`.
@@ -81,7 +79,6 @@ class BackupRepositoryImpl @Inject constructor(
         encodeDefaults = true
     }
 
-    @OptIn(ExperimentalSerializationApi::class)
     override suspend fun exportBackupToUri(outputUriString: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             try {
@@ -90,9 +87,30 @@ class BackupRepositoryImpl @Inject constructor(
                 val output = context.contentResolver.openOutputStream(uri, "wt")
                     ?: throw IOException("Unable to open output stream: $outputUriString")
                 output.use { stream ->
-                    val buffered = stream.buffered()
-                    json.encodeToStream(BackupFileDto.serializer(), backup, buffered)
-                    buffered.flush()
+                    writeBackupJson(
+                        writer = stream.bufferedWriter(Charsets.UTF_8),
+                        json = json,
+                        meta = backup.meta,
+                        playlists = backup.playlists,
+                        filterRules = backup.filterRules,
+                        trackOverrides = backup.trackOverrides,
+                        trackSortKeys = backup.trackSortKeys,
+                        userPreferences = backup.userPreferences,
+                        writePlayEvents = { emit ->
+                            var lastId = 0L
+                            while (true) {
+                                val batch = playEventDao.getAfterId(
+                                    afterId = lastId,
+                                    limit = PLAY_EVENT_BATCH_SIZE
+                                )
+                                if (batch.isEmpty()) break
+                                lastId = batch.last().id
+                                for (entity in batch) {
+                                    emit(entity.toRecord().toDto())
+                                }
+                            }
+                        }
+                    )
                 }
                 Result.success(Unit)
             } catch (e: CancellationException) {
@@ -102,20 +120,36 @@ class BackupRepositoryImpl @Inject constructor(
             }
         }
 
-    @OptIn(ExperimentalSerializationApi::class)
     override suspend fun importBackupFromUri(inputUriString: String): Result<ImportResult> =
         withContext(Dispatchers.IO) {
             try {
                 val uri = Uri.parse(inputUriString)
-                val input = context.contentResolver.openInputStream(uri)
-                    ?: throw IOException("Unable to open input stream: $inputUriString")
-                val backup = input.use { stream ->
-                    json.decodeFromStream(BackupFileDto.serializer(), stream.buffered())
+                val meta = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    readBackupMeta(stream.bufferedReader(Charsets.UTF_8), json)
+                } ?: throw IOException("Unable to open input stream: $inputUriString")
+                require(meta.schemaVersion in 1..BACKUP_SCHEMA_VERSION) {
+                    "Unsupported backup schema version: ${meta.schemaVersion}"
                 }
-                require(backup.meta.schemaVersion in 1..BACKUP_SCHEMA_VERSION) {
-                    "Unsupported backup schema version: ${backup.meta.schemaVersion}"
-                }
-                Result.success(applyImport(backup))
+                val accumulator = PlayEventImportAccumulator(
+                    batchSize = PLAY_EVENT_BATCH_SIZE,
+                    entityFor = { dto -> dto.toRecord().toEntity() },
+                    insertBatch = { events -> playEventDao.insertAll(events) }
+                )
+                val backup = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    readBackupDocument(
+                        reader = stream.bufferedReader(Charsets.UTF_8),
+                        json = json,
+                        onPlayEvent = { dto -> accumulator.add(dto) }
+                    )
+                } ?: throw IOException("Unable to open input stream: $inputUriString")
+                val (insertedEvents, skippedEvents) = accumulator.finish()
+                Result.success(
+                    applyImport(
+                        backup = backup,
+                        insertedEvents = insertedEvents,
+                        skippedEvents = skippedEvents
+                    )
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -124,7 +158,6 @@ class BackupRepositoryImpl @Inject constructor(
         }
 
     private suspend fun buildBackup(): BackupFileDto {
-        val events = playEventDao.getAll().map { it.toRecord().toDto() }
         val playlists = playlistDao.getAllPlaylists()
         val entriesByPlaylist = playlistDao.getAllEntries().groupBy { it.playlistId }
         val playlistDtos = playlists.map { playlist ->
@@ -174,7 +207,7 @@ class BackupRepositoryImpl @Inject constructor(
                 appVersion = readAppVersion(),
                 exportedAtMs = System.currentTimeMillis()
             ),
-            playEvents = events,
+            playEvents = emptyList(),
             playlists = playlistDtos,
             filterRules = rules,
             trackOverrides = overrides,
@@ -183,8 +216,11 @@ class BackupRepositoryImpl @Inject constructor(
         )
     }
 
-    private suspend fun applyImport(backup: BackupFileDto): ImportResult {
-        val (insertedEvents, skippedEvents) = importPlayEvents(backup.playEvents)
+    private suspend fun applyImport(
+        backup: BackupImportData,
+        insertedEvents: Int,
+        skippedEvents: Int
+    ): ImportResult {
         var mergedPlaylists = 0
         var importedRules = 0
         var relinkedTracks = 0
@@ -218,30 +254,6 @@ class BackupRepositoryImpl @Inject constructor(
             importedRules = importedRules,
             relinkedTracksCount = relinkedTracks
         )
-    }
-
-    private suspend fun importPlayEvents(events: List<BackupPlayEventDto>): Pair<Int, Int> {
-        if (events.isEmpty()) return 0 to 0
-        val existingUuids = playEventDao.getAllEventUuids().toHashSet()
-        val seen = HashSet<String>()
-        val toInsert = ArrayList<PlayEventEntity>()
-        var skipped = 0
-        for (event in events) {
-            if (event.eventUuid.isBlank() || !seen.add(event.eventUuid) ||
-                event.eventUuid in existingUuids
-            ) {
-                skipped++
-                continue
-            }
-            toInsert.add(event.toRecord().toEntity())
-        }
-        if (toInsert.isEmpty()) return 0 to skipped
-        val rowIds = playEventDao.insertAll(toInsert)
-        var inserted = 0
-        for (rowId in rowIds) {
-            if (rowId == -1L) skipped++ else inserted++
-        }
-        return inserted to skipped
     }
 
     private suspend fun importTrackSortKeys(sortKeys: List<BackupTrackSortKeyDto>) {
@@ -447,13 +459,23 @@ class BackupRepositoryImpl @Inject constructor(
         else -> null
     }
 
-    @Suppress("DEPRECATION")
     private fun readAppVersion(): String = try {
-        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(
+                context.packageName,
+                PackageManager.PackageInfoFlags.of(0L)
+            )
+        } else {
+            getLegacyPackageInfo(context.packageName)
+        }
         info.versionName ?: "unknown"
     } catch (e: Exception) {
         "unknown"
     }
+
+    @Suppress("DEPRECATION")
+    private fun getLegacyPackageInfo(packageName: String) =
+        context.packageManager.getPackageInfo(packageName, 0)
 
     private inline fun <reified T : Enum<T>> parseEnum(name: String, fallback: T): T =
         enumValues<T>().firstOrNull { it.name.equals(name, ignoreCase = true) } ?: fallback
@@ -541,4 +563,8 @@ class BackupRepositoryImpl @Inject constructor(
         playlistSortField = playlistSortField.name,
         playlistSortDirection = playlistSortDirection.name
     )
+
+    private companion object {
+        const val PLAY_EVENT_BATCH_SIZE = 500
+    }
 }

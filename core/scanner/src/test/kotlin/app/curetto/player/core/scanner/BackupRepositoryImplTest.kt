@@ -1,0 +1,247 @@
+package app.curetto.player.core.scanner
+
+import app.curetto.player.core.database.entity.PlayEventEntity
+import java.io.StringReader
+import java.io.StringWriter
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BackupRepositoryImplTest {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+
+    @Test
+    fun streamedWriterMatchesWholeDocumentSerialization() = runTest {
+        val events = listOf(
+            event(uuid = "event-1", title = "First \"quoted\" title"),
+            event(uuid = "event-2", title = "Second")
+        )
+        val backup = BackupFileDto(
+            meta = BackupMetaDto(
+                format = BACKUP_FORMAT,
+                schemaVersion = BACKUP_SCHEMA_VERSION,
+                appVersion = "1.2.3",
+                exportedAtMs = 42L
+            ),
+            playEvents = events,
+            playlists = listOf(
+                BackupPlaylistDto(
+                    playlistUuid = "playlist-1",
+                    name = "Favorites",
+                    updatedAtMs = 7L,
+                    entries = listOf(
+                        BackupPlaylistEntryDto(
+                            position = 0,
+                            trackFingerprint = "fingerprint",
+                            semanticKey = "semantic",
+                            titleSnapshot = "First",
+                            artistSnapshot = "Artist"
+                        )
+                    )
+                )
+            ),
+            filterRules = listOf(
+                BackupFilterRuleDto(
+                    name = "Off Vocal",
+                    pattern = "off vocal",
+                    matchType = "CONTAINS_IGNORE_CASE",
+                    targetField = "TITLE_OR_FILENAME",
+                    isEnabled = true,
+                    isPreset = true
+                )
+            ),
+            trackOverrides = listOf(
+                BackupTrackOverrideDto(trackFingerprint = "fingerprint", isForceIncluded = true)
+            ),
+            trackSortKeys = listOf(
+                BackupTrackSortKeyDto(
+                    trackFingerprint = "fingerprint",
+                    semanticKey = "semantic",
+                    titleSortKey = "title",
+                    artistSortKey = "artist",
+                    updatedAtMs = 9L
+                )
+            ),
+            userPreferences = BackupUserPreferencesDto(
+                whitelistPaths = listOf("Music/sync/"),
+                trackSortField = "ARTIST"
+            )
+        )
+        val expected = json.encodeToString(BackupFileDto.serializer(), backup)
+
+        val output = StringWriter()
+        writeBackupJson(
+            writer = output,
+            json = json,
+            meta = backup.meta,
+            playlists = backup.playlists,
+            filterRules = backup.filterRules,
+            trackOverrides = backup.trackOverrides,
+            trackSortKeys = backup.trackSortKeys,
+            userPreferences = backup.userPreferences,
+            writePlayEvents = { emit ->
+                for (event in backup.playEvents) emit(event)
+            }
+        )
+
+        assertEquals(expected, output.toString())
+    }
+
+    @Test
+    fun streamedImportRoundTripsMoreThanOneBatchAndSkipsDuplicates() = runTest {
+        val original = (0 until 1_250).map { index ->
+            event(
+                uuid = "event-$index",
+                title = "Title $index",
+                startedAtMs = index.toLong(),
+                hourOfDay = index % 24,
+                listenedMs = index.toLong() * 10
+            )
+        }
+        val document = StringWriter()
+        writeBackupJson(
+            writer = document,
+            json = json,
+            meta = BackupMetaDto(),
+            playlists = emptyList(),
+            filterRules = emptyList(),
+            trackOverrides = emptyList(),
+            trackSortKeys = emptyList(),
+            userPreferences = null,
+            writePlayEvents = { emit ->
+                for (event in original) emit(event)
+            }
+        )
+
+        val store = FakePlayEventStore()
+        val firstImport = importDocument(document.toString(), store)
+        assertEquals(1_250, firstImport.inserted)
+        assertEquals(0, firstImport.skipped)
+        assertEquals(listOf(500, 500, 250), store.batchSizes)
+        assertEquals(1_250, store.byUuid.size)
+        assertEquals("Title 1249", store.byUuid.getValue("event-1249").titleSnapshot)
+        assertEquals(12_490L, store.byUuid.getValue("event-1249").listenedMs)
+        assertEquals(1_249 % 24, store.byUuid.getValue("event-1249").hourOfDay)
+
+        val secondImport = importDocument(document.toString(), store)
+        assertEquals(0, secondImport.inserted)
+        assertEquals(1_250, secondImport.skipped)
+        assertEquals(1_250, store.byUuid.size)
+    }
+
+    @Test
+    fun importAcceptsKeyOrderUnknownFieldsBlankUuidAndEmptyEvents() = runTest {
+        val handWritten = """
+            {
+              "unknownTopLevel": {"nested": [1, 2, {"text": "}"}]},
+              "playEvents": [
+                {"eventUuid": "first", "titleSnapshot": "First", "futureField": "ignored"},
+                {"eventUuid": "   ", "titleSnapshot": "Blank uuid"},
+                {"eventUuid": "second", "titleSnapshot": "Second"}
+              ],
+              "userPreferences": null,
+              "meta": {
+                "format": "curetto-backup-v1.json",
+                "schemaVersion": 1,
+                "appVersion": "9.9.9",
+                "exportedAtMs": 123
+              },
+              "playlists": [],
+              "unknownTail": null
+            }
+        """.trimIndent()
+
+        val meta = readBackupMeta(StringReader(handWritten), json)
+        assertEquals(BACKUP_SCHEMA_VERSION, meta.schemaVersion)
+        assertEquals("9.9.9", meta.appVersion)
+
+        val store = FakePlayEventStore()
+        val result = importDocument(handWritten, store)
+        assertEquals(2, result.inserted)
+        assertEquals(1, result.skipped)
+        assertEquals(setOf("first", "second"), store.byUuid.keys)
+
+        val emptyEvents = """
+            {"meta":{"schemaVersion":1},"playEvents":[],"playlists":[]}
+        """.trimIndent()
+        val emptyStore = FakePlayEventStore()
+        val emptyResult = importDocument(emptyEvents, emptyStore)
+        assertEquals(0, emptyResult.inserted)
+        assertEquals(0, emptyResult.skipped)
+        assertTrue(emptyStore.byUuid.isEmpty())
+    }
+
+    private suspend fun importDocument(document: String, store: FakePlayEventStore): ImportCounts {
+        val accumulator = PlayEventImportAccumulator(
+            batchSize = 500,
+            entityFor = { dto -> dto.toEntity() },
+            insertBatch = { events -> store.insertAll(events) }
+        )
+        readBackupDocument(
+            reader = StringReader(document),
+            json = json,
+            onPlayEvent = { dto -> accumulator.add(dto) }
+        )
+        val (inserted, skipped) = accumulator.finish()
+        return ImportCounts(inserted = inserted, skipped = skipped)
+    }
+
+    private fun BackupPlayEventDto.toEntity(): PlayEventEntity = PlayEventEntity(
+        eventUuid = eventUuid,
+        trackFingerprint = trackFingerprint,
+        semanticKey = semanticKey,
+        titleSnapshot = titleSnapshot,
+        albumKeySnapshot = albumKeySnapshot,
+        albumNameSnapshot = albumNameSnapshot,
+        artistsSnapshotJson = "[]",
+        startedAtMs = startedAtMs,
+        hourOfDay = hourOfDay,
+        listenedMs = listenedMs,
+        trackDurationMs = trackDurationMs,
+        isValidPlay = isValidPlay,
+        isHiRes = isHiRes,
+        isManualSelection = isManualSelection,
+        endReason = endReason
+    )
+
+    private fun event(
+        uuid: String,
+        title: String = "Title",
+        startedAtMs: Long = 1L,
+        hourOfDay: Int = 0,
+        listenedMs: Long = 0L
+    ): BackupPlayEventDto = BackupPlayEventDto(
+        eventUuid = uuid,
+        trackFingerprint = "fingerprint-$uuid",
+        semanticKey = "semantic-$uuid",
+        titleSnapshot = title,
+        startedAtMs = startedAtMs,
+        hourOfDay = hourOfDay,
+        listenedMs = listenedMs
+    )
+
+    private data class ImportCounts(val inserted: Int, val skipped: Int)
+
+    /** Simulates the play_events unique UUID index and the IGNORE insert conflict strategy. */
+    private class FakePlayEventStore {
+        val byUuid = LinkedHashMap<String, PlayEventEntity>()
+        val batchSizes = mutableListOf<Int>()
+
+        suspend fun insertAll(events: List<PlayEventEntity>): List<Long> {
+            batchSizes += events.size
+            return events.map { event ->
+                if (byUuid.containsKey(event.eventUuid)) {
+                    -1L
+                } else {
+                    byUuid[event.eventUuid] = event
+                    1L
+                }
+            }
+        }
+    }
+}

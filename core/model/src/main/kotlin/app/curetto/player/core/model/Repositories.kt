@@ -1,10 +1,21 @@
 package app.curetto.player.core.model
 
+import androidx.paging.PagingData
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
 interface LibraryRepository {
     fun observeVisibleTracks(query: String = ""): Flow<List<TrackSummary>>
+
+    fun observeVisibleTrackCount(): Flow<Int>
+
+    fun observePagedVisibleTracks(query: String = ""): Flow<PagingData<TrackSummary>>
+
+    suspend fun getPlayableVisibleTracks(query: String = ""): List<TrackSummary>
+
+    suspend fun findTrackOffsetInVisibleOrder(fileId: Long, query: String = ""): Int?
+
+    suspend fun getVisibleSectionStarts(query: String = ""): Map<String, Int>
 
     fun observeAlbums(): Flow<List<AlbumSummary>>
 
@@ -132,4 +143,26 @@ interface PlayerGateway {
     suspend fun setSleepAfterCurrentTrack()
 
     suspend fun cancelSleepTimer()
+}
+
+/**
+ * Section label rule shared by the songs list, its fast index and the paged separator stream.
+ *
+ * [sortKey] must already be the presentation key (including any pinyin fallback), mirroring
+ * `SortKeyGenerator.effectiveSortKey` at the repository boundary.
+ */
+fun songsSectionKeyFor(
+    sortField: TrackSortField,
+    sortKey: String?,
+    artistSortKey: String?,
+    artists: List<String>,
+    albumName: String,
+    albumFallback: String = ""
+): String = when (sortField) {
+    TrackSortField.TITLE -> JapaneseSortText.sectionKey(sortKey)
+    TrackSortField.ARTIST -> JapaneseSortText.sectionKey(
+        artistSortKey ?: JapaneseSortText.localSortKey(artists.firstOrNull().orEmpty())
+    )
+    TrackSortField.ALBUM -> albumName.ifBlank { albumFallback }
+    TrackSortField.DATE_ADDED, TrackSortField.DURATION -> albumFallback
 }

@@ -87,8 +87,8 @@ interface PlayEventDao {
     @Query("SELECT * FROM play_events ORDER BY startedAtMs ASC")
     suspend fun getAll(): List<PlayEventEntity>
 
-    @Query("SELECT eventUuid FROM play_events")
-    suspend fun getAllEventUuids(): List<String>
+    @Query("SELECT * FROM play_events WHERE id > :afterId ORDER BY id ASC LIMIT :limit")
+    suspend fun getAfterId(afterId: Long, limit: Int): List<PlayEventEntity>
 
     @Query("SELECT * FROM play_events WHERE eventUuid = :eventUuid LIMIT 1")
     suspend fun getByUuid(eventUuid: String): PlayEventEntity?

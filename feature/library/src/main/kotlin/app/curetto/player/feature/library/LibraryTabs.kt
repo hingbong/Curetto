@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -74,6 +75,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.paging.LoadState
+import androidx.paging.compose.LazyPagingItems
+import androidx.paging.compose.itemContentType
+import androidx.paging.compose.itemKey
 import app.curetto.player.core.designsystem.component.HiResBadge
 import app.curetto.player.core.designsystem.image.CurettoArtwork
 import app.curetto.player.core.model.AlbumSortField
@@ -311,12 +316,13 @@ private fun Modifier.horizontalFadeEdge(scrollState: ScrollState): Modifier =
 
 @Composable
 internal fun SongsTab(
-    tracks: List<TrackSummary>,
+    pagingItems: LazyPagingItems<SongListItem>,
+    sectionStarts: Map<String, Int>,
     query: String,
     currentPlayingFileId: Long?,
     locateRequest: LocateTrackRequest?,
     onLocateConsumed: (Long) -> Unit,
-    onPlay: (Int) -> Unit,
+    onPlay: (TrackSummary) -> Unit,
     onPlayAll: () -> Unit,
     onPlayRandom: () -> Unit,
     onSmartPick: () -> Unit,
@@ -328,26 +334,28 @@ internal fun SongsTab(
 ) {
     val listState = rememberLazyListState()
     val actionsScrollState = rememberScrollState()
-    if (tracks.isEmpty()) {
-        EmptyTabMessage(
-            if (query.isBlank()) {
-                stringResource(R.string.songs_empty)
-            } else {
-                stringResource(R.string.songs_no_match)
+    if (pagingItems.itemCount == 0) {
+        if (pagingItems.loadState.refresh is LoadState.Loading) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
             }
-        )
+        } else {
+            EmptyTabMessage(
+                if (query.isBlank()) {
+                    stringResource(R.string.songs_empty)
+                } else {
+                    stringResource(R.string.songs_no_match)
+                }
+            )
+        }
         return
     }
     val albumFallback = stringResource(R.string.unknown_album)
-    val displayModel = remember(tracks, sortField, albumFallback) {
-        buildSongsDisplayModel(tracks, sortField, albumFallback)
-    }
-    val itemIndicesByFileId = displayModel.itemIndicesByFileId
     var highlightedFileId by remember { mutableStateOf<Long?>(null) }
 
-    LaunchedEffect(locateRequest, itemIndicesByFileId) {
+    LaunchedEffect(locateRequest) {
         val request = locateRequest ?: return@LaunchedEffect
-        val targetIndex = itemIndicesByFileId[request.fileId] ?: return@LaunchedEffect
+        val targetIndex = request.itemIndex.coerceIn(0, pagingItems.itemCount - 1)
         if (abs(listState.firstVisibleItemIndex - targetIndex) > 30) {
             listState.scrollToItem(targetIndex, scrollOffset = -120)
         } else {
@@ -411,33 +419,31 @@ internal fun SongsTab(
                 state = listState,
                 modifier = Modifier.fillMaxSize()
             ) {
-                if (displayModel.isFlat) {
-                    itemsIndexed(
-                        items = tracks,
-                        key = { _, track -> track.fileId }
-                    ) { index, track ->
-                        SongTrackRow(
-                            track = track,
-                            onClick = { onPlay(index) },
-                            isCurrentPlaying = track.fileId == currentPlayingFileId,
-                            isHighlighted = track.fileId == highlightedFileId,
-                            onEnqueueNext = { onEnqueueNext(track) },
-                            onAddToPlaylist = { onAddToPlaylist(track) }
-                        )
-                    }
-                } else {
-                    displayModel.sections.forEachIndexed { sectionIndex, section ->
-                        item(key = "header_${sectionIndex}_${section.key}") {
-                            SectionTitle(text = section.key)
+                items(
+                    count = pagingItems.itemCount,
+                    key = pagingItems.itemKey { item ->
+                        when (item) {
+                            is SongListItem.Header -> "header_${item.anchorFileId}"
+                            is SongListItem.Track -> item.summary.fileId
                         }
-                        listItems(
-                            items = section.trackIndices,
-                            key = { index -> tracks[index].fileId }
-                        ) { index ->
-                            val track = tracks[index]
+                    },
+                    contentType = pagingItems.itemContentType { item ->
+                        when (item) {
+                            is SongListItem.Header -> "header"
+                            is SongListItem.Track -> "track"
+                        }
+                    }
+                ) { index ->
+                    when (val item = pagingItems[index]) {
+                        null -> SongPlaceholderRow()
+                        is SongListItem.Header -> SectionTitle(
+                            text = item.sectionKey.ifBlank { albumFallback }
+                        )
+                        is SongListItem.Track -> {
+                            val track = item.summary
                             SongTrackRow(
                                 track = track,
-                                onClick = { onPlay(index) },
+                                onClick = { onPlay(track) },
                                 isCurrentPlaying = track.fileId == currentPlayingFileId,
                                 isHighlighted = track.fileId == highlightedFileId,
                                 onEnqueueNext = { onEnqueueNext(track) },
@@ -450,10 +456,12 @@ internal fun SongsTab(
                     Spacer(modifier = Modifier.height(96.dp))
                 }
             }
-            if (displayModel.showFastIndex) {
+            val showFastIndex = sortField == TrackSortField.TITLE ||
+                sortField == TrackSortField.ARTIST
+            if (showFastIndex && sectionStarts.isNotEmpty()) {
                 DraggableFastIndexBar(
-                    sections = displayModel.sectionLabels,
-                    sectionStarts = displayModel.sectionStarts,
+                    sections = sectionStarts.keys.toList(),
+                    sectionStarts = sectionStarts,
                     listState = listState,
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
@@ -497,6 +505,16 @@ private fun SongTrackRow(
                 onAddToPlaylist = onAddToPlaylist
             )
         }
+    )
+}
+
+/** Fixed-height stand-in for an unloaded paging row so scroll positions stay stable. */
+@Composable
+private fun SongPlaceholderRow() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(64.dp)
     )
 }
 
@@ -906,7 +924,7 @@ private fun PlaylistCard(
 internal fun GenresTab(
     genres: List<GenreSummary>,
     query: String,
-    allTracks: List<TrackSummary>,
+    onLoadGenreTracks: suspend (String) -> List<TrackSummary>,
     onPlayTracks: (List<TrackSummary>, Int) -> Unit
 ) {
     var selectedGenre by remember { mutableStateOf<GenreSummary?>(null) }
@@ -958,10 +976,11 @@ internal fun GenresTab(
     }
     val genre = selectedGenre
     if (genre != null) {
-        val genreTracks = remember(allTracks, genre.name) {
-            allTracks.filter { track ->
-                track.genres.any { it.equals(genre.name, ignoreCase = true) }
-            }
+        var genreTracks by remember(genre.name) {
+            mutableStateOf<List<TrackSummary>?>(null)
+        }
+        LaunchedEffect(genre.name) {
+            genreTracks = onLoadGenreTracks(genre.name)
         }
         ModalBottomSheet(onDismissRequest = { selectedGenre = null }) {
             Text(
@@ -969,29 +988,43 @@ internal fun GenresTab(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
-            if (genreTracks.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.genre_sheet_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-                )
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp)
-                ) {
-                    itemsIndexed(items = genreTracks, key = { _, track ->
-                        track.fileId
-                    }) { index, track ->
-                        TrackRow(
-                            track = track,
-                            onClick = {
-                                onPlayTracks(genreTracks, index)
-                                selectedGenre = null
-                            }
-                        )
+            val loadedTracks = genreTracks
+            when {
+                loadedTracks == null -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator()
+                    }
+                }
+                loadedTracks.isEmpty() -> {
+                    Text(
+                        text = stringResource(R.string.genre_sheet_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                    )
+                }
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp)
+                    ) {
+                        itemsIndexed(items = loadedTracks, key = { _, track ->
+                            track.fileId
+                        }) { index, track ->
+                            TrackRow(
+                                track = track,
+                                onClick = {
+                                    onPlayTracks(loadedTracks, index)
+                                    selectedGenre = null
+                                }
+                            )
+                        }
                     }
                 }
             }

@@ -3,6 +3,7 @@ package app.curetto.mcpbridge.data
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.core.content.ContextCompat
 import app.curetto.mcpbridge.R
@@ -101,12 +102,23 @@ class CurettoIpcClient(context: Context) : SortKeyIpcGateway {
         private const val EXTRA_INCLUDE_EXCLUDED = "includeExcluded"
         private const val EXTRA_QUERY = "query"
 
-        @Suppress("DEPRECATION")
         fun isTargetInstalled(context: Context): Boolean = try {
-            context.packageManager.getPackageInfo(TARGET_PACKAGE, 0)
+            val packageManager = context.packageManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(
+                    TARGET_PACKAGE,
+                    PackageManager.PackageInfoFlags.of(0L)
+                )
+            } else {
+                getLegacyPackageInfo(packageManager, TARGET_PACKAGE)
+            }
             true
         } catch (e: PackageManager.NameNotFoundException) {
             false
         }
+
+        @Suppress("DEPRECATION")
+        private fun getLegacyPackageInfo(packageManager: PackageManager, packageName: String) =
+            packageManager.getPackageInfo(packageName, 0)
     }
 }

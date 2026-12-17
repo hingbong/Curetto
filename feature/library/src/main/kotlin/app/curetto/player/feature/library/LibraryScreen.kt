@@ -59,6 +59,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.paging.compose.collectAsLazyPagingItems
 import app.curetto.player.core.designsystem.text.resolve
 import app.curetto.player.core.model.ScanProgress
 import app.curetto.player.core.model.TrackSummary
@@ -81,7 +82,7 @@ fun LibraryScreen(
     viewModel: LibraryViewModel,
     modifier: Modifier = Modifier
 ) {
-    val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
+    val libraryEmpty by viewModel.libraryEmpty.collectAsStateWithLifecycle()
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val scanProgress by viewModel.scanProgress.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -167,7 +168,7 @@ fun LibraryScreen(
             )
             LibraryTabChips(selected = selectedTab, onSelect = { selectedTab = it })
             Box(modifier = Modifier.fillMaxSize()) {
-                if (allTracks.isEmpty()) {
+                if (libraryEmpty) {
                     EmptyLibraryCard(
                         scanProgress = scanProgress,
                         onTriggerScan = viewModel::triggerScan,
@@ -190,14 +191,17 @@ fun LibraryScreen(
                             LibraryTab.SONGS -> tabStateHolder.SaveableStateProvider(
                                 targetTab.name
                             ) {
-                                val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+                                val pagedTracks = viewModel.pagedTracks.collectAsLazyPagingItems()
+                                val sectionStarts by
+                                    viewModel.sectionStarts.collectAsStateWithLifecycle()
                                 SongsTab(
-                                    tracks = tracks,
+                                    pagingItems = pagedTracks,
+                                    sectionStarts = sectionStarts,
                                     query = query,
                                     currentPlayingFileId = currentPlayingFileId,
                                     locateRequest = locateRequest,
                                     onLocateConsumed = viewModel::consumeLocateRequest,
-                                    onPlay = viewModel::playAt,
+                                    onPlay = { track -> viewModel.playAt(track) },
                                     onPlayAll = viewModel::playAll,
                                     onPlayRandom = { viewModel.playRandom(smartPick = false) },
                                     onSmartPick = { viewModel.playRandom(smartPick = true) },
@@ -286,7 +290,7 @@ fun LibraryScreen(
                                 GenresTab(
                                     genres = genres,
                                     query = query,
-                                    allTracks = allTracks,
+                                    onLoadGenreTracks = viewModel::loadGenreTracks,
                                     onPlayTracks = viewModel::playTracks
                                 )
                             }
@@ -428,13 +432,16 @@ private fun EmptyLibraryCard(
     }
 }
 
-@Suppress("DEPRECATION")
 private fun audioReadPermission(): String =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
     } else {
-        Manifest.permission.READ_EXTERNAL_STORAGE
+        legacyExternalStoragePermission()
     }
+
+/** Android 10-12 (API 29-32) still gate audio access behind READ_EXTERNAL_STORAGE. */
+@Suppress("DEPRECATION")
+private fun legacyExternalStoragePermission(): String = Manifest.permission.READ_EXTERNAL_STORAGE
 
 private fun hasAudioPermission(context: Context, permission: String): Boolean =
     ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
