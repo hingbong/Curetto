@@ -33,6 +33,7 @@ object CurettoDatabaseModule {
             .setDriver(AndroidSQLiteDriver())
             .addCallback(CurettoDatabaseCallback())
             .fallbackToDestructiveMigration()
+            .fallbackToDestructiveMigrationOnDowngrade()
             .build()
 
     @Provides
