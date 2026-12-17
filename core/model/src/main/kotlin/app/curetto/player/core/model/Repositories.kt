@@ -83,6 +83,14 @@ interface PreferencesRepository {
     suspend fun setGridDensity(density: GridDensity)
 
     suspend fun setPinyinFallbackForHan(enabled: Boolean)
+
+    suspend fun setTrackSort(field: TrackSortField, direction: SortDirection)
+
+    suspend fun setAlbumSort(field: AlbumSortField, direction: SortDirection)
+
+    suspend fun setArtistSort(field: ArtistSortField, direction: SortDirection)
+
+    suspend fun setPlaylistSort(field: PlaylistSortField, direction: SortDirection)
 }
 
 interface PlayerGateway {

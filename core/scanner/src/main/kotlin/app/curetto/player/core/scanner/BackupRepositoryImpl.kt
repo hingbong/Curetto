@@ -19,6 +19,8 @@ import app.curetto.player.core.database.entity.TrackSortKeyEntity
 import app.curetto.player.core.database.toDomain
 import app.curetto.player.core.database.toEntity
 import app.curetto.player.core.database.toRecord
+import app.curetto.player.core.model.AlbumSortField
+import app.curetto.player.core.model.ArtistSortField
 import app.curetto.player.core.model.ArtworkColorMode
 import app.curetto.player.core.model.BackupRepository
 import app.curetto.player.core.model.FilterRule
@@ -26,9 +28,11 @@ import app.curetto.player.core.model.GridDensity
 import app.curetto.player.core.model.ImportResult
 import app.curetto.player.core.model.PlayEndReason
 import app.curetto.player.core.model.PlayEventRecord
+import app.curetto.player.core.model.PlaylistSortField
 import app.curetto.player.core.model.PreferencesRepository
 import app.curetto.player.core.model.RuleMatchType
 import app.curetto.player.core.model.RuleTargetField
+import app.curetto.player.core.model.TrackSortField
 import app.curetto.player.core.model.UserPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
@@ -402,6 +406,26 @@ class BackupRepositoryImpl @Inject constructor(
             parseEnum(preferences.gridDensity, GridDensity.STANDARD)
         )
         preferencesRepository.setPinyinFallbackForHan(preferences.pinyinFallbackForHan)
+        val trackSortField = parseEnum(preferences.trackSortField, TrackSortField.TITLE)
+        preferencesRepository.setTrackSort(
+            trackSortField,
+            parseEnum(preferences.trackSortDirection, trackSortField.defaultDirection)
+        )
+        val albumSortField = parseEnum(preferences.albumSortField, AlbumSortField.TITLE)
+        preferencesRepository.setAlbumSort(
+            albumSortField,
+            parseEnum(preferences.albumSortDirection, albumSortField.defaultDirection)
+        )
+        val artistSortField = parseEnum(preferences.artistSortField, ArtistSortField.NAME)
+        preferencesRepository.setArtistSort(
+            artistSortField,
+            parseEnum(preferences.artistSortDirection, artistSortField.defaultDirection)
+        )
+        val playlistSortField = parseEnum(preferences.playlistSortField, PlaylistSortField.NAME)
+        preferencesRepository.setPlaylistSort(
+            playlistSortField,
+            parseEnum(preferences.playlistSortDirection, playlistSortField.defaultDirection)
+        )
     }
 
     /**
@@ -507,6 +531,14 @@ class BackupRepositoryImpl @Inject constructor(
         audioOffloading = audioOffloading,
         artworkColorMode = artworkColorMode.name,
         gridDensity = gridDensity.name,
-        pinyinFallbackForHan = pinyinFallbackForHan
+        pinyinFallbackForHan = pinyinFallbackForHan,
+        trackSortField = trackSortField.name,
+        trackSortDirection = trackSortDirection.name,
+        albumSortField = albumSortField.name,
+        albumSortDirection = albumSortDirection.name,
+        artistSortField = artistSortField.name,
+        artistSortDirection = artistSortDirection.name,
+        playlistSortField = playlistSortField.name,
+        playlistSortDirection = playlistSortDirection.name
     )
 }

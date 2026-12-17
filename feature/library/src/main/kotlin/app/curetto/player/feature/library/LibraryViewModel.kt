@@ -4,14 +4,19 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.curetto.player.core.designsystem.text.UiText
+import app.curetto.player.core.model.AlbumSortField
 import app.curetto.player.core.model.AlbumSummary
+import app.curetto.player.core.model.ArtistSortField
 import app.curetto.player.core.model.ArtistSummary
 import app.curetto.player.core.model.FolderSummary
 import app.curetto.player.core.model.LibraryRepository
 import app.curetto.player.core.model.PlayerGateway
+import app.curetto.player.core.model.PlaylistSortField
 import app.curetto.player.core.model.PlaylistSummary
 import app.curetto.player.core.model.PreferencesRepository
 import app.curetto.player.core.model.ScanProgress
+import app.curetto.player.core.model.SortDirection
+import app.curetto.player.core.model.TrackSortField
 import app.curetto.player.core.model.TrackSummary
 import app.curetto.player.core.model.UserPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -54,7 +59,7 @@ data class LocateTrackRequest(val fileId: Long, val token: Long)
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
-    preferencesRepository: PreferencesRepository,
+    private val preferencesRepository: PreferencesRepository,
     private val playerGateway: PlayerGateway
 ) : ViewModel() {
 
@@ -215,6 +220,57 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch { playerGateway.playTracks(list, index) }
     }
 
+    /** Plays the whole currently displayed song list in its visible order. */
+    fun playAll() {
+        val list = tracks.value
+        if (list.isEmpty()) return
+        viewModelScope.launch { playerGateway.playTracks(list, startIndex = 0) }
+    }
+
+    /**
+     * Selects [field] for songs. Re-selecting the active field flips its direction; selecting
+     * another field starts from that field's semantic default direction.
+     */
+    fun setTrackSort(field: TrackSortField) {
+        val current = preferences.value
+        val direction = if (current.trackSortField == field) {
+            current.trackSortDirection.toggled()
+        } else {
+            field.defaultDirection
+        }
+        viewModelScope.launch { preferencesRepository.setTrackSort(field, direction) }
+    }
+
+    fun setAlbumSort(field: AlbumSortField) {
+        val current = preferences.value
+        val direction = if (current.albumSortField == field) {
+            current.albumSortDirection.toggled()
+        } else {
+            field.defaultDirection
+        }
+        viewModelScope.launch { preferencesRepository.setAlbumSort(field, direction) }
+    }
+
+    fun setArtistSort(field: ArtistSortField) {
+        val current = preferences.value
+        val direction = if (current.artistSortField == field) {
+            current.artistSortDirection.toggled()
+        } else {
+            field.defaultDirection
+        }
+        viewModelScope.launch { preferencesRepository.setArtistSort(field, direction) }
+    }
+
+    fun setPlaylistSort(field: PlaylistSortField) {
+        val current = preferences.value
+        val direction = if (current.playlistSortField == field) {
+            current.playlistSortDirection.toggled()
+        } else {
+            field.defaultDirection
+        }
+        viewModelScope.launch { preferencesRepository.setPlaylistSort(field, direction) }
+    }
+
     /** Plays a random pick (or smart pick) from the currently displayed tracks. */
     fun playRandom(smartPick: Boolean) {
         val list = tracks.value
@@ -297,6 +353,9 @@ class LibraryViewModel @Inject constructor(
         }
     }
 }
+
+private fun SortDirection.toggled(): SortDirection =
+    if (this == SortDirection.ASCENDING) SortDirection.DESCENDING else SortDirection.ASCENDING
 
 /** Genres derived from the visible tracks, sorted by name. */
 internal fun deriveGenres(tracks: List<TrackSummary>): List<GenreSummary> = tracks

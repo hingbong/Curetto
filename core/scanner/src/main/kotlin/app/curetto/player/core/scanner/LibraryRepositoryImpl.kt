@@ -12,16 +12,21 @@ import app.curetto.player.core.database.entity.PlaylistTrackEntity
 import app.curetto.player.core.database.model.TrackSummaryProjection
 import app.curetto.player.core.database.toDetail
 import app.curetto.player.core.database.toSummary
+import app.curetto.player.core.model.AlbumSortField
 import app.curetto.player.core.model.AlbumSummary
+import app.curetto.player.core.model.ArtistSortField
 import app.curetto.player.core.model.ArtistSummary
 import app.curetto.player.core.model.FolderSummary
 import app.curetto.player.core.model.LibraryRepository
 import app.curetto.player.core.model.LrcLine
 import app.curetto.player.core.model.PlaylistEntry
+import app.curetto.player.core.model.PlaylistSortField
 import app.curetto.player.core.model.PlaylistSummary
 import app.curetto.player.core.model.PreferencesRepository
 import app.curetto.player.core.model.ScanProgress
+import app.curetto.player.core.model.SortDirection
 import app.curetto.player.core.model.TrackDetail
+import app.curetto.player.core.model.TrackSortField
 import app.curetto.player.core.model.TrackSummary
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
@@ -64,9 +69,52 @@ class LibraryRepositoryImpl @Inject constructor(
         .map { it.pinyinFallbackForHan }
         .distinctUntilChanged()
 
+    private val trackSortPreference: Flow<PinyinSortPreference<TrackSortField>> =
+        preferencesRepository.observePreferences()
+            .map { preferences ->
+                PinyinSortPreference(
+                    preferences.pinyinFallbackForHan,
+                    preferences.trackSortField,
+                    preferences.trackSortDirection
+                )
+            }
+            .distinctUntilChanged()
+
+    private val albumSortPreference: Flow<PinyinSortPreference<AlbumSortField>> =
+        preferencesRepository.observePreferences()
+            .map { preferences ->
+                PinyinSortPreference(
+                    preferences.pinyinFallbackForHan,
+                    preferences.albumSortField,
+                    preferences.albumSortDirection
+                )
+            }
+            .distinctUntilChanged()
+
+    private val artistSortPreference: Flow<PinyinSortPreference<ArtistSortField>> =
+        preferencesRepository.observePreferences()
+            .map { preferences ->
+                PinyinSortPreference(
+                    preferences.pinyinFallbackForHan,
+                    preferences.artistSortField,
+                    preferences.artistSortDirection
+                )
+            }
+            .distinctUntilChanged()
+
+    private val playlistSortPreference: Flow<PlaylistSortPreference> =
+        preferencesRepository.observePreferences()
+            .map { preferences ->
+                PlaylistSortPreference(
+                    preferences.playlistSortField,
+                    preferences.playlistSortDirection
+                )
+            }
+            .distinctUntilChanged()
+
     private val visibleTrackSummaries: SharedFlow<List<TrackSummary>> =
-        combine(visibleTrackProjections, pinyinFallbackForHan) { projections, pinyinFallback ->
-            projections.toSortedSummaries(pinyinFallback)
+        combine(visibleTrackProjections, trackSortPreference) { projections, sort ->
+            projections.toSortedSummaries(sort)
         }.shareIn(
             scope = computationScope,
             started = SharingStarted.WhileSubscribed(CACHE_TTL_MS),
@@ -90,8 +138,8 @@ class LibraryRepositoryImpl @Inject constructor(
 
     override fun observeAlbums(): Flow<List<AlbumSummary>> = combine(
         visibleTrackProjections,
-        pinyinFallbackForHan
-    ) { projections, pinyinFallback ->
+        albumSortPreference
+    ) { projections, sort ->
         projections.groupBy { it.albumKey }.map { (albumKey, tracks) ->
             val first = tracks.first()
             val albumName = tracks.firstNotNullOfOrNull { track ->
@@ -112,40 +160,51 @@ class LibraryRepositoryImpl @Inject constructor(
                 artworkUri = artworkTrack.contentUri,
                 hasHiResTrack = tracks.any { it.isHiRes }
             )
-        }.map { album ->
-            val sortKey = SortKeyGenerator.effectiveSortKey(
-                null,
-                album.albumName,
-                pinyinFallback
-            ) ?: SortKeyGenerator.localSortKey(album.albumName)
-            album to sortKey
         }.sortedWith { left, right ->
-            SortKeyGenerator.compareLabels(
-                left.first.albumName,
-                left.second,
-                right.first.albumName,
-                right.second
+            LibrarySortComparators.compareAlbums(
+                left,
+                right,
+                sort.field,
+                sort.direction,
+                sort.pinyinFallbackForHan
             )
-        }.map { it.first }
+        }
     }.flowOn(Dispatchers.Default)
 
     override fun observeAlbumTracks(albumKey: String): Flow<List<TrackSummary>> =
         combine(visibleTrackProjections, pinyinFallbackForHan) { projections, pinyinFallback ->
-            projections.filter { it.albumKey == albumKey }.toSortedSummaries(pinyinFallback)
+            projections.filter { it.albumKey == albumKey }
+                .toSummaries(pinyinFallback)
+                .sortedWith { left, right -> compareAlbumTrackOrder(left, right) }
         }.flowOn(Dispatchers.Default)
 
     override fun observeArtists(): Flow<List<ArtistSummary>> =
-        combine(visibleTrackProjections, pinyinFallbackForHan) { projections, pinyinFallback ->
-            buildArtistSummaries(projections, pinyinFallback) { track -> track.artists }
+        combine(visibleTrackProjections, artistSortPreference) { projections, sort ->
+            buildArtistSummaries(projections, sort.pinyinFallbackForHan) { track -> track.artists }
+                .sortedWith { left, right ->
+                    LibrarySortComparators.compareArtists(
+                        left,
+                        right,
+                        sort.field,
+                        sort.direction
+                    )
+                }
         }.flowOn(Dispatchers.Default)
 
     override fun observeAlbumArtists(): Flow<List<ArtistSummary>> =
-        combine(visibleTrackProjections, pinyinFallbackForHan) { projections, pinyinFallback ->
-            buildArtistSummaries(projections, pinyinFallback) { track ->
+        combine(visibleTrackProjections, artistSortPreference) { projections, sort ->
+            buildArtistSummaries(projections, sort.pinyinFallbackForHan) { track ->
                 track.albumArtists
                     .map { it.trim() }
                     .filter { it.isNotEmpty() }
                     .distinct()
+            }.sortedWith { left, right ->
+                LibrarySortComparators.compareArtists(
+                    left,
+                    right,
+                    sort.field,
+                    sort.direction
+                )
             }
         }.flowOn(Dispatchers.Default)
 
@@ -170,8 +229,6 @@ class LibraryRepositoryImpl @Inject constructor(
                 albumCount = accumulator.albumKeys.size,
                 artworkUri = accumulator.artworkUri ?: accumulator.fallbackArtworkUri
             )
-        }.sortedWith { left, right ->
-            SortKeyGenerator.compareLabels(left.name, left.sortKey, right.name, right.sortKey)
         }
     }
 
@@ -186,7 +243,9 @@ class LibraryRepositoryImpl @Inject constructor(
 
     override fun observeArtistTracks(artistName: String): Flow<List<TrackSummary>> =
         combine(visibleTrackProjections, pinyinFallbackForHan) { projections, pinyinFallback ->
-            projections.filter { artistName in it.artists }.toSortedSummaries(pinyinFallback)
+            projections.filter { artistName in it.artists }
+                .toSummaries(pinyinFallback)
+                .sortedWith { left, right -> SortKeyGenerator.compareTracks(left, right) }
         }.flowOn(Dispatchers.Default)
 
     override fun observeFolders(): Flow<List<FolderSummary>> =
@@ -201,15 +260,15 @@ class LibraryRepositoryImpl @Inject constructor(
         }.flowOn(Dispatchers.Default)
 
     override fun observeFolderTracks(relativePath: String): Flow<List<TrackSummary>> =
-        combine(visibleTrackProjections, pinyinFallbackForHan) { projections, pinyinFallback ->
-            projections.filter { it.relativePath == relativePath }.toSortedSummaries(pinyinFallback)
-        }.flowOn(Dispatchers.Default)
+        visibleTrackSummaries.map { tracks -> tracks.filter { it.relativePath == relativePath } }
+            .flowOn(Dispatchers.Default)
 
     override fun observePlaylists(): Flow<List<PlaylistSummary>> = combine(
         playlistDao.observePlaylists(),
         playlistDao.observeAllEntries(),
-        allTrackProjections
-    ) { playlists, entries, tracks ->
+        allTrackProjections,
+        playlistSortPreference
+    ) { playlists, entries, tracks, sort ->
         val index = TrackIndex(tracks)
         val entriesByPlaylist = entries.groupBy { it.playlistId }
         playlists.map { playlist ->
@@ -229,6 +288,8 @@ class LibraryRepositoryImpl @Inject constructor(
                 artworkUri = artworkUri,
                 updatedAtMs = playlist.updatedAtMs
             )
+        }.sortedWith { left, right ->
+            LibrarySortComparators.comparePlaylists(left, right, sort.field, sort.direction)
         }
     }.flowOn(Dispatchers.Default)
 
@@ -396,7 +457,7 @@ class LibraryRepositoryImpl @Inject constructor(
         return if (trimmed.isEmpty()) "/" else trimmed.substringAfterLast('/')
     }
 
-    private fun List<TrackSummaryProjection>.toSortedSummaries(
+    private fun List<TrackSummaryProjection>.toSummaries(
         pinyinFallbackForHan: Boolean
     ): List<TrackSummary> = map { projection ->
         val summary = projection.toSummary()
@@ -411,7 +472,30 @@ class LibraryRepositoryImpl @Inject constructor(
         } else {
             summary
         }
-    }.sortedWith { left, right -> SortKeyGenerator.compareTracks(left, right) }
+    }
+
+    private fun List<TrackSummaryProjection>.toSortedSummaries(
+        sort: PinyinSortPreference<TrackSortField>
+    ): List<TrackSummary> = toSummaries(sort.pinyinFallbackForHan)
+        .sortedWith { left, right ->
+            LibrarySortComparators.compareTracks(
+                left,
+                right,
+                sort.field,
+                sort.direction,
+                sort.pinyinFallbackForHan
+            )
+        }
+
+    private fun compareAlbumTrackOrder(left: TrackSummary, right: TrackSummary): Int {
+        val byDisc = (left.discNumber ?: Int.MAX_VALUE)
+            .compareTo(right.discNumber ?: Int.MAX_VALUE)
+        if (byDisc != 0) return byDisc
+        val byTrack = (left.trackNumber ?: Int.MAX_VALUE)
+            .compareTo(right.trackNumber ?: Int.MAX_VALUE)
+        if (byTrack != 0) return byTrack
+        return SortKeyGenerator.compareTracks(left, right)
+    }
 
     private class ArtistAccumulator {
         var trackCount: Int = 0
@@ -438,6 +522,17 @@ class LibraryRepositoryImpl @Inject constructor(
         private const val CACHE_TTL_MS = 5_000L
     }
 }
+
+private data class PinyinSortPreference<T>(
+    val pinyinFallbackForHan: Boolean,
+    val field: T,
+    val direction: SortDirection
+)
+
+private data class PlaylistSortPreference(
+    val field: PlaylistSortField,
+    val direction: SortDirection
+)
 
 internal fun TrackSummary.matchesSearchQuery(query: String): Boolean {
     val needle = query.trim()

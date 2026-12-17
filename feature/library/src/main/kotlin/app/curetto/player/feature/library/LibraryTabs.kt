@@ -1,6 +1,8 @@
 package app.curetto.player.feature.library
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,17 +25,25 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items as listItems
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -54,11 +64,16 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.curetto.player.core.designsystem.component.HiResBadge
 import app.curetto.player.core.designsystem.image.CurettoArtwork
+import app.curetto.player.core.model.AlbumSortField
 import app.curetto.player.core.model.AlbumSummary
+import app.curetto.player.core.model.ArtistSortField
 import app.curetto.player.core.model.ArtistSummary
 import app.curetto.player.core.model.FolderSummary
 import app.curetto.player.core.model.GridDensity
+import app.curetto.player.core.model.PlaylistSortField
 import app.curetto.player.core.model.PlaylistSummary
+import app.curetto.player.core.model.SortDirection
+import app.curetto.player.core.model.TrackSortField
 import app.curetto.player.core.model.TrackSummary
 import app.curetto.player.feature.library.components.CreatePlaylistDialog
 import app.curetto.player.feature.library.components.DraggableFastIndexBar
@@ -93,6 +108,121 @@ internal fun EmptyTabMessage(text: String, modifier: Modifier = Modifier) {
 /** Section label for a track sort key (A-Z, kana, kanji for unresolved kanji, or #). */
 internal fun sectionKeyFor(sortKey: String?): String = JapaneseSorting.sectionKey(sortKey)
 
+@StringRes
+private fun trackSortLabelRes(field: TrackSortField): Int = when (field) {
+    TrackSortField.TITLE -> R.string.sort_field_title
+    TrackSortField.ARTIST -> R.string.sort_field_artist
+    TrackSortField.ALBUM -> R.string.sort_field_album
+    TrackSortField.DATE_ADDED -> R.string.sort_field_date_added
+    TrackSortField.DURATION -> R.string.sort_field_duration
+}
+
+@StringRes
+private fun albumSortLabelRes(field: AlbumSortField): Int = when (field) {
+    AlbumSortField.TITLE -> R.string.sort_field_title
+    AlbumSortField.ARTIST -> R.string.sort_field_artist
+    AlbumSortField.YEAR -> R.string.sort_field_year
+    AlbumSortField.TRACK_COUNT -> R.string.sort_field_track_count
+}
+
+@StringRes
+private fun artistSortLabelRes(field: ArtistSortField): Int = when (field) {
+    ArtistSortField.NAME -> R.string.sort_field_name
+    ArtistSortField.TRACK_COUNT -> R.string.sort_field_track_count
+    ArtistSortField.ALBUM_COUNT -> R.string.sort_field_album_count
+}
+
+@StringRes
+private fun playlistSortLabelRes(field: PlaylistSortField): Int = when (field) {
+    PlaylistSortField.NAME -> R.string.sort_field_name
+    PlaylistSortField.UPDATED_AT -> R.string.sort_field_updated_at
+    PlaylistSortField.TRACK_COUNT -> R.string.sort_field_track_count
+}
+
+@Composable
+private fun <T> SortSelectorChip(
+    field: T,
+    direction: SortDirection,
+    options: List<T>,
+    labelFor: @Composable (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val directionLabel = stringResource(
+        if (direction == SortDirection.ASCENDING) {
+            R.string.sort_ascending
+        } else {
+            R.string.sort_descending
+        }
+    )
+    val directionIcon = if (direction == SortDirection.ASCENDING) {
+        Icons.Filled.ArrowUpward
+    } else {
+        Icons.Filled.ArrowDownward
+    }
+    Box(modifier = modifier) {
+        FilterChip(
+            selected = true,
+            onClick = { expanded = true },
+            label = {
+                Text(
+                    text = labelFor(field),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Filled.Sort,
+                    contentDescription = stringResource(R.string.sort_by)
+                )
+            },
+            trailingIcon = {
+                Icon(
+                    imageVector = directionIcon,
+                    contentDescription = directionLabel
+                )
+            }
+        )
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            options.forEach { option ->
+                val selected = option == field
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = labelFor(option),
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(option)
+                    },
+                    trailingIcon = if (selected) {
+                        {
+                            Icon(
+                                imageVector = directionIcon,
+                                contentDescription = directionLabel,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    } else {
+                        null
+                    }
+                )
+            }
+        }
+    }
+}
+
 @Composable
 internal fun SongsTab(
     tracks: List<TrackSummary>,
@@ -101,8 +231,12 @@ internal fun SongsTab(
     locateRequest: LocateTrackRequest?,
     onLocateConsumed: (Long) -> Unit,
     onPlay: (Int) -> Unit,
+    onPlayAll: () -> Unit,
     onPlayRandom: () -> Unit,
     onSmartPick: () -> Unit,
+    sortField: TrackSortField,
+    sortDirection: SortDirection,
+    onSortSelect: (TrackSortField) -> Unit,
     onEnqueueNext: (TrackSummary) -> Unit,
     onAddToPlaylist: (TrackSummary) -> Unit
 ) {
@@ -116,35 +250,11 @@ internal fun SongsTab(
         )
         return
     }
-    val grouped: Map<String, List<Int>> = remember(tracks) {
-        val map = LinkedHashMap<String, MutableList<Int>>()
-        tracks.forEachIndexed { index, track ->
-            map.getOrPut(sectionKeyFor(track.sortKey)) { mutableListOf() }.add(index)
-        }
-        map
+    val albumFallback = stringResource(R.string.unknown_album)
+    val displayModel = remember(tracks, sortField, albumFallback) {
+        buildSongsDisplayModel(tracks, sortField, albumFallback)
     }
-    val sectionStarts: Map<String, Int> = remember(grouped) {
-        val starts = HashMap<String, Int>()
-        var cursor = 0
-        grouped.forEach { (key, indices) ->
-            starts[key] = cursor
-            cursor += 1 + indices.size
-        }
-        starts
-    }
-    val sections = remember(grouped) { grouped.keys.toList() }
-    val itemIndicesByFileId: Map<Long, Int> = remember(tracks) {
-        val indexByFileId = HashMap<Long, Int>()
-        var cursor = 0
-        grouped.values.forEach { indices ->
-            cursor += 1
-            indices.forEach { trackIndex ->
-                indexByFileId[tracks[trackIndex].fileId] = cursor
-                cursor += 1
-            }
-        }
-        indexByFileId
-    }
+    val itemIndicesByFileId = displayModel.itemIndicesByFileId
     val listState = rememberLazyListState()
     var highlightedFileId by remember { mutableStateOf<Long?>(null) }
 
@@ -173,74 +283,131 @@ internal fun SongsTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            FilledTonalButton(onClick = onPlayRandom) {
-                Icon(imageVector = Icons.Filled.Shuffle, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.play_random))
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton(onClick = onPlayAll) {
+                    Icon(imageVector = Icons.Filled.PlayArrow, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.play_all))
+                }
+                FilledTonalButton(onClick = onPlayRandom) {
+                    Icon(imageVector = Icons.Filled.Shuffle, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.play_random))
+                }
+                FilledTonalButton(onClick = onSmartPick) {
+                    Icon(imageVector = Icons.Filled.AutoAwesome, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(stringResource(R.string.songs_play_smart))
+                }
             }
-            FilledTonalButton(onClick = onSmartPick) {
-                Icon(imageVector = Icons.Filled.AutoAwesome, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(stringResource(R.string.songs_play_smart))
-            }
+            SortSelectorChip(
+                field = sortField,
+                direction = sortDirection,
+                options = TrackSortField.entries,
+                labelFor = { field -> stringResource(trackSortLabelRes(field)) },
+                onSelect = onSortSelect
+            )
         }
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize()
             ) {
-                grouped.forEach { (key, indices) ->
-                    item(key = "header_$key") {
-                        Text(
-                            text = key,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    start = 16.dp,
-                                    end = 16.dp,
-                                    top = 12.dp,
-                                    bottom = 4.dp
-                                )
-                        )
-                    }
-                    listItems(
-                        items = indices,
-                        key = { index -> tracks[index].fileId }
-                    ) { index ->
-                        val track = tracks[index]
-                        TrackRow(
+                if (displayModel.isFlat) {
+                    itemsIndexed(
+                        items = tracks,
+                        key = { _, track -> track.fileId }
+                    ) { index, track ->
+                        SongTrackRow(
                             track = track,
                             onClick = { onPlay(index) },
                             isCurrentPlaying = track.fileId == currentPlayingFileId,
                             isHighlighted = track.fileId == highlightedFileId,
-                            trailing = {
-                                TrackOverflowMenu(
-                                    onEnqueueNext = { onEnqueueNext(track) },
-                                    onAddToPlaylist = { onAddToPlaylist(track) }
-                                )
-                            }
+                            onEnqueueNext = { onEnqueueNext(track) },
+                            onAddToPlaylist = { onAddToPlaylist(track) }
                         )
+                    }
+                } else {
+                    displayModel.sections.forEachIndexed { sectionIndex, section ->
+                        item(key = "header_${sectionIndex}_${section.key}") {
+                            SectionTitle(text = section.key)
+                        }
+                        listItems(
+                            items = section.trackIndices,
+                            key = { index -> tracks[index].fileId }
+                        ) { index ->
+                            val track = tracks[index]
+                            SongTrackRow(
+                                track = track,
+                                onClick = { onPlay(index) },
+                                isCurrentPlaying = track.fileId == currentPlayingFileId,
+                                isHighlighted = track.fileId == highlightedFileId,
+                                onEnqueueNext = { onEnqueueNext(track) },
+                                onAddToPlaylist = { onAddToPlaylist(track) }
+                            )
+                        }
                     }
                 }
                 item(key = "songs_end_spacer") {
                     Spacer(modifier = Modifier.height(96.dp))
                 }
             }
-            DraggableFastIndexBar(
-                sections = sections,
-                sectionStarts = sectionStarts,
-                listState = listState,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxHeight()
-                    .padding(top = 8.dp, bottom = 92.dp, end = 4.dp)
-            )
+            if (displayModel.showFastIndex) {
+                DraggableFastIndexBar(
+                    sections = displayModel.sectionLabels,
+                    sectionStarts = displayModel.sectionStarts,
+                    listState = listState,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .padding(top = 8.dp, bottom = 92.dp, end = 4.dp)
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
+    )
+}
+
+@Composable
+private fun SongTrackRow(
+    track: TrackSummary,
+    onClick: () -> Unit,
+    isCurrentPlaying: Boolean,
+    isHighlighted: Boolean,
+    onEnqueueNext: () -> Unit,
+    onAddToPlaylist: () -> Unit
+) {
+    TrackRow(
+        track = track,
+        onClick = onClick,
+        isCurrentPlaying = isCurrentPlaying,
+        isHighlighted = isHighlighted,
+        trailing = {
+            TrackOverflowMenu(
+                onEnqueueNext = onEnqueueNext,
+                onAddToPlaylist = onAddToPlaylist
+            )
+        }
+    )
 }
 
 @Composable
@@ -248,27 +415,53 @@ internal fun AlbumsTab(
     albums: List<AlbumSummary>,
     query: String,
     gridMinSize: Dp,
+    sortField: AlbumSortField,
+    sortDirection: SortDirection,
+    onSortSelect: (AlbumSortField) -> Unit,
     onOpenAlbum: (String) -> Unit
 ) {
-    if (albums.isEmpty()) {
-        EmptyTabMessage(
-            text = if (query.isNotBlank()) {
-                stringResource(R.string.library_search_no_match)
-            } else {
-                stringResource(R.string.albums_empty)
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.End
+        ) {
+            SortSelectorChip(
+                field = sortField,
+                direction = sortDirection,
+                options = AlbumSortField.entries,
+                labelFor = { field -> stringResource(albumSortLabelRes(field)) },
+                onSelect = onSortSelect
+            )
+        }
+        if (albums.isEmpty()) {
+            EmptyTabMessage(
+                text = if (query.isNotBlank()) {
+                    stringResource(R.string.library_search_no_match)
+                } else {
+                    stringResource(R.string.albums_empty)
+                },
+                modifier = Modifier.weight(1f)
+            )
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = gridMinSize),
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 8.dp,
+                    bottom = 96.dp
+                ),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                gridItems(items = albums, key = { it.albumKey }) { album ->
+                    AlbumCard(album = album, onClick = { onOpenAlbum(album.albumKey) })
+                }
             }
-        )
-        return
-    }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = gridMinSize),
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        gridItems(items = albums, key = { it.albumKey }) { album ->
-            AlbumCard(album = album, onClick = { onOpenAlbum(album.albumKey) })
         }
     }
 }
@@ -331,27 +524,53 @@ internal fun ArtistsTab(
     artists: List<ArtistSummary>,
     query: String,
     gridMinSize: Dp,
+    sortField: ArtistSortField,
+    sortDirection: SortDirection,
+    onSortSelect: (ArtistSortField) -> Unit,
     onOpenArtist: (String) -> Unit
 ) {
-    if (artists.isEmpty()) {
-        EmptyTabMessage(
-            text = if (query.isNotBlank()) {
-                stringResource(R.string.library_search_no_match)
-            } else {
-                stringResource(R.string.artists_empty)
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.End
+        ) {
+            SortSelectorChip(
+                field = sortField,
+                direction = sortDirection,
+                options = ArtistSortField.entries,
+                labelFor = { field -> stringResource(artistSortLabelRes(field)) },
+                onSelect = onSortSelect
+            )
+        }
+        if (artists.isEmpty()) {
+            EmptyTabMessage(
+                text = if (query.isNotBlank()) {
+                    stringResource(R.string.library_search_no_match)
+                } else {
+                    stringResource(R.string.artists_empty)
+                },
+                modifier = Modifier.weight(1f)
+            )
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = gridMinSize),
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 8.dp,
+                    bottom = 96.dp
+                ),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                gridItems(items = artists, key = { it.name }) { artist ->
+                    ArtistCard(artist = artist, onClick = { onOpenArtist(artist.name) })
+                }
             }
-        )
-        return
-    }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = gridMinSize),
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        gridItems(items = artists, key = { it.name }) { artist ->
-            ArtistCard(artist = artist, onClick = { onOpenArtist(artist.name) })
         }
     }
 }
@@ -467,6 +686,9 @@ internal fun PlaylistsTab(
     playlists: List<PlaylistSummary>,
     query: String,
     gridMinSize: Dp,
+    sortField: PlaylistSortField,
+    sortDirection: SortDirection,
+    onSortSelect: (PlaylistSortField) -> Unit,
     onOpenPlaylist: (Long) -> Unit,
     onCreatePlaylist: (String) -> Unit
 ) {
@@ -476,8 +698,16 @@ internal fun PlaylistsTab(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.End
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
+            SortSelectorChip(
+                field = sortField,
+                direction = sortDirection,
+                options = PlaylistSortField.entries,
+                labelFor = { field -> stringResource(playlistSortLabelRes(field)) },
+                onSelect = onSortSelect
+            )
             FilledTonalButton(onClick = { showCreateDialog = true }) {
                 Icon(imageVector = Icons.Filled.Add, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
@@ -490,12 +720,13 @@ internal fun PlaylistsTab(
                     stringResource(R.string.library_search_no_match)
                 } else {
                     stringResource(R.string.playlists_empty)
-                }
+                },
+                modifier = Modifier.weight(1f)
             )
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = gridMinSize),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,

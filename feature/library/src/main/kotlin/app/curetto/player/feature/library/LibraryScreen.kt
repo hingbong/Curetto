@@ -181,8 +181,12 @@ fun LibraryScreen(
                                 locateRequest = locateRequest,
                                 onLocateConsumed = viewModel::consumeLocateRequest,
                                 onPlay = viewModel::playAt,
+                                onPlayAll = viewModel::playAll,
                                 onPlayRandom = { viewModel.playRandom(smartPick = false) },
                                 onSmartPick = { viewModel.playRandom(smartPick = true) },
+                                sortField = preferences.trackSortField,
+                                sortDirection = preferences.trackSortDirection,
+                                onSortSelect = viewModel::setTrackSort,
                                 onEnqueueNext = viewModel::enqueueNext,
                                 onAddToPlaylist = { track -> addToPlaylistTarget = track }
                             )
@@ -193,6 +197,9 @@ fun LibraryScreen(
                                 albums = albums,
                                 query = query,
                                 gridMinSize = gridMinSize,
+                                sortField = preferences.albumSortField,
+                                sortDirection = preferences.albumSortDirection,
+                                onSortSelect = viewModel::setAlbumSort,
                                 onOpenAlbum = onOpenAlbum
                             )
                         }
@@ -202,6 +209,9 @@ fun LibraryScreen(
                                 artists = artists,
                                 query = query,
                                 gridMinSize = gridMinSize,
+                                sortField = preferences.artistSortField,
+                                sortDirection = preferences.artistSortDirection,
+                                onSortSelect = viewModel::setArtistSort,
                                 onOpenArtist = onOpenArtist
                             )
                         }
@@ -211,6 +221,9 @@ fun LibraryScreen(
                                 artists = artists,
                                 query = query,
                                 gridMinSize = gridMinSize,
+                                sortField = preferences.artistSortField,
+                                sortDirection = preferences.artistSortDirection,
+                                onSortSelect = viewModel::setArtistSort,
                                 onOpenArtist = onOpenArtist
                             )
                         }
@@ -228,6 +241,9 @@ fun LibraryScreen(
                                 playlists = playlists,
                                 query = query,
                                 gridMinSize = gridMinSize,
+                                sortField = preferences.playlistSortField,
+                                sortDirection = preferences.playlistSortDirection,
+                                onSortSelect = viewModel::setPlaylistSort,
                                 onOpenPlaylist = onOpenPlaylist,
                                 onCreatePlaylist = viewModel::createPlaylist
                             )

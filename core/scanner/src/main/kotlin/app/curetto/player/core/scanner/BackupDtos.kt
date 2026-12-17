@@ -92,5 +92,13 @@ internal data class BackupUserPreferencesDto(
     val audioOffloading: Boolean = true,
     val artworkColorMode: String = "VIBRANT_FIRST",
     val gridDensity: String = "STANDARD",
-    val pinyinFallbackForHan: Boolean = false
+    val pinyinFallbackForHan: Boolean = false,
+    val trackSortField: String = "TITLE",
+    val trackSortDirection: String = "ASCENDING",
+    val albumSortField: String = "TITLE",
+    val albumSortDirection: String = "ASCENDING",
+    val artistSortField: String = "NAME",
+    val artistSortDirection: String = "ASCENDING",
+    val playlistSortField: String = "NAME",
+    val playlistSortDirection: String = "ASCENDING"
 )

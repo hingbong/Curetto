@@ -74,4 +74,18 @@
     <string name="message_renamed">Playlist renamed</string>
     <string name="message_rename_failed">Could not rename playlist</string>
     <string name="message_delete_failed">Could not delete playlist</string>
+    <string name="sort_by">Sort by</string>
+    <string name="sort_ascending">Ascending</string>
+    <string name="sort_descending">Descending</string>
+    <string name="sort_field_title">Title</string>
+    <string name="sort_field_name">Name</string>
+    <string name="sort_field_artist">Artist</string>
+    <string name="sort_field_album">Album</string>
+    <string name="sort_field_date_added">Date added</string>
+    <string name="sort_field_duration">Duration</string>
+    <string name="sort_field_year">Year</string>
+    <string name="sort_field_track_count">Track count</string>
+    <string name="sort_field_album_count">Album count</string>
+    <string name="sort_field_updated_at">Recently updated</string>
+    <string name="unknown_album">Unknown album</string>
 </resources>

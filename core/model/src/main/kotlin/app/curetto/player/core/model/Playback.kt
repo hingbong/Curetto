@@ -34,7 +34,15 @@ data class UserPreferences(
     val audioOffloading: Boolean = true,
     val artworkColorMode: ArtworkColorMode = ArtworkColorMode.VIBRANT_FIRST,
     val gridDensity: GridDensity = GridDensity.STANDARD,
-    val pinyinFallbackForHan: Boolean = false
+    val pinyinFallbackForHan: Boolean = false,
+    val trackSortField: TrackSortField = TrackSortField.TITLE,
+    val trackSortDirection: SortDirection = SortDirection.ASCENDING,
+    val albumSortField: AlbumSortField = AlbumSortField.TITLE,
+    val albumSortDirection: SortDirection = SortDirection.ASCENDING,
+    val artistSortField: ArtistSortField = ArtistSortField.NAME,
+    val artistSortDirection: SortDirection = SortDirection.ASCENDING,
+    val playlistSortField: PlaylistSortField = PlaylistSortField.NAME,
+    val playlistSortDirection: SortDirection = SortDirection.ASCENDING
 )
 
 data class SleepTimerState(

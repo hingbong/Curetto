@@ -91,10 +91,15 @@ object SortKeyGenerator {
     }
 
     fun compareTracks(left: TrackSummary, right: TrackSummary): Int {
+        val byTitle = compareTrackTitles(left, right)
+        return if (byTitle != 0) byTitle else left.fileId.compareTo(right.fileId)
+    }
+
+    /** Compares two tracks by sort key and title without the [TrackSummary.fileId] tie-breaker. */
+    fun compareTrackTitles(left: TrackSummary, right: TrackSummary): Int {
         val byKey = compareSortKeys(left.sortKey, right.sortKey)
         if (byKey != 0) return byKey
-        val byTitle = compareText(left.title, right.title)
-        return if (byTitle != 0) byTitle else left.fileId.compareTo(right.fileId)
+        return compareText(left.title, right.title)
     }
 
     private fun compareText(left: String, right: String): Int = try {
