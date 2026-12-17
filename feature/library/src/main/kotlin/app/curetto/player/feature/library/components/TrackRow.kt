@@ -1,12 +1,14 @@
 package app.curetto.player.feature.library.components
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -21,6 +23,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,14 +53,7 @@ internal fun TrackRow(
     isHighlighted: Boolean = false,
     trailing: (@Composable () -> Unit)? = null
 ) {
-    val backgroundColor = animateColorAsState(
-        targetValue = if (isHighlighted) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-        } else {
-            Color.Transparent
-        },
-        label = "trackHighlight"
-    ).value
+    val backgroundColor = rememberTrackHighlightColor(isHighlighted)
     val titleColor = if (isCurrentPlaying) {
         MaterialTheme.colorScheme.primary
     } else {
@@ -67,6 +63,7 @@ internal fun TrackRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = 64.dp)
             .background(backgroundColor)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -112,6 +109,24 @@ internal fun TrackRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         trailing?.invoke()
+    }
+}
+
+@Composable
+private fun rememberTrackHighlightColor(isHighlighted: Boolean): Color {
+    val highlightColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+    val alpha = remember { Animatable(if (isHighlighted) 1f else 0f) }
+    LaunchedEffect(isHighlighted) {
+        if (!isHighlighted && alpha.value == 0f) return@LaunchedEffect
+        alpha.animateTo(
+            targetValue = if (isHighlighted) 1f else 0f,
+            animationSpec = tween(220)
+        )
+    }
+    return if (alpha.value == 0f) {
+        Color.Transparent
+    } else {
+        highlightColor.copy(alpha = highlightColor.alpha * alpha.value)
     }
 }
 

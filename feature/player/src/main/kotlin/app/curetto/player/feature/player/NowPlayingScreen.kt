@@ -1,7 +1,16 @@
 package app.curetto.player.feature.player
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -58,16 +67,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -89,7 +101,12 @@ import app.curetto.player.core.model.PlaybackState
 import app.curetto.player.core.model.RepeatMode
 import app.curetto.player.core.model.TrackDetail
 import app.curetto.player.core.model.TrackSummary
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Full-screen now playing destination. It owns [NowPlayingViewModel], derives cover colors through
@@ -187,6 +204,10 @@ private fun NowPlayingContent(
     val onSeekToFraction: (Float) -> Unit = { fraction ->
         if (durationMs > 0L) onSeek((fraction * durationMs).toLong())
     }
+    val collapseDrag = rememberCollapseDragState(
+        enabled = track != null && !isLyricsExpanded,
+        onCollapse = onCollapse
+    )
 
     Box(
         modifier = modifier
@@ -213,7 +234,11 @@ private fun NowPlayingContent(
                 onOpenQueue = { showQueue = true }
             )
         } else {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { translationY = collapseDrag.offset.value }
+            ) {
                 val artworkMaxSize = if (maxHeight < 760.dp) {
                     248.dp
                 } else if (maxHeight < 840.dp) {
@@ -231,7 +256,8 @@ private fun NowPlayingContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 4.dp),
+                            .padding(top = 4.dp)
+                            .then(collapseDrag.modifier),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(onClick = onCollapse) {
@@ -285,7 +311,8 @@ private fun NowPlayingContent(
                         modifier = Modifier
                             .widthIn(max = artworkMaxSize)
                             .fillMaxWidth()
-                            .aspectRatio(1f),
+                            .aspectRatio(1f)
+                            .then(collapseDrag.modifier),
                         shape = RoundedCornerShape(28.dp)
                     )
                     Spacer(modifier = Modifier.height(14.dp))
@@ -495,6 +522,106 @@ private fun NowPlayingContent(
     }
 }
 
+private class CollapseDragState(
+    val offset: Animatable<Float, AnimationVector1D>,
+    val modifier: Modifier
+)
+
+/**
+ * Tracks a downward drag on the artwork or top bar while the regular player page is showing.
+ * The page follows the finger, then either collapses at [onCollapse] or springs back.
+ */
+@Composable
+private fun rememberCollapseDragState(enabled: Boolean, onCollapse: () -> Unit): CollapseDragState {
+    val offset = remember { Animatable(0f) }
+    val currentOnCollapse by rememberUpdatedState(onCollapse)
+    val density = LocalDensity.current
+    val touchSlop = LocalViewConfiguration.current.touchSlop
+    val collapseThreshold = with(density) { 120.dp.toPx() }
+    val flingThreshold = with(density) { 600.dp.toPx() }
+
+    LaunchedEffect(enabled) {
+        if (!enabled) offset.snapTo(0f)
+    }
+
+    val modifier = if (!enabled) {
+        Modifier
+    } else {
+        Modifier.pointerInput(collapseThreshold, flingThreshold, touchSlop) {
+            coroutineScope {
+                try {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var dragging = false
+                        var lastY = down.position.y
+                        var lastTime = down.uptimeMillis
+                        var dragOffset = 0f
+                        var velocityY = 0f
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                if (change.uptimeMillis - lastTime > 100L) velocityY = 0f
+                                break
+                            }
+                            val dy = change.position.y - lastY
+                            val dt = change.uptimeMillis - lastTime
+                            if (!dragging) {
+                                if (change.isConsumed) break
+                                val totalDy = change.position.y - down.position.y
+                                if (totalDy < -touchSlop) break
+                                if (totalDy > touchSlop) {
+                                    dragging = true
+                                    dragOffset = offset.value
+                                }
+                            }
+                            if (dragging) {
+                                change.consume()
+                                dragOffset = (dragOffset + dy).coerceAtLeast(0f)
+                                launch(start = CoroutineStart.UNDISPATCHED) {
+                                    offset.snapTo(dragOffset)
+                                }
+                                if (dt > 0L) {
+                                    val instantVelocity = dy * 1000f / dt
+                                    velocityY = if (velocityY == 0f) {
+                                        instantVelocity
+                                    } else {
+                                        velocityY * 0.6f + instantVelocity * 0.4f
+                                    }
+                                }
+                            }
+                            lastY = change.position.y
+                            lastTime = change.uptimeMillis
+                        }
+
+                        if (dragging) {
+                            if (dragOffset >= collapseThreshold || velocityY >= flingThreshold) {
+                                currentOnCollapse()
+                            } else {
+                                launch {
+                                    offset.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } finally {
+                    withContext(NonCancellable) {
+                        offset.snapTo(0f)
+                    }
+                }
+            }
+        }
+    }
+    return CollapseDragState(offset, modifier)
+}
+
 /**
  * Full-bleed lyrics page shown on top of the player. It owns a `LazyColumn` so it must never be
  * placed inside a vertically scrolling container. Auto-scroll pauses while the user drags the list
@@ -658,10 +785,20 @@ private fun FullLyricsPane(
             autoScrollPaused = false
         }
     }
-    LaunchedEffect(activeIndex, autoScrollPaused, lines, isTimed) {
+    LaunchedEffect(activeIndex, autoScrollPaused, isTimed) {
         if (!isTimed || activeIndex < 0 || autoScrollPaused) return@LaunchedEffect
         val viewportHeight = listState.layoutInfo.viewportSize.height
-        val centerOffset = if (viewportHeight > 0) -(viewportHeight / 2) else 0
+        val activeItem = listState.layoutInfo.visibleItemsInfo.firstOrNull {
+            it.index == activeIndex
+        }
+        val itemHeight = activeItem?.size
+            ?: listState.layoutInfo.visibleItemsInfo.firstOrNull()?.size
+            ?: 0
+        val centerOffset = if (viewportHeight > 0) {
+            -(viewportHeight / 2 - itemHeight / 2)
+        } else {
+            0
+        }
         listState.animateScrollToItem(index = activeIndex, scrollOffset = centerOffset)
     }
     LazyColumn(
@@ -670,7 +807,10 @@ private fun FullLyricsPane(
         contentPadding = PaddingValues(vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        itemsIndexed(lines) { index, line ->
+        itemsIndexed(
+            items = lines,
+            key = { index, line -> "${line.startTimeMs}_$index" }
+        ) { index, line ->
             FullLyricLine(
                 line = line,
                 isActive = isTimed && index == activeIndex,
@@ -690,16 +830,32 @@ private fun FullLyricLine(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    val primaryColor = when {
-        !isTimed -> scheme.onSurface
-        isActive -> scheme.primary
-        else -> scheme.onSurface.copy(alpha = 0.45f)
-    }
-    val secondaryColor = when {
-        !isTimed -> scheme.onSurfaceVariant
-        isActive -> scheme.onSurfaceVariant
-        else -> scheme.onSurfaceVariant.copy(alpha = 0.45f)
-    }
+    val primaryColor by animateColorAsState(
+        targetValue = when {
+            !isTimed -> scheme.onSurface
+            isActive -> scheme.primary
+            else -> scheme.onSurface.copy(alpha = 0.45f)
+        },
+        animationSpec = tween(220),
+        label = "lyricPrimaryColor"
+    )
+    val secondaryColor by animateColorAsState(
+        targetValue = when {
+            !isTimed -> scheme.onSurfaceVariant
+            isActive -> scheme.onSurfaceVariant
+            else -> scheme.onSurfaceVariant.copy(alpha = 0.45f)
+        },
+        animationSpec = tween(220),
+        label = "lyricSecondaryColor"
+    )
+    val activeScale by animateFloatAsState(
+        targetValue = if (isActive) 1.06f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "lyricScale"
+    )
     val secondary = line.secondaryText?.takeIf { it.isNotBlank() }
     Column(
         modifier = modifier
@@ -710,15 +866,15 @@ private fun FullLyricLine(
     ) {
         Text(
             text = line.primaryText,
-            style = if (isActive) {
-                MaterialTheme.typography.titleLarge
-            } else {
-                MaterialTheme.typography.bodyLarge
-            },
-            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+            style = MaterialTheme.typography.bodyLarge,
             color = primaryColor,
             textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = activeScale
+                    scaleY = activeScale
+                }
         )
         if (secondary != null) {
             Text(

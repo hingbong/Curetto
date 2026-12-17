@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -165,12 +166,8 @@ fun AlbumDetailScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var addToPlaylistTarget by remember { mutableStateOf<TrackSummary?>(null) }
-    val albumName = tracks.firstOrNull()?.albumName?.takeIf { it.isNotBlank() } ?: key.albumKey
-    val albumArtists = tracks.flatMap { it.albumArtists }.distinct()
-    val artists = albumArtists.ifEmpty { tracks.flatMap { it.artists }.distinct() }
-    val year = tracks.firstNotNullOfOrNull { it.year }
-    val artworkUri =
-        tracks.firstOrNull { it.hasArtwork }?.contentUri ?: tracks.firstOrNull()?.contentUri
+    val listState = rememberLazyListState()
+    val header = remember(tracks, key.albumKey) { albumDetailHeader(tracks, key.albumKey) }
 
     LaunchedEffect(viewModel, snackbarHostState) {
         viewModel.messages.collect { message ->
@@ -184,7 +181,11 @@ fun AlbumDetailScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(text = albumName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = header.albumName,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -212,12 +213,13 @@ fun AlbumDetailScreen(
             }
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
                 contentPadding = PaddingValues(bottom = 96.dp)
             ) {
-                item(key = "album_header") {
+                item(key = "album_header", contentType = "header") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -225,9 +227,9 @@ fun AlbumDetailScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         CurettoArtwork(
-                            contentUri = artworkUri,
+                            contentUri = header.artworkUri,
                             albumKey = key.albumKey,
-                            contentDescription = albumName,
+                            contentDescription = header.albumName,
                             modifier = Modifier
                                 .fillMaxWidth(0.62f)
                                 .aspectRatio(1f),
@@ -239,31 +241,31 @@ fun AlbumDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = albumName,
+                                text = header.albumName,
                                 style = MaterialTheme.typography.headlineSmall,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
-                            if (tracks.any { it.isHiRes }) {
+                            if (header.hasHiRes) {
                                 HiResBadge()
                             }
                         }
-                        if (artists.isNotEmpty()) {
+                        if (header.artists.isNotEmpty()) {
                             Text(
-                                text = artists.joinToString(separator = " / "),
+                                text = header.artists.joinToString(separator = " / "),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.primary,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier
                                     .padding(top = 4.dp)
-                                    .clickable { onOpenArtist(artists.first()) }
+                                    .clickable { onOpenArtist(header.artists.first()) }
                             )
                         }
                         Text(
-                            text = if (year != null) {
+                            text = if (header.year != null) {
                                 stringResource(
                                     R.string.album_summary_with_year,
-                                    year.toString(),
+                                    header.year.toString(),
                                     tracks.size
                                 )
                             } else {
@@ -299,7 +301,8 @@ fun AlbumDetailScreen(
                 }
                 itemsIndexed(
                     items = tracks,
-                    key = { _, track -> track.fileId }
+                    key = { _, track -> track.fileId },
+                    contentType = { _, _ -> "track" }
                 ) { index, track ->
                     TrackRow(
                         track = track,
@@ -335,4 +338,24 @@ fun AlbumDetailScreen(
             }
         )
     }
+}
+
+private data class AlbumDetailHeader(
+    val albumName: String,
+    val artists: List<String>,
+    val year: Int?,
+    val artworkUri: String?,
+    val hasHiRes: Boolean
+)
+
+private fun albumDetailHeader(tracks: List<TrackSummary>, fallbackName: String): AlbumDetailHeader {
+    val albumArtists = tracks.flatMap { it.albumArtists }.distinct()
+    return AlbumDetailHeader(
+        albumName = tracks.firstOrNull()?.albumName?.takeIf { it.isNotBlank() } ?: fallbackName,
+        artists = albumArtists.ifEmpty { tracks.flatMap { it.artists }.distinct() },
+        year = tracks.firstNotNullOfOrNull { it.year },
+        artworkUri = tracks.firstOrNull { it.hasArtwork }?.contentUri
+            ?: tracks.firstOrNull()?.contentUri,
+        hasHiRes = tracks.any { it.isHiRes }
+    )
 }

@@ -115,9 +115,9 @@
     <string name="grid_density_compact">Compact</string>
     <string name="grid_density_standard">Standard</string>
     <string name="grid_density_relaxed">Relaxed</string>
-    <string name="grid_density_compact_desc">Current: Compact (album/artist grid minimum 132dp)</string>
-    <string name="grid_density_standard_desc">Current: Standard (album/artist grid minimum 156dp)</string>
-    <string name="grid_density_relaxed_desc">Current: Relaxed (album/artist grid minimum 184dp)</string>
+    <string name="grid_density_compact_desc">Current: Compact (100dp minimum, about 3 columns on phones)</string>
+    <string name="grid_density_standard_desc">Current: Standard (156dp minimum, about 2 columns on phones)</string>
+    <string name="grid_density_relaxed_desc">Current: Relaxed (220dp minimum, about 1 large column on phones)</string>
     <string name="backup_title">Backup and Restore</string>
     <string name="backup_subtitle">Export or import curetto-backup-v1.json</string>
     <string name="backup_description">Backups include play history, playlists, filter rules, track exemptions and preferences. Import merges idempotently by eventUuid / playlistUuid and does not delete existing data.</string>

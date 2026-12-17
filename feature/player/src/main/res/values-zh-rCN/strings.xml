@@ -51,6 +51,11 @@
     <string name="track_detail_lyrics_embedded">内嵌歌词</string>
     <string name="track_detail_lyrics_none">无</string>
     <string name="track_detail_fingerprint">音频指纹</string>
+    <string name="track_detail_sort_key">标题排序键</string>
+    <string name="track_detail_artist_sort_key">艺人排序键</string>
+    <string name="track_detail_semantic_key">语义键</string>
+    <string name="track_detail_not_set">未标注</string>
+    <string name="track_detail_copied">已复制到剪贴板</string>
     <string name="track_detail_tap_to_copy">点击复制</string>
     <string name="track_detail_fingerprint_copied">已复制音频指纹</string>
 </resources>

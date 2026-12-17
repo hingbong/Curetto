@@ -51,6 +51,11 @@
     <string name="track_detail_lyrics_embedded">Embedded</string>
     <string name="track_detail_lyrics_none">None</string>
     <string name="track_detail_fingerprint">Audio fingerprint</string>
+    <string name="track_detail_sort_key">Title sort key</string>
+    <string name="track_detail_artist_sort_key">Artist sort key</string>
+    <string name="track_detail_semantic_key">Semantic key</string>
+    <string name="track_detail_not_set">Not set</string>
+    <string name="track_detail_copied">Copied to clipboard</string>
     <string name="track_detail_tap_to_copy">Tap to copy</string>
     <string name="track_detail_fingerprint_copied">Fingerprint copied</string>
 </resources>

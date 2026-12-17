@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,6 +87,7 @@ fun LibraryScreen(
     var addToPlaylistTarget by remember { mutableStateOf<TrackSummary?>(null) }
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val tabStateHolder = rememberSaveableStateHolder()
     LaunchedEffect(viewModel, snackbarHostState) {
         viewModel.messages.collect { message ->
             snackbarHostState.showSnackbar(message.resolve(context))
@@ -172,7 +174,9 @@ fun LibraryScreen(
                     )
                 } else {
                     when (selectedTab) {
-                        LibraryTab.SONGS -> {
+                        LibraryTab.SONGS -> tabStateHolder.SaveableStateProvider(
+                            LibraryTab.SONGS.name
+                        ) {
                             val tracks by viewModel.tracks.collectAsStateWithLifecycle()
                             SongsTab(
                                 tracks = tracks,
@@ -191,7 +195,9 @@ fun LibraryScreen(
                                 onAddToPlaylist = { track -> addToPlaylistTarget = track }
                             )
                         }
-                        LibraryTab.ALBUMS -> {
+                        LibraryTab.ALBUMS -> tabStateHolder.SaveableStateProvider(
+                            LibraryTab.ALBUMS.name
+                        ) {
                             val albums by viewModel.albums.collectAsStateWithLifecycle()
                             AlbumsTab(
                                 albums = albums,
@@ -203,7 +209,9 @@ fun LibraryScreen(
                                 onOpenAlbum = onOpenAlbum
                             )
                         }
-                        LibraryTab.ARTISTS -> {
+                        LibraryTab.ARTISTS -> tabStateHolder.SaveableStateProvider(
+                            LibraryTab.ARTISTS.name
+                        ) {
                             val artists by viewModel.artists.collectAsStateWithLifecycle()
                             ArtistsTab(
                                 artists = artists,
@@ -215,7 +223,9 @@ fun LibraryScreen(
                                 onOpenArtist = onOpenArtist
                             )
                         }
-                        LibraryTab.ALBUM_ARTISTS -> {
+                        LibraryTab.ALBUM_ARTISTS -> tabStateHolder.SaveableStateProvider(
+                            LibraryTab.ALBUM_ARTISTS.name
+                        ) {
                             val artists by viewModel.albumArtists.collectAsStateWithLifecycle()
                             ArtistsTab(
                                 artists = artists,
@@ -227,7 +237,9 @@ fun LibraryScreen(
                                 onOpenArtist = onOpenArtist
                             )
                         }
-                        LibraryTab.FOLDERS -> {
+                        LibraryTab.FOLDERS -> tabStateHolder.SaveableStateProvider(
+                            LibraryTab.FOLDERS.name
+                        ) {
                             val folders by viewModel.folders.collectAsStateWithLifecycle()
                             FoldersTab(
                                 folders = folders,
@@ -235,7 +247,9 @@ fun LibraryScreen(
                                 onOpenFolder = onOpenFolder
                             )
                         }
-                        LibraryTab.PLAYLISTS -> {
+                        LibraryTab.PLAYLISTS -> tabStateHolder.SaveableStateProvider(
+                            LibraryTab.PLAYLISTS.name
+                        ) {
                             val playlists by viewModel.playlists.collectAsStateWithLifecycle()
                             PlaylistsTab(
                                 playlists = playlists,
@@ -248,7 +262,9 @@ fun LibraryScreen(
                                 onCreatePlaylist = viewModel::createPlaylist
                             )
                         }
-                        LibraryTab.GENRES -> {
+                        LibraryTab.GENRES -> tabStateHolder.SaveableStateProvider(
+                            LibraryTab.GENRES.name
+                        ) {
                             val genres by viewModel.genres.collectAsStateWithLifecycle()
                             GenresTab(
                                 genres = genres,

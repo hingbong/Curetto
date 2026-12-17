@@ -9,6 +9,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,10 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MusicNote
@@ -181,115 +182,127 @@ internal fun QueueBottomSheet(
 @Composable
 internal fun TrackDetailBottomSheet(detail: TrackDetail, onDismiss: () -> Unit) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val listState = rememberLazyListState()
     val context = LocalContext.current
     val track = detail.summary
     val fingerprintLabel = stringResource(R.string.track_detail_fingerprint)
-    val copyFingerprint: () -> Unit = {
+    val sortKeyLabel = stringResource(R.string.track_detail_sort_key)
+    val artistSortKeyLabel = stringResource(R.string.track_detail_artist_sort_key)
+    val semanticKeyLabel = stringResource(R.string.track_detail_semantic_key)
+    val notSet = stringResource(R.string.track_detail_not_set)
+    val tapToCopy = stringResource(R.string.track_detail_tap_to_copy)
+    val copied = stringResource(R.string.track_detail_copied)
+    val fingerprintCopied = stringResource(R.string.track_detail_fingerprint_copied)
+
+    fun copyValue(label: String, value: String, message: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboard?.setPrimaryClip(
-            ClipData.newPlainText(fingerprintLabel, track.trackFingerprint)
-        )
-        Toast.makeText(
-            context,
-            R.string.track_detail_fingerprint_copied,
-            Toast.LENGTH_SHORT
-        ).show()
+        clipboard?.setPrimaryClip(ClipData.newPlainText(label, value))
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = track.title,
-                style = MaterialTheme.typography.headlineSmall
+
+    val sortKey = track.sortKey?.takeIf { it.isNotBlank() }
+    val artistSortKey = track.artistSortKey?.takeIf { it.isNotBlank() }
+    val semanticKey = track.semanticKey.takeIf { it.isNotBlank() }
+    val rows = buildList {
+        if (track.albumName.isNotBlank()) {
+            add(
+                TrackDetailItem(
+                    "album",
+                    stringResource(R.string.track_detail_album),
+                    track.albumName
+                )
             )
-            Text(
-                text = formatArtistsLocalized(track),
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary
+        }
+        track.year?.let { year ->
+            add(
+                TrackDetailItem("year", stringResource(R.string.track_detail_year), year.toString())
             )
-            if (track.albumName.isNotBlank()) {
-                TrackDetailRow(
-                    label = stringResource(R.string.track_detail_album),
-                    value = track.albumName
+        }
+        track.trackNumber?.let { trackNumber ->
+            add(
+                TrackDetailItem(
+                    "track_number",
+                    stringResource(R.string.track_detail_track_number),
+                    trackNumber.toString()
                 )
-            }
-            track.year?.let { year ->
-                TrackDetailRow(
-                    label = stringResource(R.string.track_detail_year),
-                    value = year.toString()
-                )
-            }
-            track.trackNumber?.let { trackNumber ->
-                TrackDetailRow(
-                    label = stringResource(R.string.track_detail_track_number),
-                    value = trackNumber.toString()
-                )
-            }
-            track.discNumber?.let { discNumber ->
-                TrackDetailRow(
-                    label = stringResource(R.string.track_detail_disc_number),
-                    value = discNumber.toString()
-                )
-            }
-            if (track.format.isNotBlank()) {
-                TrackDetailRow(
-                    label = stringResource(R.string.track_detail_format),
-                    value = track.format.trim().uppercase(Locale.ROOT)
-                )
-            }
-            val audioSpec = formatAudioSpec(track)
-            if (audioSpec.isNotEmpty()) {
-                TrackDetailRow(
-                    label = stringResource(R.string.track_detail_audio_spec),
-                    value = audioSpec
-                )
-            }
-            formatSampleRateKHz(track.sampleRate)?.let { sampleRate ->
-                TrackDetailRow(
-                    label = stringResource(R.string.track_detail_sample_rate),
-                    value = sampleRate
-                )
-            }
-            if (track.bitDepth > 0) {
-                TrackDetailRow(
-                    label = stringResource(R.string.track_detail_bit_depth),
-                    value = stringResource(
-                        R.string.track_detail_bit_depth_value,
-                        track.bitDepth
-                    )
-                )
-            }
-            if (track.bitRate > 0) {
-                TrackDetailRow(
-                    label = stringResource(R.string.track_detail_bitrate),
-                    value = stringResource(
-                        R.string.track_detail_bitrate_value,
-                        track.bitRate / 1000
-                    )
-                )
-            }
-            if (detail.sizeBytes > 0L) {
-                TrackDetailRow(
-                    label = stringResource(R.string.track_detail_file_size),
-                    value = Formatter.formatShortFileSize(context, detail.sizeBytes)
-                )
-            }
-            TrackDetailRow(
-                label = stringResource(R.string.track_detail_path),
-                value = track.relativePath + track.fileName
             )
-            TrackDetailRow(
-                label = stringResource(R.string.track_detail_lyrics_source),
-                value = when {
+        }
+        track.discNumber?.let { discNumber ->
+            add(
+                TrackDetailItem(
+                    "disc_number",
+                    stringResource(R.string.track_detail_disc_number),
+                    discNumber.toString()
+                )
+            )
+        }
+        if (track.format.isNotBlank()) {
+            add(
+                TrackDetailItem(
+                    "format",
+                    stringResource(R.string.track_detail_format),
+                    track.format.trim().uppercase(Locale.ROOT)
+                )
+            )
+        }
+        val audioSpec = formatAudioSpec(track)
+        if (audioSpec.isNotEmpty()) {
+            add(
+                TrackDetailItem(
+                    "audio_spec",
+                    stringResource(R.string.track_detail_audio_spec),
+                    audioSpec
+                )
+            )
+        }
+        formatSampleRateKHz(track.sampleRate)?.let { sampleRate ->
+            add(
+                TrackDetailItem(
+                    "sample_rate",
+                    stringResource(R.string.track_detail_sample_rate),
+                    sampleRate
+                )
+            )
+        }
+        if (track.bitDepth > 0) {
+            add(
+                TrackDetailItem(
+                    "bit_depth",
+                    stringResource(R.string.track_detail_bit_depth),
+                    stringResource(R.string.track_detail_bit_depth_value, track.bitDepth)
+                )
+            )
+        }
+        if (track.bitRate > 0) {
+            add(
+                TrackDetailItem(
+                    "bitrate",
+                    stringResource(R.string.track_detail_bitrate),
+                    stringResource(R.string.track_detail_bitrate_value, track.bitRate / 1000)
+                )
+            )
+        }
+        if (detail.sizeBytes > 0L) {
+            add(
+                TrackDetailItem(
+                    "file_size",
+                    stringResource(R.string.track_detail_file_size),
+                    Formatter.formatShortFileSize(context, detail.sizeBytes)
+                )
+            )
+        }
+        add(
+            TrackDetailItem(
+                "path",
+                stringResource(R.string.track_detail_path),
+                track.relativePath + track.fileName
+            )
+        )
+        add(
+            TrackDetailItem(
+                "lyrics_source",
+                stringResource(R.string.track_detail_lyrics_source),
+                when {
                     !detail.externalLrcUri.isNullOrBlank() ->
                         stringResource(R.string.track_detail_lyrics_external)
                     !detail.embeddedLyrics.isNullOrBlank() ->
@@ -297,17 +310,97 @@ internal fun TrackDetailBottomSheet(detail: TrackDetail, onDismiss: () -> Unit) 
                     else -> stringResource(R.string.track_detail_lyrics_none)
                 }
             )
-            if (track.trackFingerprint.isNotBlank()) {
+        )
+        add(
+            TrackDetailItem(
+                "title_sort_key",
+                sortKeyLabel,
+                sortKey ?: notSet,
+                hint = if (sortKey != null) tapToCopy else null,
+                onClick = sortKey?.let { value -> { copyValue(sortKeyLabel, value, copied) } }
+            )
+        )
+        add(
+            TrackDetailItem(
+                "artist_sort_key",
+                artistSortKeyLabel,
+                artistSortKey ?: notSet,
+                hint = if (artistSortKey != null) tapToCopy else null,
+                onClick = artistSortKey?.let { value ->
+                    { copyValue(artistSortKeyLabel, value, copied) }
+                }
+            )
+        )
+        add(
+            TrackDetailItem(
+                "semantic_key",
+                semanticKeyLabel,
+                semanticKey ?: notSet,
+                hint = if (semanticKey != null) tapToCopy else null,
+                onClick = semanticKey?.let { value ->
+                    { copyValue(semanticKeyLabel, value, copied) }
+                }
+            )
+        )
+        if (track.trackFingerprint.isNotBlank()) {
+            add(
+                TrackDetailItem(
+                    "fingerprint",
+                    fingerprintLabel,
+                    track.trackFingerprint,
+                    hint = tapToCopy,
+                    onClick = {
+                        copyValue(fingerprintLabel, track.trackFingerprint, fingerprintCopied)
+                    }
+                )
+            )
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 520.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item(key = "header") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = track.title,
+                        style = MaterialTheme.typography.headlineSmall
+                    )
+                    Text(
+                        text = formatArtistsLocalized(track),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            items(items = rows, key = { it.key }) { row ->
                 TrackDetailRow(
-                    label = stringResource(R.string.track_detail_fingerprint),
-                    value = track.trackFingerprint,
-                    hint = stringResource(R.string.track_detail_tap_to_copy),
-                    onClick = copyFingerprint
+                    label = row.label,
+                    value = row.value,
+                    hint = row.hint,
+                    onClick = row.onClick
                 )
             }
         }
     }
 }
+
+private data class TrackDetailItem(
+    val key: String,
+    val label: String,
+    val value: String,
+    val hint: String? = null,
+    val onClick: (() -> Unit)? = null
+)
 
 @Composable
 private fun TrackDetailRow(

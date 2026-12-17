@@ -3,6 +3,15 @@ package app.curetto.player.navigation
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -22,6 +31,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,10 +44,13 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavBackStack
+import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
+import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SinglePaneSceneStrategy
 import androidx.navigation3.ui.NavDisplay
 import app.curetto.player.R
@@ -96,20 +110,40 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
         artwork = artwork,
         artworkColorMode = preferences.artworkColorMode
     ) {
-        val backStack = rememberNavBackStack(LibraryHomeKey)
+        val libraryBackStack = rememberNavBackStack(LibraryHomeKey)
+        val statsBackStack = rememberNavBackStack(StatsHomeKey)
+        val settingsBackStack = rememberNavBackStack(SettingsHomeKey)
+        var activeDestination by rememberSaveable { mutableStateOf(RootDestination.LIBRARY) }
+        val activeBackStack = when (activeDestination) {
+            RootDestination.LIBRARY -> libraryBackStack
+            RootDestination.STATS -> statsBackStack
+            RootDestination.SETTINGS -> settingsBackStack
+        }
         val activity = LocalContext.current.findActivity()
         val navigationState = rememberNavigationSuiteScaffoldState()
-        val nowPlaying = backStack.lastOrNull() is NowPlayingKey
-        val selectedRoot = backStack.firstOrNull { key ->
-            key is LibraryHomeKey || key is StatsHomeKey || key is SettingsHomeKey
+        val nowPlaying = activeBackStack.lastOrNull() is NowPlayingKey
+        var handledOpenNowPlayingSignal by remember { mutableStateOf(0L) }
+        val currentActiveBackStack by rememberUpdatedState(activeBackStack)
+        val selectRoot: (RootDestination) -> Unit = { destination ->
+            val destinationStack = when (destination) {
+                RootDestination.LIBRARY -> libraryBackStack
+                RootDestination.STATS -> statsBackStack
+                RootDestination.SETTINGS -> settingsBackStack
+            }
+            if (destination == activeDestination) {
+                while (destinationStack.size > 1) {
+                    destinationStack.removeLastOrNull()
+                }
+            } else {
+                activeDestination = destination
+            }
         }
-        var handledOpenNowPlayingSignal by rememberSaveable { mutableStateOf(0L) }
 
         LaunchedEffect(openNowPlayingSignal, currentTrack) {
             if (openNowPlayingSignal > handledOpenNowPlayingSignal && currentTrack != null) {
                 handledOpenNowPlayingSignal = openNowPlayingSignal
-                if (backStack.lastOrNull() !is NowPlayingKey) {
-                    backStack.add(NowPlayingKey)
+                if (currentActiveBackStack.lastOrNull() !is NowPlayingKey) {
+                    currentActiveBackStack.add(NowPlayingKey)
                 }
             }
         }
@@ -125,20 +159,20 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
         NavigationSuiteScaffold(
             navigationItems = {
                 NavigationSuiteItem(
-                    selected = selectedRoot is LibraryHomeKey,
-                    onClick = { backStack.switchToRoot(LibraryHomeKey) },
+                    selected = activeDestination == RootDestination.LIBRARY,
+                    onClick = { selectRoot(RootDestination.LIBRARY) },
                     icon = { Icon(Icons.Rounded.LibraryMusic, contentDescription = null) },
                     label = { Text(stringResource(R.string.nav_library)) }
                 )
                 NavigationSuiteItem(
-                    selected = selectedRoot is StatsHomeKey,
-                    onClick = { backStack.switchToRoot(StatsHomeKey) },
+                    selected = activeDestination == RootDestination.STATS,
+                    onClick = { selectRoot(RootDestination.STATS) },
                     icon = { Icon(Icons.Rounded.BarChart, contentDescription = null) },
                     label = { Text(stringResource(R.string.nav_stats)) }
                 )
                 NavigationSuiteItem(
-                    selected = selectedRoot is SettingsHomeKey,
-                    onClick = { backStack.switchToRoot(SettingsHomeKey) },
+                    selected = activeDestination == RootDestination.SETTINGS,
+                    onClick = { selectRoot(RootDestination.SETTINGS) },
                     icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
                     label = { Text(stringResource(R.string.nav_settings)) }
                 )
@@ -146,106 +180,148 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
             state = navigationState
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                NavDisplay<NavKey>(
-                    backStack = backStack,
-                    onBack = {
-                        if (backStack.size > 1) {
-                            backStack.removeLastOrNull()
-                        } else {
-                            activity?.finish()
+                val collapseNowPlaying: () -> Unit = {
+                    if (currentActiveBackStack.lastOrNull() is NowPlayingKey) {
+                        currentActiveBackStack.removeLastOrNull()
+                    }
+                }
+                val entriesForNavigation: (NavKey) -> NavEntry<NavKey> = entryProvider {
+                    entry(
+                        key = LibraryHomeKey,
+                        contentKey = LIBRARY_ROOT_CONTENT_KEY,
+                        metadata = ListDetailSceneStrategy.listPane()
+                    ) {
+                        LibraryScreen(
+                            viewModel = libraryViewModel,
+                            onOpenAlbum = {
+                                libraryBackStack.openDetail(AlbumDetailKey(it))
+                            },
+                            onOpenArtist = {
+                                libraryBackStack.openDetail(ArtistDetailKey(it))
+                            },
+                            onOpenFolder = {
+                                libraryBackStack.openDetail(FolderDetailKey(it))
+                            },
+                            onOpenPlaylist = {
+                                libraryBackStack.openDetail(PlaylistDetailKey(it))
+                            },
+                            onOpenSettings = {
+                                activeDestination = RootDestination.SETTINGS
+                            }
+                        )
+                    }
+                    entry(
+                        key = StatsHomeKey,
+                        contentKey = STATS_ROOT_CONTENT_KEY
+                    ) {
+                        StatsScreen()
+                    }
+                    entry(
+                        key = SettingsHomeKey,
+                        contentKey = SETTINGS_ROOT_CONTENT_KEY
+                    ) {
+                        SettingsScreen(
+                            onOpenFilterAudit = {
+                                settingsBackStack.openDetail(FilterAuditKey)
+                            }
+                        )
+                    }
+                    entry<AlbumDetailKey>(
+                        metadata = ListDetailSceneStrategy.detailPane()
+                    ) { key ->
+                        AlbumDetailScreen(
+                            key = key,
+                            onBack = { libraryBackStack.removeLastOrNull() },
+                            onOpenArtist = {
+                                libraryBackStack.openDetail(ArtistDetailKey(it))
+                            }
+                        )
+                    }
+                    entry<ArtistDetailKey>(
+                        metadata = ListDetailSceneStrategy.detailPane()
+                    ) { key ->
+                        ArtistDetailScreen(
+                            key = key,
+                            onBack = { libraryBackStack.removeLastOrNull() }
+                        )
+                    }
+                    entry<FolderDetailKey>(
+                        metadata = ListDetailSceneStrategy.detailPane()
+                    ) { key ->
+                        FolderDetailScreen(
+                            key = key,
+                            onBack = { libraryBackStack.removeLastOrNull() }
+                        )
+                    }
+                    entry<PlaylistDetailKey>(
+                        metadata = ListDetailSceneStrategy.detailPane()
+                    ) { key ->
+                        PlaylistDetailScreen(
+                            key = key,
+                            onBack = { libraryBackStack.removeLastOrNull() }
+                        )
+                    }
+                    entry<FilterAuditKey> {
+                        FilterAuditScreen(
+                            onBack = { settingsBackStack.removeLastOrNull() }
+                        )
+                    }
+                    entry<NowPlayingKey> {
+                        NowPlayingScreen(onCollapse = collapseNowPlaying)
+                    }
+                }
+                val libraryEntries = rememberDecoratedEntries(
+                    libraryBackStack,
+                    entriesForNavigation
+                )
+                val statsEntries = rememberDecoratedEntries(statsBackStack, entriesForNavigation)
+                val settingsEntries = rememberDecoratedEntries(
+                    settingsBackStack,
+                    entriesForNavigation
+                )
+                val activeEntries = when (activeDestination) {
+                    RootDestination.LIBRARY -> libraryEntries
+                    RootDestination.STATS -> statsEntries
+                    RootDestination.SETTINGS -> settingsEntries
+                }
+                val handleBack: () -> Unit = {
+                    when {
+                        activeBackStack.size > 1 -> activeBackStack.removeLastOrNull()
+                        activeDestination != RootDestination.LIBRARY -> {
+                            activeDestination = RootDestination.LIBRARY
                         }
-                    },
-                    entryDecorators = listOf(
-                        rememberSaveableStateHolderNavEntryDecorator<NavKey>(),
-                        rememberViewModelStoreNavEntryDecorator<NavKey>()
-                    ),
+                        else -> activity?.finish()
+                    }
+                }
+                NavDisplay<NavKey>(
+                    entries = activeEntries,
+                    onBack = handleBack,
                     sceneStrategies = listOf(
                         rememberListDetailSceneStrategy<NavKey>(),
                         SinglePaneSceneStrategy<NavKey>()
                     ),
-                    entryProvider = entryProvider {
-                        entry<LibraryHomeKey>(
-                            metadata = ListDetailSceneStrategy.listPane()
-                        ) {
-                            LibraryScreen(
-                                viewModel = libraryViewModel,
-                                onOpenAlbum = { backStack.openLibraryDetail(AlbumDetailKey(it)) },
-                                onOpenArtist = {
-                                    backStack.openLibraryDetail(ArtistDetailKey(it))
-                                },
-                                onOpenFolder = {
-                                    backStack.openLibraryDetail(FolderDetailKey(it))
-                                },
-                                onOpenPlaylist = {
-                                    backStack.openLibraryDetail(PlaylistDetailKey(it))
-                                },
-                                onOpenSettings = { backStack.switchToRoot(SettingsHomeKey) }
-                            )
+                    transitionSpec = {
+                        if (targetState.endsAtRootDestination()) {
+                            tabSwitchTransition()
+                        } else {
+                            pushTransition()
                         }
-                        entry<StatsHomeKey> {
-                            StatsScreen()
-                        }
-                        entry<SettingsHomeKey> {
-                            SettingsScreen(
-                                onOpenFilterAudit = {
-                                    backStack.openLibraryDetail(FilterAuditKey)
-                                }
-                            )
-                        }
-                        entry<AlbumDetailKey>(
-                            metadata = ListDetailSceneStrategy.detailPane()
-                        ) { key ->
-                            AlbumDetailScreen(
-                                key = key,
-                                onBack = { backStack.removeLastOrNull() },
-                                onOpenArtist = {
-                                    backStack.openLibraryDetail(ArtistDetailKey(it))
-                                }
-                            )
-                        }
-                        entry<ArtistDetailKey>(
-                            metadata = ListDetailSceneStrategy.detailPane()
-                        ) { key ->
-                            ArtistDetailScreen(
-                                key = key,
-                                onBack = { backStack.removeLastOrNull() }
-                            )
-                        }
-                        entry<FolderDetailKey>(
-                            metadata = ListDetailSceneStrategy.detailPane()
-                        ) { key ->
-                            FolderDetailScreen(
-                                key = key,
-                                onBack = { backStack.removeLastOrNull() }
-                            )
-                        }
-                        entry<PlaylistDetailKey>(
-                            metadata = ListDetailSceneStrategy.detailPane()
-                        ) { key ->
-                            PlaylistDetailScreen(
-                                key = key,
-                                onBack = { backStack.removeLastOrNull() }
-                            )
-                        }
-                        entry<FilterAuditKey> {
-                            FilterAuditScreen(
-                                onBack = { backStack.removeLastOrNull() }
-                            )
-                        }
-                        entry<NowPlayingKey> {
-                            NowPlayingScreen(
-                                onCollapse = { backStack.removeLastOrNull() }
-                            )
-                        }
-                    }
+                    },
+                    popTransitionSpec = { popTransition() },
+                    modifier = Modifier.fillMaxSize()
                 )
 
-                if (!nowPlaying) {
+                AnimatedVisibility(
+                    visible = !nowPlaying,
+                    enter = fadeIn(tween(200)) +
+                        slideInVertically(tween(240)) { fullHeight -> fullHeight },
+                    exit = fadeOut(tween(150)) +
+                        slideOutVertically(tween(200)) { fullHeight -> fullHeight },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                ) {
                     MiniPlayer(
-                        onExpand = { backStack.add(NowPlayingKey) },
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                        onExpand = { activeBackStack.add(NowPlayingKey) },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                     )
                 }
             }
@@ -253,23 +329,84 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
     }
 }
 
-private fun NavBackStack<NavKey>.switchToRoot(key: NavKey) {
-    if (size == 1 && firstOrNull() == key) return
-    clear()
-    add(key)
+private enum class RootDestination {
+    LIBRARY,
+    STATS,
+    SETTINGS
 }
 
-private fun NavBackStack<NavKey>.openLibraryDetail(key: NavKey) {
-    while (lastOrNull()?.isLibraryDetailKey() == true) {
+private const val LIBRARY_ROOT_CONTENT_KEY = "root:library"
+private const val STATS_ROOT_CONTENT_KEY = "root:stats"
+private const val SETTINGS_ROOT_CONTENT_KEY = "root:settings"
+
+private val ROOT_CONTENT_KEYS: Set<Any> = setOf(
+    LIBRARY_ROOT_CONTENT_KEY,
+    STATS_ROOT_CONTENT_KEY,
+    SETTINGS_ROOT_CONTENT_KEY
+)
+
+@Composable
+private fun rememberDecoratedEntries(
+    backStack: NavBackStack<NavKey>,
+    entryProvider: (NavKey) -> NavEntry<NavKey>
+): List<NavEntry<NavKey>> {
+    val decorators = listOf(
+        rememberSaveableStateHolderNavEntryDecorator<NavKey>(),
+        rememberViewModelStoreNavEntryDecorator<NavKey>()
+    )
+    return rememberDecoratedNavEntries(
+        backStack = backStack,
+        entryDecorators = decorators,
+        entryProvider = entryProvider
+    )
+}
+
+private fun NavBackStack<NavKey>.openDetail(key: NavKey) {
+    while (lastOrNull()?.isDetailKey() == true) {
         removeAt(lastIndex)
     }
     add(key)
 }
 
-private fun NavKey.isLibraryDetailKey(): Boolean = this is AlbumDetailKey ||
+private fun NavKey.isDetailKey(): Boolean = this is AlbumDetailKey ||
     this is ArtistDetailKey ||
     this is FolderDetailKey ||
-    this is PlaylistDetailKey
+    this is PlaylistDetailKey ||
+    this is FilterAuditKey
+
+private fun Scene<NavKey>.endsAtRootDestination(): Boolean {
+    val contentKey = entries.lastOrNull()?.contentKey ?: return false
+    return contentKey in ROOT_CONTENT_KEYS
+}
+
+private fun AnimatedContentTransitionScope<Scene<NavKey>>.tabSwitchTransition(): ContentTransform =
+    fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+
+private fun AnimatedContentTransitionScope<Scene<NavKey>>.pushTransition(): ContentTransform = (
+    slideIntoContainer(
+        towards = AnimatedContentTransitionScope.SlideDirection.Start,
+        animationSpec = tween(320)
+    ) + fadeIn(tween(220))
+    ) togetherWith
+    (
+        slideOutOfContainer(
+            towards = AnimatedContentTransitionScope.SlideDirection.Start,
+            animationSpec = tween(320)
+        ) + fadeOut(tween(160))
+        )
+
+private fun AnimatedContentTransitionScope<Scene<NavKey>>.popTransition(): ContentTransform = (
+    slideIntoContainer(
+        towards = AnimatedContentTransitionScope.SlideDirection.End,
+        animationSpec = tween(320)
+    ) + fadeIn(tween(220))
+    ) togetherWith
+    (
+        slideOutOfContainer(
+            towards = AnimatedContentTransitionScope.SlideDirection.End,
+            animationSpec = tween(320)
+        ) + fadeOut(tween(160))
+        )
 
 private fun Context.findActivity(): Activity? {
     var current: Context = this

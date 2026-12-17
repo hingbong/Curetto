@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -190,6 +191,8 @@ fun PlaylistDetailScreen(
     var menuExpanded by remember { mutableStateOf(false) }
     var showRenameDialog by rememberSaveable { mutableStateOf(false) }
     var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val header = remember(entries) { playlistDetailHeader(entries) }
 
     LaunchedEffect(viewModel, snackbarHostState) {
         viewModel.messages.collect { message ->
@@ -274,14 +277,13 @@ fun PlaylistDetailScreen(
             }
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp)
             ) {
-                item(key = "playlist_summary") {
-                    val resolvedCount = entries.count { it.resolvedTrack != null }
-                    val totalDurationMs = entries.sumOf { it.resolvedTrack?.durationMs ?: 0L }
+                item(key = "playlist_summary", contentType = "header") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -297,9 +299,9 @@ fun PlaylistDetailScreen(
                         Text(
                             text = stringResource(
                                 R.string.playlist_summary,
-                                entries.size,
-                                resolvedCount,
-                                formatDurationMs(totalDurationMs)
+                                header.entryCount,
+                                header.resolvedCount,
+                                formatDurationMs(header.totalDurationMs)
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -308,7 +310,8 @@ fun PlaylistDetailScreen(
                 }
                 itemsIndexed(
                     items = entries,
-                    key = { _, entry -> entry.position }
+                    key = { _, entry -> entry.position },
+                    contentType = { _, _ -> "track" }
                 ) { index, entry ->
                     PlaylistEntryRow(
                         entry = entry,
@@ -357,6 +360,19 @@ fun PlaylistDetailScreen(
         )
     }
 }
+
+private data class PlaylistDetailHeader(
+    val entryCount: Int,
+    val resolvedCount: Int,
+    val totalDurationMs: Long
+)
+
+private fun playlistDetailHeader(entries: List<PlaylistEntry>): PlaylistDetailHeader =
+    PlaylistDetailHeader(
+        entryCount = entries.size,
+        resolvedCount = entries.count { it.resolvedTrack != null },
+        totalDurationMs = entries.sumOf { it.resolvedTrack?.durationMs ?: 0L }
+    )
 
 @Composable
 private fun PlaylistEntryRow(

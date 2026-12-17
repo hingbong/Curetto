@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items as listItems
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -83,9 +84,9 @@ import kotlin.math.abs
 import kotlinx.coroutines.delay
 
 internal fun GridDensity.gridCellMinSize(): Dp = when (this) {
-    GridDensity.COMPACT -> 132.dp
+    GridDensity.COMPACT -> 100.dp
     GridDensity.STANDARD -> 156.dp
-    GridDensity.RELAXED -> 184.dp
+    GridDensity.RELAXED -> 220.dp
 }
 
 @Composable
@@ -240,6 +241,7 @@ internal fun SongsTab(
     onEnqueueNext: (TrackSummary) -> Unit,
     onAddToPlaylist: (TrackSummary) -> Unit
 ) {
+    val listState = rememberLazyListState()
     if (tracks.isEmpty()) {
         EmptyTabMessage(
             if (query.isBlank()) {
@@ -255,7 +257,6 @@ internal fun SongsTab(
         buildSongsDisplayModel(tracks, sortField, albumFallback)
     }
     val itemIndicesByFileId = displayModel.itemIndicesByFileId
-    val listState = rememberLazyListState()
     var highlightedFileId by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(locateRequest, itemIndicesByFileId) {
@@ -307,6 +308,7 @@ internal fun SongsTab(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(stringResource(R.string.songs_play_smart))
                 }
+                Spacer(modifier = Modifier.width(12.dp))
             }
             SortSelectorChip(
                 field = sortField,
@@ -420,6 +422,7 @@ internal fun AlbumsTab(
     onSortSelect: (AlbumSortField) -> Unit,
     onOpenAlbum: (String) -> Unit
 ) {
+    val gridState = rememberLazyGridState()
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -447,6 +450,7 @@ internal fun AlbumsTab(
             )
         } else {
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Adaptive(minSize = gridMinSize),
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(
@@ -529,6 +533,7 @@ internal fun ArtistsTab(
     onSortSelect: (ArtistSortField) -> Unit,
     onOpenArtist: (String) -> Unit
 ) {
+    val gridState = rememberLazyGridState()
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -556,6 +561,7 @@ internal fun ArtistsTab(
             )
         } else {
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Adaptive(minSize = gridMinSize),
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(
@@ -625,6 +631,7 @@ internal fun FoldersTab(
     query: String,
     onOpenFolder: (String) -> Unit
 ) {
+    val listState = rememberLazyListState()
     if (folders.isEmpty()) {
         EmptyTabMessage(
             text = if (query.isNotBlank()) {
@@ -636,6 +643,7 @@ internal fun FoldersTab(
         return
     }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 96.dp)
     ) {
@@ -693,6 +701,7 @@ internal fun PlaylistsTab(
     onCreatePlaylist: (String) -> Unit
 ) {
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
+    val gridState = rememberLazyGridState()
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -725,6 +734,7 @@ internal fun PlaylistsTab(
             )
         } else {
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Adaptive(minSize = gridMinSize),
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(
@@ -805,6 +815,7 @@ internal fun GenresTab(
     onPlayTracks: (List<TrackSummary>, Int) -> Unit
 ) {
     var selectedGenre by remember { mutableStateOf<GenreSummary?>(null) }
+    val listState = rememberLazyListState()
     if (genres.isEmpty()) {
         EmptyTabMessage(
             text = if (query.isNotBlank()) {
@@ -816,6 +827,7 @@ internal fun GenresTab(
         return
     }
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 96.dp)
     ) {

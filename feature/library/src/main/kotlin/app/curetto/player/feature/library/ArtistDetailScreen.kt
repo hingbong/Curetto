@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -183,9 +184,8 @@ fun ArtistDetailScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var addToPlaylistTarget by remember { mutableStateOf<TrackSummary?>(null) }
-    val artworkUri =
-        tracks.firstOrNull { it.hasArtwork }?.contentUri ?: tracks.firstOrNull()?.contentUri
-    val albumCount = tracks.map { it.albumKey }.distinct().size
+    val listState = rememberLazyListState()
+    val header = remember(tracks) { artistDetailHeader(tracks) }
 
     LaunchedEffect(viewModel, snackbarHostState) {
         viewModel.messages.collect { message ->
@@ -227,12 +227,13 @@ fun ArtistDetailScreen(
             }
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
                 contentPadding = PaddingValues(bottom = 96.dp)
             ) {
-                item(key = "artist_header") {
+                item(key = "artist_header", contentType = "header") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -240,7 +241,7 @@ fun ArtistDetailScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         CurettoArtwork(
-                            contentUri = artworkUri,
+                            contentUri = header.artworkUri,
                             albumKey = "",
                             contentDescription = key.artistName,
                             modifier = Modifier
@@ -258,7 +259,7 @@ fun ArtistDetailScreen(
                             text = stringResource(
                                 R.string.artist_summary,
                                 tracks.size,
-                                albumCount
+                                header.albumCount
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -290,7 +291,8 @@ fun ArtistDetailScreen(
                 }
                 itemsIndexed(
                     items = tracks,
-                    key = { _, track -> track.fileId }
+                    key = { _, track -> track.fileId },
+                    contentType = { _, _ -> "track" }
                 ) { index, track ->
                     TrackRow(
                         track = track,
@@ -327,3 +329,11 @@ fun ArtistDetailScreen(
         )
     }
 }
+
+private data class ArtistDetailHeader(val artworkUri: String?, val albumCount: Int)
+
+private fun artistDetailHeader(tracks: List<TrackSummary>): ArtistDetailHeader = ArtistDetailHeader(
+    artworkUri = tracks.firstOrNull { it.hasArtwork }?.contentUri
+        ?: tracks.firstOrNull()?.contentUri,
+    albumCount = tracks.map { it.albumKey }.distinct().size
+)

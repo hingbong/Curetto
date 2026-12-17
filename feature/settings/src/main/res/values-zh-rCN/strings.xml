@@ -115,9 +115,9 @@
     <string name="grid_density_compact">紧凑</string>
     <string name="grid_density_standard">标准</string>
     <string name="grid_density_relaxed">宽松</string>
-    <string name="grid_density_compact_desc">当前：紧凑（专辑/艺人网格最小 132dp）</string>
-    <string name="grid_density_standard_desc">当前：标准（专辑/艺人网格最小 156dp）</string>
-    <string name="grid_density_relaxed_desc">当前：宽松（专辑/艺人网格最小 184dp）</string>
+    <string name="grid_density_compact_desc">当前：紧凑（最小 100dp，手机约为 3 列）</string>
+    <string name="grid_density_standard_desc">当前：标准（最小 156dp，手机约为 2 列）</string>
+    <string name="grid_density_relaxed_desc">当前：宽松（最小 220dp，手机约为 1 列大卡片）</string>
     <string name="backup_title">备份与恢复</string>
     <string name="backup_subtitle">导出或导入 curetto-backup-v1.json</string>
     <string name="backup_description">备份包含播放记录、歌单、过滤规则、单曲豁免与偏好设置。导入会按 eventUuid / playlistUuid 幂等合并，不会删除现有数据。</string>

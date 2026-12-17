@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Folder
@@ -162,9 +163,12 @@ fun FolderDetailScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var addToPlaylistTarget by remember { mutableStateOf<TrackSummary?>(null) }
-    val normalizedPath = key.relativePath.trim().trimEnd('/')
+    val listState = rememberLazyListState()
+    val normalizedPath = remember(key.relativePath) { key.relativePath.trim().trimEnd('/') }
     val folderFallbackName = stringResource(R.string.folder_fallback_name)
-    val folderName = normalizedPath.substringAfterLast('/').ifEmpty { folderFallbackName }
+    val folderName = remember(normalizedPath, folderFallbackName) {
+        normalizedPath.substringAfterLast('/').ifEmpty { folderFallbackName }
+    }
 
     LaunchedEffect(viewModel, snackbarHostState) {
         viewModel.messages.collect { message ->
@@ -206,12 +210,13 @@ fun FolderDetailScreen(
             }
         } else {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp)
             ) {
-                item(key = "folder_header") {
+                item(key = "folder_header", contentType = "header") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -262,7 +267,8 @@ fun FolderDetailScreen(
                 }
                 itemsIndexed(
                     items = tracks,
-                    key = { _, track -> track.fileId }
+                    key = { _, track -> track.fileId },
+                    contentType = { _, _ -> "track" }
                 ) { index, track ->
                     TrackRow(
                         track = track,
