@@ -399,10 +399,9 @@ private fun nowPlayingEnterTransition(): ContentTransform = (
     slideInVertically(tween(320)) { fullHeight -> fullHeight } + fadeIn(tween(220))
     ) togetherWith fadeOut(tween(160))
 
-private fun nowPlayingExitTransition(): ContentTransform =
-    fadeIn(tween(220)) togetherWith (
-        slideOutVertically(tween(320)) { fullHeight -> fullHeight } + fadeOut(tween(160))
-        )
+private fun nowPlayingExitTransition(): ContentTransform = fadeIn(tween(220)) togetherWith (
+    slideOutVertically(tween(320)) { fullHeight -> fullHeight } + fadeOut(tween(160))
+    )
 
 private fun AnimatedContentTransitionScope<Scene<NavKey>>.pushTransition(): ContentTransform = (
     slideIntoContainer(

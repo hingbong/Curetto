@@ -494,11 +494,7 @@ internal fun AlbumsTab(
 }
 
 @Composable
-private fun AlbumCard(
-    album: AlbumSummary,
-    contentPadding: PaddingValues,
-    onClick: () -> Unit
-) {
+private fun AlbumCard(album: AlbumSummary, contentPadding: PaddingValues, onClick: () -> Unit) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -610,11 +606,7 @@ internal fun ArtistsTab(
 }
 
 @Composable
-private fun ArtistCard(
-    artist: ArtistSummary,
-    contentPadding: PaddingValues,
-    onClick: () -> Unit
-) {
+private fun ArtistCard(artist: ArtistSummary, contentPadding: PaddingValues, onClick: () -> Unit) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
