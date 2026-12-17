@@ -528,17 +528,14 @@ class LibrarySortComparatorsTest {
         hasHiResTrack = false
     )
 
-    private fun artist(
-        name: String,
-        trackCount: Int,
-        albumCount: Int
-    ): ArtistSummary = ArtistSummary(
-        name = name,
-        sortKey = name.lowercase(),
-        trackCount = trackCount,
-        albumCount = albumCount,
-        artworkUri = null
-    )
+    private fun artist(name: String, trackCount: Int, albumCount: Int): ArtistSummary =
+        ArtistSummary(
+            name = name,
+            sortKey = name.lowercase(),
+            trackCount = trackCount,
+            albumCount = albumCount,
+            artworkUri = null
+        )
 
     private fun playlist(
         id: Long,
