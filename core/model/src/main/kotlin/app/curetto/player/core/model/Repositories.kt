@@ -12,6 +12,8 @@ interface LibraryRepository {
 
     fun observeArtists(): Flow<List<ArtistSummary>>
 
+    fun observeAlbumArtists(): Flow<List<ArtistSummary>>
+
     fun observeArtistTracks(artistName: String): Flow<List<TrackSummary>>
 
     fun observeFolders(): Flow<List<FolderSummary>>

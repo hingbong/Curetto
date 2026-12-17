@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.ShuffleOn
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -86,6 +87,7 @@ import app.curetto.player.core.model.LrcLine
 import app.curetto.player.core.model.PlayOrderMode
 import app.curetto.player.core.model.PlaybackState
 import app.curetto.player.core.model.RepeatMode
+import app.curetto.player.core.model.TrackDetail
 import app.curetto.player.core.model.TrackSummary
 import kotlinx.coroutines.delay
 
@@ -101,6 +103,7 @@ fun NowPlayingScreen(onCollapse: () -> Unit, modifier: Modifier = Modifier) {
     val state by viewModel.playbackState.collectAsStateWithLifecycle()
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val lyrics by viewModel.lyrics.collectAsStateWithLifecycle()
+    val trackDetail by viewModel.trackDetail.collectAsStateWithLifecycle()
     val artwork = state.currentTrack?.let { track ->
         AudioArtwork(contentUri = track.contentUri, albumKey = track.albumKey)
     }
@@ -109,6 +112,9 @@ fun NowPlayingScreen(onCollapse: () -> Unit, modifier: Modifier = Modifier) {
             state = state,
             lyrics = lyrics,
             onCollapse = onCollapse,
+            trackDetail = trackDetail,
+            onOpenTrackDetail = viewModel::openTrackDetail,
+            onDismissTrackDetail = viewModel::dismissTrackDetail,
             onTogglePlayPause = viewModel::togglePlayPause,
             onSeek = viewModel::seekTo,
             onSkipNext = viewModel::skipNext,
@@ -129,7 +135,10 @@ fun NowPlayingScreen(onCollapse: () -> Unit, modifier: Modifier = Modifier) {
 private fun NowPlayingContent(
     state: PlaybackState,
     lyrics: List<LrcLine>,
+    trackDetail: TrackDetail?,
     onCollapse: () -> Unit,
+    onOpenTrackDetail: () -> Unit,
+    onDismissTrackDetail: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeek: (Long) -> Unit,
     onSkipNext: () -> Unit,
@@ -246,6 +255,15 @@ private fun NowPlayingContent(
                                 contentDescription = stringResource(R.string.lyrics_expand)
                             )
                         }
+                        IconButton(
+                            onClick = onOpenTrackDetail,
+                            enabled = track != null
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Info,
+                                contentDescription = stringResource(R.string.track_detail_title)
+                            )
+                        }
                     }
 
                     if (track == null) {
@@ -293,7 +311,11 @@ private fun NowPlayingContent(
                     val audioSpec = formatAudioSpec(track)
                     if (track.isHiRes || audioSpec.isNotEmpty()) {
                         Row(
-                            modifier = Modifier.padding(top = 6.dp),
+                            modifier = Modifier
+                                .padding(top = 6.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onOpenTrackDetail)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (track.isHiRes) {
@@ -466,6 +488,10 @@ private fun NowPlayingContent(
                 onCancelSleepTimer()
             }
         )
+    }
+    val detail = trackDetail
+    if (detail != null) {
+        TrackDetailBottomSheet(detail = detail, onDismiss = onDismissTrackDetail)
     }
 }
 

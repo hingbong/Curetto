@@ -244,9 +244,20 @@ internal fun SongsTab(
 }
 
 @Composable
-internal fun AlbumsTab(albums: List<AlbumSummary>, gridMinSize: Dp, onOpenAlbum: (String) -> Unit) {
+internal fun AlbumsTab(
+    albums: List<AlbumSummary>,
+    query: String,
+    gridMinSize: Dp,
+    onOpenAlbum: (String) -> Unit
+) {
     if (albums.isEmpty()) {
-        EmptyTabMessage(stringResource(R.string.albums_empty))
+        EmptyTabMessage(
+            text = if (query.isNotBlank()) {
+                stringResource(R.string.library_search_no_match)
+            } else {
+                stringResource(R.string.albums_empty)
+            }
+        )
         return
     }
     LazyVerticalGrid(
@@ -318,11 +329,18 @@ private fun AlbumCard(album: AlbumSummary, onClick: () -> Unit) {
 @Composable
 internal fun ArtistsTab(
     artists: List<ArtistSummary>,
+    query: String,
     gridMinSize: Dp,
     onOpenArtist: (String) -> Unit
 ) {
     if (artists.isEmpty()) {
-        EmptyTabMessage(stringResource(R.string.artists_empty))
+        EmptyTabMessage(
+            text = if (query.isNotBlank()) {
+                stringResource(R.string.library_search_no_match)
+            } else {
+                stringResource(R.string.artists_empty)
+            }
+        )
         return
     }
     LazyVerticalGrid(
@@ -383,9 +401,19 @@ private fun ArtistCard(artist: ArtistSummary, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun FoldersTab(folders: List<FolderSummary>, onOpenFolder: (String) -> Unit) {
+internal fun FoldersTab(
+    folders: List<FolderSummary>,
+    query: String,
+    onOpenFolder: (String) -> Unit
+) {
     if (folders.isEmpty()) {
-        EmptyTabMessage(stringResource(R.string.folders_empty))
+        EmptyTabMessage(
+            text = if (query.isNotBlank()) {
+                stringResource(R.string.library_search_no_match)
+            } else {
+                stringResource(R.string.folders_empty)
+            }
+        )
         return
     }
     LazyColumn(
@@ -437,6 +465,7 @@ internal fun FoldersTab(folders: List<FolderSummary>, onOpenFolder: (String) -> 
 @Composable
 internal fun PlaylistsTab(
     playlists: List<PlaylistSummary>,
+    query: String,
     gridMinSize: Dp,
     onOpenPlaylist: (Long) -> Unit,
     onCreatePlaylist: (String) -> Unit
@@ -456,7 +485,13 @@ internal fun PlaylistsTab(
             }
         }
         if (playlists.isEmpty()) {
-            EmptyTabMessage(stringResource(R.string.playlists_empty))
+            EmptyTabMessage(
+                text = if (query.isNotBlank()) {
+                    stringResource(R.string.library_search_no_match)
+                } else {
+                    stringResource(R.string.playlists_empty)
+                }
+            )
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = gridMinSize),
@@ -534,12 +569,19 @@ private fun PlaylistCard(playlist: PlaylistSummary, onClick: () -> Unit) {
 @Composable
 internal fun GenresTab(
     genres: List<GenreSummary>,
+    query: String,
     allTracks: List<TrackSummary>,
     onPlayTracks: (List<TrackSummary>, Int) -> Unit
 ) {
     var selectedGenre by remember { mutableStateOf<GenreSummary?>(null) }
     if (genres.isEmpty()) {
-        EmptyTabMessage(stringResource(R.string.genres_empty))
+        EmptyTabMessage(
+            text = if (query.isNotBlank()) {
+                stringResource(R.string.library_search_no_match)
+            } else {
+                stringResource(R.string.genres_empty)
+            }
+        )
         return
     }
     LazyColumn(

@@ -9,8 +9,9 @@
     <string name="tab_genres">Genres</string>
     <string name="library_title">Library</string>
     <string name="library_locate_current_playing">Now playing</string>
-    <string name="library_search_placeholder">Search songs</string>
+    <string name="library_search_placeholder">Search library</string>
     <string name="library_clear_search">Clear search</string>
+    <string name="library_search_no_match">No matching items</string>
     <string name="library_empty_title">Your library is empty</string>
     <string name="library_empty_body">Curetto needs access to your device audio and scans music files in allowlisted folders. The default allowlist is Music/sync/.</string>
     <string name="library_grant_permission">Grant media access</string>

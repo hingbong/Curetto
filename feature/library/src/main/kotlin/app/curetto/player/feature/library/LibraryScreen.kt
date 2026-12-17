@@ -191,6 +191,7 @@ fun LibraryScreen(
                             val albums by viewModel.albums.collectAsStateWithLifecycle()
                             AlbumsTab(
                                 albums = albums,
+                                query = query,
                                 gridMinSize = gridMinSize,
                                 onOpenAlbum = onOpenAlbum
                             )
@@ -199,6 +200,7 @@ fun LibraryScreen(
                             val artists by viewModel.artists.collectAsStateWithLifecycle()
                             ArtistsTab(
                                 artists = artists,
+                                query = query,
                                 gridMinSize = gridMinSize,
                                 onOpenArtist = onOpenArtist
                             )
@@ -207,6 +209,7 @@ fun LibraryScreen(
                             val artists by viewModel.albumArtists.collectAsStateWithLifecycle()
                             ArtistsTab(
                                 artists = artists,
+                                query = query,
                                 gridMinSize = gridMinSize,
                                 onOpenArtist = onOpenArtist
                             )
@@ -215,6 +218,7 @@ fun LibraryScreen(
                             val folders by viewModel.folders.collectAsStateWithLifecycle()
                             FoldersTab(
                                 folders = folders,
+                                query = query,
                                 onOpenFolder = onOpenFolder
                             )
                         }
@@ -222,6 +226,7 @@ fun LibraryScreen(
                             val playlists by viewModel.playlists.collectAsStateWithLifecycle()
                             PlaylistsTab(
                                 playlists = playlists,
+                                query = query,
                                 gridMinSize = gridMinSize,
                                 onOpenPlaylist = onOpenPlaylist,
                                 onCreatePlaylist = viewModel::createPlaylist
@@ -231,6 +236,7 @@ fun LibraryScreen(
                             val genres by viewModel.genres.collectAsStateWithLifecycle()
                             GenresTab(
                                 genres = genres,
+                                query = query,
                                 allTracks = allTracks,
                                 onPlayTracks = viewModel::playTracks
                             )
@@ -243,7 +249,7 @@ fun LibraryScreen(
 
     val target = addToPlaylistTarget
     if (target != null) {
-        val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+        val playlists by viewModel.allPlaylists.collectAsStateWithLifecycle()
         val fallbackPlaylistName = stringResource(R.string.playlist_default_name)
         AddToPlaylistDialog(
             playlists = playlists,

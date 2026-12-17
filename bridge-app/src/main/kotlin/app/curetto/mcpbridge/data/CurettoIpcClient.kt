@@ -9,8 +9,21 @@ import app.curetto.mcpbridge.R
 
 data class IpcPing(val ok: Boolean, val appVersion: String, val missingSortKeyCount: Int? = null)
 
+interface SortKeyIpcGateway {
+    fun getMissingSortKeys(
+        limit: Int = 50,
+        offset: Int = 0,
+        includeAlreadySorted: Boolean = false,
+        includeExcluded: Boolean = false
+    ): Result<String>
+
+    fun searchTracks(query: String): Result<String>
+
+    fun upsertSortKeys(itemsJson: String): Result<String>
+}
+
 /** Client for the signature-protected Curetto sort-key ContentProvider. */
-class CurettoIpcClient(context: Context) {
+class CurettoIpcClient(context: Context) : SortKeyIpcGateway {
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
 
@@ -28,11 +41,11 @@ class CurettoIpcClient(context: Context) {
         )
     }
 
-    fun getMissingSortKeys(
-        limit: Int = 50,
-        offset: Int = 0,
-        includeAlreadySorted: Boolean = false,
-        includeExcluded: Boolean = false
+    override fun getMissingSortKeys(
+        limit: Int,
+        offset: Int,
+        includeAlreadySorted: Boolean,
+        includeExcluded: Boolean
     ): Result<String> = runCatching {
         val extras = Bundle().apply {
             putInt(EXTRA_LIMIT, limit)
@@ -43,12 +56,12 @@ class CurettoIpcClient(context: Context) {
         callJson(METHOD_GET_MISSING_SORT_KEYS, null, extras)
     }
 
-    fun searchTracks(query: String): Result<String> = runCatching {
+    override fun searchTracks(query: String): Result<String> = runCatching {
         val extras = Bundle().apply { putString(EXTRA_QUERY, query) }
         callJson(METHOD_SEARCH_TRACKS, null, extras)
     }
 
-    fun upsertSortKeys(itemsJson: String): Result<String> = runCatching {
+    override fun upsertSortKeys(itemsJson: String): Result<String> = runCatching {
         callJson(METHOD_UPSERT_SORT_KEYS, itemsJson, null)
     }
 

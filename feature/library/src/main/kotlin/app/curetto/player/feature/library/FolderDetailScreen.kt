@@ -24,12 +24,19 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,9 +46,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.curetto.player.core.designsystem.R as DesignR
+import app.curetto.player.core.designsystem.text.UiText
+import app.curetto.player.core.designsystem.text.resolve
 import app.curetto.player.core.model.LibraryRepository
 import app.curetto.player.core.model.PlayerGateway
+import app.curetto.player.core.model.PlaylistSummary
 import app.curetto.player.core.model.TrackSummary
+import app.curetto.player.feature.library.components.AddToPlaylistDialog
 import app.curetto.player.feature.library.components.TrackOverflowMenu
 import app.curetto.player.feature.library.components.TrackRow
 import app.curetto.player.feature.library.navigation.FolderDetailKey
@@ -49,8 +60,11 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -65,6 +79,12 @@ class FolderDetailViewModel @AssistedInject constructor(
         key.relativePath
     )
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val playlists: StateFlow<List<PlaylistSummary>> = libraryRepository.observePlaylists()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _messages = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
+    val messages: SharedFlow<UiText> = _messages.asSharedFlow()
 
     fun playAt(index: Int) {
         val list = tracks.value
@@ -88,6 +108,39 @@ class FolderDetailViewModel @AssistedInject constructor(
         viewModelScope.launch { playerGateway.enqueueNext(track) }
     }
 
+    fun addToPlaylist(playlistId: Long, playlistName: String, track: TrackSummary) {
+        viewModelScope.launch {
+            runCatching { libraryRepository.addTracksToPlaylist(playlistId, listOf(track)) }
+                .onSuccess {
+                    _messages.tryEmit(
+                        UiText.StringResource(R.string.message_added_to_playlist, playlistName)
+                    )
+                }
+                .onFailure {
+                    _messages.tryEmit(
+                        UiText.StringResource(R.string.message_add_to_playlist_failed)
+                    )
+                }
+        }
+    }
+
+    fun createPlaylistAndAdd(name: String, track: TrackSummary) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            runCatching {
+                val playlistId = libraryRepository.createPlaylist(trimmed)
+                libraryRepository.addTracksToPlaylist(playlistId, listOf(track))
+            }.onSuccess {
+                _messages.tryEmit(
+                    UiText.StringResource(R.string.message_created_and_added, trimmed)
+                )
+            }.onFailure {
+                _messages.tryEmit(UiText.StringResource(R.string.message_create_playlist_failed))
+            }
+        }
+    }
+
     @AssistedFactory
     interface Factory {
         fun create(key: FolderDetailKey): FolderDetailViewModel
@@ -106,12 +159,22 @@ fun FolderDetailScreen(
             creationCallback = { factory -> factory.create(key) }
         )
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    var addToPlaylistTarget by remember { mutableStateOf<TrackSummary?>(null) }
     val normalizedPath = key.relativePath.trim().trimEnd('/')
     val folderFallbackName = stringResource(R.string.folder_fallback_name)
     val folderName = normalizedPath.substringAfterLast('/').ifEmpty { folderFallbackName }
 
+    LaunchedEffect(viewModel, snackbarHostState) {
+        viewModel.messages.collect { message ->
+            snackbarHostState.showSnackbar(message.resolve(context))
+        }
+    }
+
     Scaffold(
         modifier = modifier,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -205,11 +268,34 @@ fun FolderDetailScreen(
                         track = track,
                         onClick = { viewModel.playAt(index) },
                         trailing = {
-                            TrackOverflowMenu(onEnqueueNext = { viewModel.enqueueNext(track) })
+                            TrackOverflowMenu(
+                                onEnqueueNext = { viewModel.enqueueNext(track) },
+                                onAddToPlaylist = { addToPlaylistTarget = track }
+                            )
                         }
                     )
                 }
             }
         }
+    }
+
+    val target = addToPlaylistTarget
+    if (target != null) {
+        val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+        val fallbackPlaylistName = stringResource(R.string.playlist_default_name)
+        AddToPlaylistDialog(
+            playlists = playlists,
+            onDismiss = { addToPlaylistTarget = null },
+            onSelectPlaylist = { playlistId ->
+                val playlistName = playlists.firstOrNull { it.id == playlistId }?.name
+                    ?: fallbackPlaylistName
+                addToPlaylistTarget = null
+                viewModel.addToPlaylist(playlistId, playlistName, target)
+            },
+            onCreatePlaylist = { name ->
+                addToPlaylistTarget = null
+                viewModel.createPlaylistAndAdd(name, target)
+            }
+        )
     }
 }

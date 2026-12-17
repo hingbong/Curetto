@@ -1,7 +1,7 @@
 package app.curetto.mcpbridge.mcp
 
-import app.curetto.mcpbridge.data.CurettoIpcClient
 import app.curetto.mcpbridge.data.McpLogBus
+import app.curetto.mcpbridge.data.SortKeyIpcGateway
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -18,9 +18,9 @@ import kotlinx.serialization.json.put
  *
  * Supports `initialize`, `ping`, `tools/list` and `tools/call`; notifications without an `id`
  * return 202 Accepted with an empty body. The three tools forward to the main Curetto app
- * through [CurettoIpcClient].
+ * through [SortKeyIpcGateway].
  */
-class McpDispatcher(private val ipcClient: CurettoIpcClient) {
+class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true

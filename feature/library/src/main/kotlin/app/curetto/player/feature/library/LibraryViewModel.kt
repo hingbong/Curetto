@@ -7,7 +7,6 @@ import app.curetto.player.core.designsystem.text.UiText
 import app.curetto.player.core.model.AlbumSummary
 import app.curetto.player.core.model.ArtistSummary
 import app.curetto.player.core.model.FolderSummary
-import app.curetto.player.core.model.JapaneseSortText
 import app.curetto.player.core.model.LibraryRepository
 import app.curetto.player.core.model.PlayerGateway
 import app.curetto.player.core.model.PlaylistSummary
@@ -27,6 +26,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
@@ -61,22 +61,74 @@ class LibraryViewModel @Inject constructor(
     private val query = MutableStateFlow("")
     val searchQuery: StateFlow<String> = query.asStateFlow()
 
+    private val trimmedQuery = query.map { it.trim() }.distinctUntilChanged()
+
     val preferences: StateFlow<UserPreferences> = preferencesRepository.observePreferences()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserPreferences())
 
     val scanProgress: StateFlow<ScanProgress> = libraryRepository.observeScanProgress()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ScanProgress())
 
-    val albums: StateFlow<List<AlbumSummary>> = libraryRepository.observeAlbums()
+    val albums: StateFlow<List<AlbumSummary>> = combine(
+        libraryRepository.observeAlbums(),
+        trimmedQuery
+    ) { albums, search ->
+        if (search.isEmpty()) {
+            albums
+        } else {
+            albums.filter { album ->
+                album.albumName.contains(search, ignoreCase = true) ||
+                    album.displayArtist.contains(search, ignoreCase = true)
+            }
+        }
+    }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val artists: StateFlow<List<ArtistSummary>> = libraryRepository.observeArtists()
+    val artists: StateFlow<List<ArtistSummary>> = combine(
+        libraryRepository.observeArtists(),
+        trimmedQuery
+    ) { artists, search ->
+        if (search.isEmpty()) {
+            artists
+        } else {
+            artists.filter { artist -> artist.name.contains(search, ignoreCase = true) }
+        }
+    }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val folders: StateFlow<List<FolderSummary>> = libraryRepository.observeFolders()
+    val folders: StateFlow<List<FolderSummary>> = combine(
+        libraryRepository.observeFolders(),
+        trimmedQuery
+    ) { folders, search ->
+        if (search.isEmpty()) {
+            folders
+        } else {
+            folders.filter { folder ->
+                folder.folderName.contains(search, ignoreCase = true) ||
+                    folder.relativePath.contains(search, ignoreCase = true)
+            }
+        }
+    }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val playlists: StateFlow<List<PlaylistSummary>> = libraryRepository.observePlaylists()
+    /** Unfiltered playlists used by the add-to-playlist dialog even while a query is active. */
+    val allPlaylists: StateFlow<List<PlaylistSummary>> = libraryRepository.observePlaylists()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val playlists: StateFlow<List<PlaylistSummary>> = combine(
+        allPlaylists,
+        trimmedQuery
+    ) { playlists, search ->
+        if (search.isEmpty()) {
+            playlists
+        } else {
+            playlists.filter { playlist -> playlist.name.contains(search, ignoreCase = true) }
+        }
+    }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val currentPlayingFileId: StateFlow<Long?> = playerGateway.playbackState
@@ -89,19 +141,33 @@ class LibraryViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Visible tracks filtered by the search query, in the repository's sortKey order. */
-    val tracks: StateFlow<List<TrackSummary>> = query
-        .map { it.trim() }
-        .distinctUntilChanged()
+    val tracks: StateFlow<List<TrackSummary>> = trimmedQuery
         .flatMapLatest { text -> libraryRepository.observeVisibleTracks(text) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val albumArtists: StateFlow<List<ArtistSummary>> = allTracks
-        .map(::deriveAlbumArtists)
+    val albumArtists: StateFlow<List<ArtistSummary>> = combine(
+        libraryRepository.observeAlbumArtists(),
+        trimmedQuery
+    ) { artists, search ->
+        if (search.isEmpty()) {
+            artists
+        } else {
+            artists.filter { artist -> artist.name.contains(search, ignoreCase = true) }
+        }
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val genres: StateFlow<List<GenreSummary>> = allTracks
-        .map(::deriveGenres)
+    val genres: StateFlow<List<GenreSummary>> = combine(
+        allTracks.map(::deriveGenres).flowOn(Dispatchers.Default),
+        trimmedQuery
+    ) { genres, search ->
+        if (search.isEmpty()) {
+            genres
+        } else {
+            genres.filter { genre -> genre.name.contains(search, ignoreCase = true) }
+        }
+    }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -231,29 +297,6 @@ class LibraryViewModel @Inject constructor(
         }
     }
 }
-
-/** Album artists derived from the visible tracks' albumArtists lists, sorted by name. */
-internal fun deriveAlbumArtists(tracks: List<TrackSummary>): List<ArtistSummary> = tracks
-    .flatMap { track ->
-        track.albumArtists.asSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .map { name -> name to track }
-            .toList()
-    }
-    .groupBy({ it.first }, { it.second })
-    .map { (name, artistTracks) ->
-        ArtistSummary(
-            name = name,
-            sortKey = JapaneseSortText.localSortKey(name) ?: JapaneseSortText.normalizeLatin(name),
-            trackCount = artistTracks.size,
-            albumCount = artistTracks.map { it.albumKey }.distinct().size,
-            artworkUri = artistTracks.firstOrNull { it.hasArtwork }?.contentUri
-                ?: artistTracks.firstOrNull()?.contentUri
-        )
-    }
-    .sortedWith { left, right -> JapaneseSorting.compareNames(left.name, right.name) }
 
 /** Genres derived from the visible tracks, sorted by name. */
 internal fun deriveGenres(tracks: List<TrackSummary>): List<GenreSummary> = tracks

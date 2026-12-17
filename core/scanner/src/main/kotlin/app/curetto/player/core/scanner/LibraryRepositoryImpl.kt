@@ -80,51 +80,54 @@ class LibraryRepositoryImpl @Inject constructor(
             replay = 1
         )
 
-    override fun observeVisibleTracks(query: String): Flow<List<TrackSummary>> =
-        if (query.isEmpty()) {
-            visibleTrackSummaries
-        } else {
-            combine(
-                trackDao.observeVisibleTracks(query),
-                pinyinFallbackForHan
-            ) { projections, pinyinFallback ->
-                projections.toSortedSummaries(pinyinFallback)
-            }.flowOn(Dispatchers.Default)
-        }
-
-    override fun observeAlbums(): Flow<List<AlbumSummary>> =
-        visibleTrackProjections.map { projections ->
-            projections.groupBy { it.albumKey }.map { (albumKey, tracks) ->
-                val first = tracks.first()
-                val albumName = tracks.firstNotNullOfOrNull { track ->
-                    track.albumName.takeIf { it.isNotBlank() }
-                } ?: first.albumName
-                val displayArtist = tracks.firstNotNullOfOrNull { track ->
-                    track.albumArtists.takeIf { it.isNotEmpty() }
-                }?.joinToString(" / ") ?: tracks.flatMap { it.artists }.distinct()
-                    .joinToString(" / ")
-                val artworkTrack = tracks.firstOrNull { it.hasArtwork } ?: first
-                AlbumSummary(
-                    albumKey = albumKey,
-                    albumName = albumName,
-                    displayArtist = displayArtist,
-                    year = tracks.firstNotNullOfOrNull { it.year },
-                    trackCount = tracks.size,
-                    totalDurationMs = tracks.sumOf { it.durationMs },
-                    artworkUri = artworkTrack.contentUri,
-                    hasHiResTrack = tracks.any { it.isHiRes }
-                )
-            }.map { album ->
-                album to SortKeyGenerator.localSortKey(album.albumName)
-            }.sortedWith { left, right ->
-                SortKeyGenerator.compareLabels(
-                    left.first.albumName,
-                    left.second,
-                    right.first.albumName,
-                    right.second
-                )
-            }.map { it.first }
+    override fun observeVisibleTracks(query: String): Flow<List<TrackSummary>> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return visibleTrackSummaries
+        return visibleTrackSummaries.map { tracks ->
+            tracks.filter { track -> track.matchesSearchQuery(trimmed) }
         }.flowOn(Dispatchers.Default)
+    }
+
+    override fun observeAlbums(): Flow<List<AlbumSummary>> = combine(
+        visibleTrackProjections,
+        pinyinFallbackForHan
+    ) { projections, pinyinFallback ->
+        projections.groupBy { it.albumKey }.map { (albumKey, tracks) ->
+            val first = tracks.first()
+            val albumName = tracks.firstNotNullOfOrNull { track ->
+                track.albumName.takeIf { it.isNotBlank() }
+            } ?: first.albumName
+            val displayArtist = tracks.firstNotNullOfOrNull { track ->
+                track.albumArtists.takeIf { it.isNotEmpty() }
+            }?.joinToString(" / ") ?: tracks.flatMap { it.artists }.distinct()
+                .joinToString(" / ")
+            val artworkTrack = tracks.firstOrNull { it.hasArtwork } ?: first
+            AlbumSummary(
+                albumKey = albumKey,
+                albumName = albumName,
+                displayArtist = displayArtist,
+                year = tracks.firstNotNullOfOrNull { it.year },
+                trackCount = tracks.size,
+                totalDurationMs = tracks.sumOf { it.durationMs },
+                artworkUri = artworkTrack.contentUri,
+                hasHiResTrack = tracks.any { it.isHiRes }
+            )
+        }.map { album ->
+            val sortKey = SortKeyGenerator.effectiveSortKey(
+                null,
+                album.albumName,
+                pinyinFallback
+            ) ?: SortKeyGenerator.localSortKey(album.albumName)
+            album to sortKey
+        }.sortedWith { left, right ->
+            SortKeyGenerator.compareLabels(
+                left.first.albumName,
+                left.second,
+                right.first.albumName,
+                right.second
+            )
+        }.map { it.first }
+    }.flowOn(Dispatchers.Default)
 
     override fun observeAlbumTracks(albumKey: String): Flow<List<TrackSummary>> =
         combine(visibleTrackProjections, pinyinFallbackForHan) { projections, pinyinFallback ->
@@ -133,26 +136,44 @@ class LibraryRepositoryImpl @Inject constructor(
 
     override fun observeArtists(): Flow<List<ArtistSummary>> =
         combine(visibleTrackProjections, pinyinFallbackForHan) { projections, pinyinFallback ->
-            val accumulators = LinkedHashMap<String, ArtistAccumulator>()
-            for (track in projections) {
-                for (artist in track.artists) {
-                    accumulators.getOrPut(artist) { ArtistAccumulator() }.add(track, artist)
-                }
-            }
-            accumulators.map { (name, accumulator) ->
-                val sortKey = accumulator.explicitSortKey
-                    ?: artistSortKey(name, pinyinFallback)
-                ArtistSummary(
-                    name = name,
-                    sortKey = sortKey,
-                    trackCount = accumulator.trackCount,
-                    albumCount = accumulator.albumKeys.size,
-                    artworkUri = accumulator.artworkUri ?: accumulator.fallbackArtworkUri
-                )
-            }.sortedWith { left, right ->
-                SortKeyGenerator.compareLabels(left.name, left.sortKey, right.name, right.sortKey)
+            buildArtistSummaries(projections, pinyinFallback) { track -> track.artists }
+        }.flowOn(Dispatchers.Default)
+
+    override fun observeAlbumArtists(): Flow<List<ArtistSummary>> =
+        combine(visibleTrackProjections, pinyinFallbackForHan) { projections, pinyinFallback ->
+            buildArtistSummaries(projections, pinyinFallback) { track ->
+                track.albumArtists
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
             }
         }.flowOn(Dispatchers.Default)
+
+    private fun buildArtistSummaries(
+        projections: List<TrackSummaryProjection>,
+        pinyinFallback: Boolean,
+        artistNames: (TrackSummaryProjection) -> List<String>
+    ): List<ArtistSummary> {
+        val accumulators = LinkedHashMap<String, ArtistAccumulator>()
+        for (track in projections) {
+            for (artist in artistNames(track)) {
+                accumulators.getOrPut(artist) { ArtistAccumulator() }.add(track, artist)
+            }
+        }
+        return accumulators.map { (name, accumulator) ->
+            val sortKey = accumulator.explicitSortKey
+                ?: artistSortKey(name, pinyinFallback)
+            ArtistSummary(
+                name = name,
+                sortKey = sortKey,
+                trackCount = accumulator.trackCount,
+                albumCount = accumulator.albumKeys.size,
+                artworkUri = accumulator.artworkUri ?: accumulator.fallbackArtworkUri
+            )
+        }.sortedWith { left, right ->
+            SortKeyGenerator.compareLabels(left.name, left.sortKey, right.name, right.sortKey)
+        }
+    }
 
     private fun artistSortKey(name: String, pinyinFallback: Boolean): String {
         if (pinyinFallback) {
@@ -416,4 +437,14 @@ class LibraryRepositoryImpl @Inject constructor(
     companion object {
         private const val CACHE_TTL_MS = 5_000L
     }
+}
+
+internal fun TrackSummary.matchesSearchQuery(query: String): Boolean {
+    val needle = query.trim()
+    if (needle.isEmpty()) return false
+    return title.contains(needle, ignoreCase = true) ||
+        albumName.contains(needle, ignoreCase = true) ||
+        fileName.contains(needle, ignoreCase = true) ||
+        artists.any { it.contains(needle, ignoreCase = true) } ||
+        albumArtists.any { it.contains(needle, ignoreCase = true) }
 }

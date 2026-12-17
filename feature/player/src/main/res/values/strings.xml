@@ -32,4 +32,25 @@
     <string name="sleep_timer_status_idle">Choose a countdown, or let the player stop after the current track.</string>
     <string name="sleep_timer_cancel">Cancel timer</string>
     <string name="sleep_timer_minutes">%1$d min</string>
+    <string name="track_detail_title">Track Details</string>
+    <string name="track_detail_album">Album</string>
+    <string name="track_detail_year">Year</string>
+    <string name="track_detail_track_number">Track</string>
+    <string name="track_detail_disc_number">Disc</string>
+    <string name="track_detail_format">Format</string>
+    <string name="track_detail_audio_spec">Audio spec</string>
+    <string name="track_detail_sample_rate">Sample rate</string>
+    <string name="track_detail_bit_depth">Bit depth</string>
+    <string name="track_detail_bit_depth_value">%1$d bit</string>
+    <string name="track_detail_bitrate">Bitrate</string>
+    <string name="track_detail_bitrate_value">%1$d kbps</string>
+    <string name="track_detail_file_size">File size</string>
+    <string name="track_detail_path">Path</string>
+    <string name="track_detail_lyrics_source">Lyrics</string>
+    <string name="track_detail_lyrics_external">External .lrc</string>
+    <string name="track_detail_lyrics_embedded">Embedded</string>
+    <string name="track_detail_lyrics_none">None</string>
+    <string name="track_detail_fingerprint">Audio fingerprint</string>
+    <string name="track_detail_tap_to_copy">Tap to copy</string>
+    <string name="track_detail_fingerprint_copied">Fingerprint copied</string>
 </resources>

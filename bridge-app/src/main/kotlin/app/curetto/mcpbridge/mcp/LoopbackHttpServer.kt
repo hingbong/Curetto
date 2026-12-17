@@ -34,6 +34,14 @@ class LoopbackHttpServer(
 ) {
     @Volatile
     private var running = false
+
+    @Volatile
+    var boundPort: Int = port
+        private set
+
+    internal var boundAddress: InetAddress? = null
+        private set
+
     private var serverSocket: ServerSocket? = null
     private var acceptThread: Thread? = null
     private val workers: ExecutorService = Executors.newCachedThreadPool { runnable ->
@@ -48,6 +56,8 @@ class LoopbackHttpServer(
             bind(InetSocketAddress(LOOPBACK_BIND_ADDRESS, port), 50)
         }
         serverSocket = socket
+        boundPort = socket.localPort
+        boundAddress = socket.inetAddress
         running = true
         acceptThread = Thread({ acceptLoop(socket) }, "curetto-bridge-http").apply {
             isDaemon = true

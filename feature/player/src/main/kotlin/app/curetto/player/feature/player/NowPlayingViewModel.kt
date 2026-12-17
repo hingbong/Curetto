@@ -7,6 +7,7 @@ import app.curetto.player.core.model.LrcLine
 import app.curetto.player.core.model.PlaybackState
 import app.curetto.player.core.model.PlayerGateway
 import app.curetto.player.core.model.PreferencesRepository
+import app.curetto.player.core.model.TrackDetail
 import app.curetto.player.core.model.UserPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -35,6 +36,9 @@ class NowPlayingViewModel @Inject constructor(
     private val _lyrics = MutableStateFlow<List<LrcLine>>(emptyList())
     val lyrics: StateFlow<List<LrcLine>> = _lyrics.asStateFlow()
 
+    private val _trackDetail = MutableStateFlow<TrackDetail?>(null)
+    val trackDetail: StateFlow<TrackDetail?> = _trackDetail.asStateFlow()
+
     init {
         // Reload lyrics whenever the current track changes; lyrics are only fetched when needed.
         viewModelScope.launch {
@@ -42,6 +46,7 @@ class NowPlayingViewModel @Inject constructor(
                 .map { it.currentTrack?.fileId }
                 .distinctUntilChanged()
                 .collectLatest { fileId ->
+                    _trackDetail.value = null
                     _lyrics.value = if (fileId == null) {
                         emptyList()
                     } else {
@@ -50,6 +55,28 @@ class NowPlayingViewModel @Inject constructor(
                     }
                 }
         }
+    }
+
+    fun openTrackDetail() {
+        val track = playbackState.value.currentTrack ?: return
+        viewModelScope.launch {
+            val detail = runCatching { libraryRepository.getTrackDetail(track.fileId) }
+                .getOrNull()
+                ?: TrackDetail(
+                    summary = track,
+                    sizeBytes = 0L,
+                    embeddedLyrics = null,
+                    externalLrcUri = null,
+                    excludedByRuleId = null
+                )
+            if (playbackState.value.currentTrack?.fileId == track.fileId) {
+                _trackDetail.value = detail
+            }
+        }
+    }
+
+    fun dismissTrackDetail() {
+        _trackDetail.value = null
     }
 
     fun togglePlayPause() {
