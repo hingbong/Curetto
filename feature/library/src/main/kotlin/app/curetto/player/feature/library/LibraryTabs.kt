@@ -1,15 +1,17 @@
 package app.curetto.player.feature.library
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +28,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items as listItems
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -57,6 +60,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -246,6 +258,58 @@ private fun <T> SortSelectorChip(
 }
 
 @Composable
+private fun SongsActionButton(text: String, icon: ImageVector, onClick: () -> Unit) {
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 36.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(text = text, maxLines = 1)
+    }
+}
+
+/**
+ * Fades the viewport edges of a horizontally scrollable row while it can scroll in that direction.
+ * Apply this before the scroll modifier so the fades stay pinned to the viewport, not the content.
+ */
+private fun Modifier.horizontalFadeEdge(scrollState: ScrollState): Modifier =
+    graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+        .drawWithContent {
+            drawContent()
+            val leftFadeWidth = 12.dp.toPx()
+            val rightFadeWidth = 16.dp.toPx()
+            if (scrollState.canScrollBackward) {
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color.Transparent, Color.Black),
+                        startX = 0f,
+                        endX = leftFadeWidth
+                    ),
+                    size = Size(leftFadeWidth, size.height),
+                    blendMode = BlendMode.DstIn
+                )
+            }
+            if (scrollState.canScrollForward) {
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color.Black, Color.Transparent),
+                        startX = size.width - rightFadeWidth,
+                        endX = size.width
+                    ),
+                    topLeft = Offset(size.width - rightFadeWidth, 0f),
+                    size = Size(rightFadeWidth, size.height),
+                    blendMode = BlendMode.DstIn
+                )
+            }
+        }
+
+@Composable
 internal fun SongsTab(
     tracks: List<TrackSummary>,
     query: String,
@@ -263,6 +327,7 @@ internal fun SongsTab(
     onAddToPlaylist: (TrackSummary) -> Unit
 ) {
     val listState = rememberLazyListState()
+    val actionsScrollState = rememberScrollState()
     if (tracks.isEmpty()) {
         EmptyTabMessage(
             if (query.isBlank()) {
@@ -301,28 +366,37 @@ internal fun SongsTab(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        FlowRow(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            itemVerticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            FilledTonalButton(onClick = onPlayAll) {
-                Icon(imageVector = Icons.Filled.PlayArrow, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(text = stringResource(R.string.play_all), maxLines = 1)
-            }
-            FilledTonalButton(onClick = onPlayRandom) {
-                Icon(imageVector = Icons.Filled.Shuffle, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(text = stringResource(R.string.play_random), maxLines = 1)
-            }
-            FilledTonalButton(onClick = onSmartPick) {
-                Icon(imageVector = Icons.Filled.AutoAwesome, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(text = stringResource(R.string.songs_play_smart), maxLines = 1)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalFadeEdge(actionsScrollState)
+                    .horizontalScroll(actionsScrollState),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SongsActionButton(
+                    text = stringResource(R.string.play_all),
+                    icon = Icons.Filled.PlayArrow,
+                    onClick = onPlayAll
+                )
+                SongsActionButton(
+                    text = stringResource(R.string.play_random),
+                    icon = Icons.Filled.Shuffle,
+                    onClick = onPlayRandom
+                )
+                SongsActionButton(
+                    text = stringResource(R.string.songs_play_smart),
+                    icon = Icons.Filled.AutoAwesome,
+                    onClick = onSmartPick
+                )
+                Spacer(modifier = Modifier.width(4.dp))
             }
             SortSelectorChip(
                 field = sortField,
