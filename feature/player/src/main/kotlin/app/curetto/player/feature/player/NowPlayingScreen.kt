@@ -11,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -77,9 +78,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -88,6 +94,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -219,291 +226,303 @@ private fun NowPlayingContent(
     val collapseDrag = rememberCollapseDragState(
         enabled = track != null && !isLyricsExpanded,
         isPresented = isPresented,
+        scrollState = scrollState,
         onCollapse = onCollapse
     )
     LaunchedEffect(isLyricsExpanded) {
         if (isLyricsExpanded) collapseDrag.offset.snapTo(0f)
     }
 
-    AnimatedContent(
-        targetState = track != null && isLyricsExpanded,
-        transitionSpec = {
-            fadeIn(tween(220)) togetherWith fadeOut(tween(160))
-        },
-        label = "nowPlayingMode",
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .graphicsLayer {
-                translationY = if (track != null && !isLyricsExpanded) {
-                    collapseDrag.offset.value
-                } else {
-                    0f
+            .then(collapseDrag.hostModifier)
+            .then(collapseDrag.modifier)
+    ) {
+        AnimatedContent(
+            targetState = track != null && isLyricsExpanded,
+            transitionSpec = {
+                fadeIn(tween(220)) togetherWith fadeOut(tween(160))
+            },
+            label = "nowPlayingMode",
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationY = if (track != null && !isLyricsExpanded) {
+                        collapseDrag.offset.value
+                    } else {
+                        0f
+                    }
                 }
-            }
-            .background(backgroundBrush)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-    ) { showLyrics ->
-        if (showLyrics && track != null) {
-            ExpandedLyricsContent(
-                state = state,
-                track = track,
-                lyrics = lyrics,
-                durationMs = durationMs,
-                shownPositionMs = shownPositionMs,
-                shownFraction = shownFraction,
-                onCollapseLyrics = { isLyricsExpanded = false },
-                onTogglePlayPause = onTogglePlayPause,
-                onSeek = onSeek,
-                onDragUpdate = onDragUpdate,
-                onSeekToFraction = onSeekToFraction,
-                onSkipNext = onSkipNext,
-                onSkipPrevious = onSkipPrevious,
-                onCyclePlayOrderMode = onCyclePlayOrderMode,
-                onOpenQueue = { showQueue = true }
-            )
-        } else {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val artworkMaxSize = if (maxHeight < 760.dp) {
-                    248.dp
-                } else if (maxHeight < 840.dp) {
-                    276.dp
-                } else {
-                    312.dp
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(scrollState)
-                        .padding(horizontal = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Row(
+                .background(backgroundBrush)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+        ) { showLyrics ->
+            if (showLyrics && track != null) {
+                ExpandedLyricsContent(
+                    state = state,
+                    track = track,
+                    lyrics = lyrics,
+                    durationMs = durationMs,
+                    shownPositionMs = shownPositionMs,
+                    shownFraction = shownFraction,
+                    onCollapseLyrics = { isLyricsExpanded = false },
+                    onTogglePlayPause = onTogglePlayPause,
+                    onSeek = onSeek,
+                    onDragUpdate = onDragUpdate,
+                    onSeekToFraction = onSeekToFraction,
+                    onSkipNext = onSkipNext,
+                    onSkipPrevious = onSkipPrevious,
+                    onCyclePlayOrderMode = onCyclePlayOrderMode,
+                    onOpenQueue = { showQueue = true }
+                )
+            } else {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val artworkMaxSize = if (maxHeight < 760.dp) {
+                        248.dp
+                    } else if (maxHeight < 840.dp) {
+                        276.dp
+                    } else {
+                        312.dp
+                    }
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp)
-                            .then(collapseDrag.modifier),
-                        verticalAlignment = Alignment.CenterVertically
+                            .fillMaxSize()
+                            .verticalScroll(scrollState)
+                            .padding(horizontal = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        IconButton(onClick = onCollapse) {
-                            Icon(
-                                imageVector = Icons.Filled.KeyboardArrowDown,
-                                contentDescription = stringResource(R.string.player_collapse)
-                            )
-                        }
-                        Text(
-                            text = stringResource(R.string.now_playing_title),
-                            style = MaterialTheme.typography.titleMedium,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(
-                            onClick = { isLyricsExpanded = true },
-                            enabled = track != null
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Lyrics,
-                                contentDescription = stringResource(R.string.lyrics_expand)
-                            )
-                        }
-                        IconButton(
-                            onClick = onOpenTrackDetail,
-                            enabled = track != null
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Info,
-                                contentDescription = stringResource(R.string.track_detail_title)
-                            )
-                        }
-                    }
-
-                    if (track == null) {
-                        Spacer(modifier = Modifier.height(48.dp))
-                        Text(
-                            text = stringResource(R.string.now_playing_empty),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = scheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(48.dp))
-                        return@Column
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-                    CurettoArtwork(
-                        contentUri = track.contentUri,
-                        albumKey = track.albumKey,
-                        contentDescription = track.title,
-                        modifier = Modifier
-                            .widthIn(max = artworkMaxSize)
-                            .fillMaxWidth()
-                            .aspectRatio(1f)
-                            .then(collapseDrag.modifier),
-                        shape = RoundedCornerShape(28.dp)
-                    )
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = track.title,
-                        style = MaterialTheme.typography.headlineSmall,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        text = formatArtistsLocalized(track),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = scheme.primary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp)
-                    )
-                    val audioSpec = formatAudioSpec(track)
-                    if (track.isHiRes || audioSpec.isNotEmpty()) {
                         Row(
                             modifier = Modifier
-                                .padding(top = 6.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable(onClick = onOpenTrackDetail)
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                .fillMaxWidth()
+                                .padding(top = 4.dp)
+                                .then(collapseDrag.topBarModifier),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (track.isHiRes) {
-                                HiResBadge()
-                                if (audioSpec.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                }
+                            IconButton(onClick = onCollapse) {
+                                Icon(
+                                    imageVector = Icons.Filled.KeyboardArrowDown,
+                                    contentDescription = stringResource(R.string.player_collapse)
+                                )
                             }
-                            if (audioSpec.isNotEmpty()) {
-                                Text(
-                                    text = audioSpec,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = scheme.onSurfaceVariant
+                            Text(
+                                text = stringResource(R.string.now_playing_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { isLyricsExpanded = true },
+                                enabled = track != null
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Lyrics,
+                                    contentDescription = stringResource(R.string.lyrics_expand)
+                                )
+                            }
+                            IconButton(
+                                onClick = onOpenTrackDetail,
+                                enabled = track != null
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Info,
+                                    contentDescription = stringResource(R.string.track_detail_title)
                                 )
                             }
                         }
-                    }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-                    PlaybackProgressSection(
-                        durationMs = durationMs,
-                        shownPositionMs = shownPositionMs,
-                        shownFraction = shownFraction,
-                        isPlaying = state.isPlaying,
-                        onDragUpdate = onDragUpdate,
-                        onSeekToFraction = onSeekToFraction
-                    )
+                        if (track == null) {
+                            Spacer(modifier = Modifier.height(48.dp))
+                            Text(
+                                text = stringResource(R.string.now_playing_empty),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = scheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(48.dp))
+                            return@Column
+                        }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        PlayOrderButton(
-                            mode = state.playOrderMode,
-                            onClick = onCyclePlayOrderMode
+                        Spacer(modifier = Modifier.height(4.dp))
+                        CurettoArtwork(
+                            contentUri = track.contentUri,
+                            albumKey = track.albumKey,
+                            contentDescription = track.title,
+                            modifier = Modifier
+                                .widthIn(max = artworkMaxSize)
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .then(collapseDrag.artworkModifier),
+                            shape = RoundedCornerShape(28.dp)
                         )
-                        IconButton(onClick = onSkipPrevious) {
-                            Icon(
-                                imageVector = Icons.Filled.SkipPrevious,
-                                contentDescription = stringResource(R.string.action_previous),
-                                modifier = Modifier.size(36.dp)
-                            )
-                        }
-                        PlayPauseButton(
-                            isPlaying = state.isPlaying,
-                            onClick = onTogglePlayPause,
-                            size = 72.dp,
-                            iconSize = 36.dp
-                        )
-                        IconButton(onClick = onSkipNext) {
-                            Icon(
-                                imageVector = Icons.Filled.SkipNext,
-                                contentDescription = stringResource(R.string.action_next),
-                                modifier = Modifier.size(36.dp)
-                            )
-                        }
-                        IconButton(onClick = onCycleRepeatMode) {
-                            Icon(
-                                imageVector = if (state.repeatMode == RepeatMode.ONE) {
-                                    Icons.Filled.RepeatOne
-                                } else {
-                                    Icons.Filled.Repeat
-                                },
-                                contentDescription = when (state.repeatMode) {
-                                    RepeatMode.OFF -> stringResource(R.string.repeat_enable_all)
-                                    RepeatMode.ALL -> stringResource(R.string.repeat_switch_to_one)
-                                    RepeatMode.ONE -> stringResource(R.string.repeat_disable)
-                                },
-                                tint = if (state.repeatMode == RepeatMode.OFF) {
-                                    scheme.onSurfaceVariant
-                                } else {
-                                    scheme.primary
-                                }
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .clickable { isLyricsExpanded = true }
-                            .background(scheme.surfaceContainerLow.copy(alpha = 0.6f))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        TwoLineLyricsView(
-                            lines = lyrics,
-                            currentTimeMs = shownPositionMs,
-                            onLineClick = { line -> onSeek(line.startTimeMs) },
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.headlineSmall,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.fillMaxWidth()
                         )
                         Text(
-                            text = stringResource(R.string.lyrics_tap_to_expand),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = scheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 6.dp)
+                            text = formatArtistsLocalized(track),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = scheme.primary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp)
                         )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(onClick = { showQueue = true }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                                contentDescription = null
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.queue_title, state.queue.size))
-                        }
-                        TextButton(onClick = { showSleepTimer = true }) {
-                            Icon(imageVector = Icons.Filled.Timer, contentDescription = null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = when {
-                                    state.sleepTimer.stopAfterCurrentTrack ->
-                                        stringResource(R.string.sleep_timer_stop_after_track)
-                                    state.sleepTimer.isActive -> stringResource(
-                                        R.string.sleep_timer_remaining,
-                                        formatDurationMs(state.sleepTimer.remainingMs)
-                                    )
-                                    else -> stringResource(R.string.sleep_timer_title)
+                        val audioSpec = formatAudioSpec(track)
+                        if (track.isHiRes || audioSpec.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .padding(top = 6.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable(onClick = onOpenTrackDetail)
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (track.isHiRes) {
+                                    HiResBadge()
+                                    if (audioSpec.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                    }
                                 }
+                                if (audioSpec.isNotEmpty()) {
+                                    Text(
+                                        text = audioSpec,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = scheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        PlaybackProgressSection(
+                            durationMs = durationMs,
+                            shownPositionMs = shownPositionMs,
+                            shownFraction = shownFraction,
+                            isPlaying = state.isPlaying,
+                            onDragUpdate = onDragUpdate,
+                            onSeekToFraction = onSeekToFraction
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PlayOrderButton(
+                                mode = state.playOrderMode,
+                                onClick = onCyclePlayOrderMode
+                            )
+                            IconButton(onClick = onSkipPrevious) {
+                                Icon(
+                                    imageVector = Icons.Filled.SkipPrevious,
+                                    contentDescription = stringResource(R.string.action_previous),
+                                    modifier = Modifier.size(36.dp)
+                                )
+                            }
+                            PlayPauseButton(
+                                isPlaying = state.isPlaying,
+                                onClick = onTogglePlayPause,
+                                size = 72.dp,
+                                iconSize = 36.dp
+                            )
+                            IconButton(onClick = onSkipNext) {
+                                Icon(
+                                    imageVector = Icons.Filled.SkipNext,
+                                    contentDescription = stringResource(R.string.action_next),
+                                    modifier = Modifier.size(36.dp)
+                                )
+                            }
+                            IconButton(onClick = onCycleRepeatMode) {
+                                Icon(
+                                    imageVector = if (state.repeatMode == RepeatMode.ONE) {
+                                        Icons.Filled.RepeatOne
+                                    } else {
+                                        Icons.Filled.Repeat
+                                    },
+                                    contentDescription = when (state.repeatMode) {
+                                        RepeatMode.OFF -> stringResource(R.string.repeat_enable_all)
+                                        RepeatMode.ALL -> stringResource(
+                                            R.string.repeat_switch_to_one
+                                        )
+                                        RepeatMode.ONE -> stringResource(R.string.repeat_disable)
+                                    },
+                                    tint = if (state.repeatMode == RepeatMode.OFF) {
+                                        scheme.onSurfaceVariant
+                                    } else {
+                                        scheme.primary
+                                    }
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .clickable { isLyricsExpanded = true }
+                                .background(
+                                    scheme.surfaceContainerLow.copy(alpha = 0.6f)
+                                )
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            TwoLineLyricsView(
+                                lines = lyrics,
+                                currentTimeMs = shownPositionMs,
+                                onLineClick = { line -> onSeek(line.startTimeMs) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                text = stringResource(R.string.lyrics_tap_to_expand),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 6.dp)
                             )
                         }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = { showQueue = true }) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                    contentDescription = null
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(stringResource(R.string.queue_title, state.queue.size))
+                            }
+                            TextButton(onClick = { showSleepTimer = true }) {
+                                Icon(imageVector = Icons.Filled.Timer, contentDescription = null)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = when {
+                                        state.sleepTimer.stopAfterCurrentTrack ->
+                                            stringResource(R.string.sleep_timer_stop_after_track)
+                                        state.sleepTimer.isActive -> stringResource(
+                                            R.string.sleep_timer_remaining,
+                                            formatDurationMs(state.sleepTimer.remainingMs)
+                                        )
+                                        else -> stringResource(R.string.sleep_timer_title)
+                                    }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
                     }
-                    Spacer(modifier = Modifier.height(12.dp))
                 }
             }
         }
@@ -548,20 +567,61 @@ private fun NowPlayingContent(
 
 private class CollapseDragState(
     val offset: Animatable<Float, AnimationVector1D>,
-    val modifier: Modifier
+    val modifier: Modifier,
+    val hostModifier: Modifier,
+    val topBarModifier: Modifier,
+    val artworkModifier: Modifier
 )
+
+/**
+ * Resolves drag handles in the coordinate space of the fixed host. The stored [LayoutCoordinates]
+ * are live, so `contains` measures the current position of the top bar and artwork even while the
+ * page is translated by the collapse drag.
+ */
+private class CollapseDragBounds {
+    private var hostCoordinates: LayoutCoordinates? = null
+    private var topBarCoordinates: LayoutCoordinates? = null
+    private var artworkCoordinates: LayoutCoordinates? = null
+
+    val hostModifier: Modifier = Modifier.onGloballyPositioned { hostCoordinates = it }
+    val topBarModifier: Modifier = Modifier.onGloballyPositioned { topBarCoordinates = it }
+    val artworkModifier: Modifier = Modifier.onGloballyPositioned { artworkCoordinates = it }
+
+    fun contains(position: Offset): Boolean {
+        val host = hostCoordinates
+        if (host == null || !host.isAttached) return false
+        return host.containsTarget(topBarCoordinates, position) ||
+            host.containsTarget(artworkCoordinates, position)
+    }
+}
+
+private fun LayoutCoordinates.containsTarget(
+    target: LayoutCoordinates?,
+    position: Offset
+): Boolean {
+    if (target == null || !target.isAttached) return false
+    val topLeft = localPositionOf(target, Offset.Zero)
+    return Rect(topLeft, target.size.toSize()).contains(position)
+}
 
 /**
  * Tracks a downward drag on the artwork or top bar while the regular player page is showing.
  * The page follows the finger, then either collapses at [onCollapse] or springs back.
+ *
+ * The pointer input is attached once to a host that never translates, so pointer positions stay
+ * in a fixed coordinate space. It runs on the initial pass so a downward drag can be claimed
+ * before the inner vertical scroll consumes it; upward drags and downward drags while the list is
+ * scrolled are left to that scroll container.
  */
 @Composable
 private fun rememberCollapseDragState(
     enabled: Boolean,
     isPresented: Boolean,
+    scrollState: ScrollState,
     onCollapse: () -> Unit
 ): CollapseDragState {
     val offset = remember { Animatable(0f) }
+    val bounds = remember { CollapseDragBounds() }
     var isCollapsing by remember { mutableStateOf(false) }
     val currentOnCollapse by rememberUpdatedState(onCollapse)
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -592,7 +652,11 @@ private fun rememberCollapseDragState(
             coroutineScope {
                 try {
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val down = awaitFirstDown(
+                            requireUnconsumed = false,
+                            pass = PointerEventPass.Initial
+                        )
+                        if (!bounds.contains(down.position)) return@awaitEachGesture
                         var dragging = false
                         var lastY = down.position.y
                         var lastTime = down.uptimeMillis
@@ -600,7 +664,7 @@ private fun rememberCollapseDragState(
                         var velocityY = 0f
 
                         while (true) {
-                            val event = awaitPointerEvent()
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) {
                                 if (change.uptimeMillis - lastTime > 100L) velocityY = 0f
@@ -613,6 +677,7 @@ private fun rememberCollapseDragState(
                                 val totalDy = change.position.y - down.position.y
                                 if (totalDy < -touchSlop) break
                                 if (totalDy > touchSlop) {
+                                    if (scrollState.value > 0) break
                                     dragging = true
                                     dragOffset = offset.value
                                 }
@@ -661,7 +726,13 @@ private fun rememberCollapseDragState(
             }
         }
     }
-    return CollapseDragState(offset, modifier)
+    return CollapseDragState(
+        offset = offset,
+        modifier = modifier,
+        hostModifier = bounds.hostModifier,
+        topBarModifier = bounds.topBarModifier,
+        artworkModifier = bounds.artworkModifier
+    )
 }
 
 /**
