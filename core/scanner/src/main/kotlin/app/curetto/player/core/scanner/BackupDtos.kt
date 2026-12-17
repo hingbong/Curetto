@@ -113,6 +113,7 @@ internal data class BackupUserPreferencesDto(
 
 /** Everything in a backup file except the potentially huge play-event stream. */
 internal data class BackupImportData(
+    val meta: BackupMetaDto = BackupMetaDto(),
     val playlists: List<BackupPlaylistDto> = emptyList(),
     val filterRules: List<BackupFilterRuleDto> = emptyList(),
     val trackOverrides: List<BackupTrackOverrideDto> = emptyList(),
@@ -186,40 +187,19 @@ internal suspend fun writeBackupJson(
 }
 
 /**
- * Scans only the top-level `meta` object, skipping every other field without decoding it.
- *
- * Import uses this as a cheap first pass so an unsupported schema version is rejected before any
- * play event is written to the database, even when a hand-written file puts `meta` last.
- */
-internal fun readBackupMeta(reader: Reader, json: Json): BackupMetaDto {
-    val cursor = BackupJsonCursor(reader)
-    var meta: BackupMetaDto? = null
-    cursor.beginObject()
-    while (true) {
-        val name = cursor.nextMemberName() ?: break
-        if (name == "meta") {
-            val raw = cursor.readRawValue()
-            meta = if (raw.trim() == "null") {
-                BackupMetaDto()
-            } else {
-                json.decodeFromString(BackupMetaDto.serializer(), raw)
-            }
-            break
-        } else {
-            cursor.skipValue()
-        }
-    }
-    return meta ?: BackupMetaDto()
-}
-
-/**
  * Parses a backup document in a single streaming pass. Every play event is handed to
  * [onPlayEvent] immediately, so only one event object is decoded at a time.
+ *
+ * When the top-level `meta` member is encountered it is decoded and passed to [validateMeta]
+ * immediately, before any later members are read. A file that places `meta` after `playEvents`
+ * may therefore hand earlier events to [onPlayEvent] before [validateMeta] rejects it; callers
+ * must run this inside a transaction so those earlier writes are rolled back.
  */
 internal suspend fun readBackupDocument(
     reader: Reader,
     json: Json,
-    onPlayEvent: BackupPlayEventEmitter
+    onPlayEvent: BackupPlayEventEmitter,
+    validateMeta: (BackupMetaDto) -> Unit = {}
 ): BackupImportData {
     val cursor = BackupJsonCursor(reader)
     val eventSerializer = BackupPlayEventDto.serializer()
@@ -227,6 +207,7 @@ internal suspend fun readBackupDocument(
     val ruleSerializer = ListSerializer(BackupFilterRuleDto.serializer())
     val overrideSerializer = ListSerializer(BackupTrackOverrideDto.serializer())
     val sortKeySerializer = ListSerializer(BackupTrackSortKeyDto.serializer())
+    var meta: BackupMetaDto = BackupMetaDto()
     var playlists: List<BackupPlaylistDto> = emptyList()
     var filterRules: List<BackupFilterRuleDto> = emptyList()
     var trackOverrides: List<BackupTrackOverrideDto> = emptyList()
@@ -237,7 +218,15 @@ internal suspend fun readBackupDocument(
     while (true) {
         val name = cursor.nextMemberName() ?: break
         when (name) {
-            "meta" -> cursor.skipValue()
+            "meta" -> {
+                val raw = cursor.readRawValue()
+                meta = if (raw.trim() == "null") {
+                    BackupMetaDto()
+                } else {
+                    json.decodeFromString(BackupMetaDto.serializer(), raw)
+                }
+                validateMeta(meta)
+            }
             "playEvents" -> {
                 if (!cursor.consumeNullIfPresent()) {
                     cursor.beginArray()
@@ -285,6 +274,7 @@ internal suspend fun readBackupDocument(
         }
     }
     return BackupImportData(
+        meta = meta,
         playlists = playlists,
         filterRules = filterRules,
         trackOverrides = trackOverrides,

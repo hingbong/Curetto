@@ -59,6 +59,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -99,6 +100,8 @@ import app.curetto.player.feature.library.components.TrackOverflowMenu
 import app.curetto.player.feature.library.components.TrackRow
 import kotlin.math.abs
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 
 internal fun GridDensity.gridCellMinSize(): Dp = when (this) {
     GridDensity.COMPACT -> 100.dp
@@ -357,15 +360,46 @@ internal fun SongsTab(
     LaunchedEffect(locateRequest, pagingItems.loadState.refresh, pagingItems.itemCount) {
         val request = locateRequest ?: return@LaunchedEffect
         if (pagingItems.loadState.refresh !is LoadState.NotLoading) return@LaunchedEffect
-        if (request.itemIndex < 0 || request.itemIndex >= pagingItems.itemCount) {
-            return@LaunchedEffect
-        }
         val targetIndex = request.itemIndex
-        if (abs(listState.firstVisibleItemIndex - targetIndex) > 30) {
-            listState.scrollToItem(targetIndex, scrollOffset = -120)
-        } else {
-            listState.animateScrollToItem(targetIndex, scrollOffset = -120)
+        if (targetIndex !in 0 until pagingItems.itemCount) return@LaunchedEffect
+
+        suspend fun scrollToTarget() {
+            if (abs(listState.firstVisibleItemIndex - targetIndex) > 30) {
+                listState.scrollToItem(targetIndex, scrollOffset = -120)
+            } else {
+                listState.animateScrollToItem(targetIndex, scrollOffset = -120)
+            }
         }
+
+        // Only highlight and consume once the row currently presented at targetIndex is the
+        // requested track. peek() is null for placeholders (a far target page is still loading),
+        // and it may be a different track or a section header while Paging still holds the old
+        // filtered data after a queued query clear; neither state may consume the request.
+        // snapshotFlow observes the presented row so the effect resumes when Paging publishes
+        // new data (page load, query clearing, refresh); the LaunchedEffect keys restart it on
+        // refresh/item count changes.
+        //
+        // A placeholder scroll is what makes Paging fetch the page containing a far target. Do
+        // not scroll for a stale non-matching row; wait for the Paging data to catch up instead.
+        snapshotFlow {
+            if (targetIndex !in 0 until pagingItems.itemCount) {
+                null
+            } else {
+                pagingItems.peek(targetIndex)
+            }
+        }
+            .onEach { row ->
+                when {
+                    targetIndex !in 0 until pagingItems.itemCount -> Unit
+                    row == null -> scrollToTarget()
+                    row is SongListItem.Track && row.summary.fileId == request.fileId ->
+                        scrollToTarget()
+                }
+            }
+            .first { row ->
+                row is SongListItem.Track && row.summary.fileId == request.fileId
+            }
+
         highlightedFileId = request.fileId
         onLocateConsumed(request.token)
     }

@@ -124,26 +124,27 @@ class BackupRepositoryImpl @Inject constructor(
         withContext(Dispatchers.IO) {
             try {
                 val uri = Uri.parse(inputUriString)
-                val meta = context.contentResolver.openInputStream(uri)?.use { stream ->
-                    readBackupMeta(stream.bufferedReader(Charsets.UTF_8), json)
-                } ?: throw IOException("Unable to open input stream: $inputUriString")
-                require(meta.schemaVersion in 1..BACKUP_SCHEMA_VERSION) {
-                    "Unsupported backup schema version: ${meta.schemaVersion}"
-                }
                 val accumulator = PlayEventImportAccumulator(
                     batchSize = PLAY_EVENT_BATCH_SIZE,
                     entityFor = { dto -> dto.toRecord().toEntity() },
                     insertBatch = { events -> playEventDao.insertAll(events) }
                 )
-                // Reading, parsing and every database write share one transaction. Any failure
-                // (malformed JSON, a stream that cannot be reopened, a DAO error) rolls back the
-                // play events already inserted by the accumulator.
+                // The input stream is opened exactly once, inside this transaction, so import
+                // does not depend on a provider allowing the stream to be reopened. The meta
+                // member is validated as soon as it is streamed; any failure (unsupported schema,
+                // malformed JSON, a DAO error) rolls back play events already inserted by the
+                // accumulator, including events streamed before a meta member that comes last.
                 val (importResult, userPreferences) = database.withWriteTransaction {
                     val backup = context.contentResolver.openInputStream(uri)?.use { stream ->
                         readBackupDocument(
                             reader = stream.bufferedReader(Charsets.UTF_8),
                             json = json,
-                            onPlayEvent = { dto -> accumulator.add(dto) }
+                            onPlayEvent = { dto -> accumulator.add(dto) },
+                            validateMeta = { meta ->
+                                require(meta.schemaVersion in 1..BACKUP_SCHEMA_VERSION) {
+                                    "Unsupported backup schema version: ${meta.schemaVersion}"
+                                }
+                            }
                         )
                     } ?: throw IOException("Unable to open input stream: $inputUriString")
                     val (insertedEvents, skippedEvents) = accumulator.finish()

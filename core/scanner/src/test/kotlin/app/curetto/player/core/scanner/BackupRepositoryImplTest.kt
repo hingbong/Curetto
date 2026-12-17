@@ -158,15 +158,13 @@ class BackupRepositoryImplTest {
             }
         """.trimIndent()
 
-        val meta = readBackupMeta(StringReader(handWritten), json)
-        assertEquals(BACKUP_SCHEMA_VERSION, meta.schemaVersion)
-        assertEquals("9.9.9", meta.appVersion)
-
         val store = FakePlayEventStore()
         val result = importDocument(handWritten, store)
         assertEquals(2, result.inserted)
         assertEquals(1, result.skipped)
         assertEquals(setOf("first", "second"), store.byUuid.keys)
+        assertEquals(BACKUP_SCHEMA_VERSION, result.meta.schemaVersion)
+        assertEquals("9.9.9", result.meta.appVersion)
 
         val emptyEvents = """
             {"meta":{"schemaVersion":1},"playEvents":[],"playlists":[]}
@@ -176,6 +174,7 @@ class BackupRepositoryImplTest {
         assertEquals(0, emptyResult.inserted)
         assertEquals(0, emptyResult.skipped)
         assertTrue(emptyStore.byUuid.isEmpty())
+        assertEquals(BACKUP_SCHEMA_VERSION, emptyResult.meta.schemaVersion)
     }
 
     @Test
@@ -217,9 +216,7 @@ class BackupRepositoryImplTest {
         assertTrue(imported.trackOverrides.isEmpty())
         assertTrue(imported.trackSortKeys.isEmpty())
         assertNull(imported.userPreferences)
-
-        val meta = readBackupMeta(StringReader(handWritten), json)
-        assertEquals(BACKUP_SCHEMA_VERSION, meta.schemaVersion)
+        assertEquals(BACKUP_SCHEMA_VERSION, imported.meta.schemaVersion)
     }
 
     @Test
@@ -249,6 +246,95 @@ class BackupRepositoryImplTest {
         assertTrue(imported.trackOverrides.isEmpty())
         assertNotNull(imported.userPreferences)
         assertEquals(listOf("Music/sync/"), imported.userPreferences?.whitelistPaths)
+        // A document without a meta member defaults to schema version 1.
+        assertEquals(BackupMetaDto(), imported.meta)
+    }
+
+    @Test
+    fun importTreatsExplicitNullMetaAsDefault() = runTest {
+        val handWritten = """
+            {"meta": null, "playEvents": []}
+        """.trimIndent()
+
+        val events = mutableListOf<BackupPlayEventDto>()
+        val imported = readBackupDocument(
+            reader = StringReader(handWritten),
+            json = json,
+            onPlayEvent = { dto -> events.add(dto) }
+        )
+
+        assertTrue(events.isEmpty())
+        assertEquals(BackupMetaDto(), imported.meta)
+    }
+
+    @Test
+    fun validateMetaRejectsUnsupportedVersionBeforeLaterPlayEvents() = runTest {
+        val handWritten = """
+            {
+              "meta": {"schemaVersion": 2, "appVersion": "future"},
+              "playEvents": [
+                {"eventUuid": "should-not-be-emitted"}
+              ]
+            }
+        """.trimIndent()
+        val seenMeta = mutableListOf<BackupMetaDto>()
+        val events = mutableListOf<BackupPlayEventDto>()
+        var failure: Throwable? = null
+        try {
+            readBackupDocument(
+                reader = StringReader(handWritten),
+                json = json,
+                onPlayEvent = { dto -> events.add(dto) },
+                validateMeta = { meta ->
+                    seenMeta.add(meta)
+                    require(meta.schemaVersion in 1..BACKUP_SCHEMA_VERSION) {
+                        "Unsupported backup schema version: ${meta.schemaVersion}"
+                    }
+                }
+            )
+        } catch (e: Exception) {
+            failure = e
+        }
+
+        assertTrue(failure is IllegalArgumentException)
+        assertEquals("Unsupported backup schema version: 2", failure?.message)
+        assertEquals(listOf(2), seenMeta.map { it.schemaVersion })
+        assertEquals("future", seenMeta.single().appVersion)
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun validateMetaRejectsUnsupportedVersionAfterEarlierPlayEventsWhenMetaIsLast() = runTest {
+        val handWritten = """
+            {
+              "playEvents": [
+                {"eventUuid": "before-meta"}
+              ],
+              "meta": {"schemaVersion": 2}
+            }
+        """.trimIndent()
+        val eventUuids = mutableListOf<String>()
+        var failure: Throwable? = null
+        try {
+            readBackupDocument(
+                reader = StringReader(handWritten),
+                json = json,
+                onPlayEvent = { dto -> eventUuids.add(dto.eventUuid) },
+                validateMeta = { meta ->
+                    require(meta.schemaVersion in 1..BACKUP_SCHEMA_VERSION) {
+                        "Unsupported backup schema version: ${meta.schemaVersion}"
+                    }
+                }
+            )
+        } catch (e: Exception) {
+            failure = e
+        }
+
+        assertTrue(failure is IllegalArgumentException)
+        // Events streamed before meta was seen have already reached onPlayEvent. The importer
+        // runs reading and accumulator inserts in one write transaction, so validation throwing
+        // here rolls those earlier inserts back.
+        assertEquals(listOf("before-meta"), eventUuids)
     }
 
     @Test
@@ -295,13 +381,13 @@ class BackupRepositoryImplTest {
             entityFor = { dto -> dto.toEntity() },
             insertBatch = { events -> store.insertAll(events) }
         )
-        readBackupDocument(
+        val imported = readBackupDocument(
             reader = StringReader(document),
             json = json,
             onPlayEvent = { dto -> accumulator.add(dto) }
         )
         val (inserted, skipped) = accumulator.finish()
-        return ImportCounts(inserted = inserted, skipped = skipped)
+        return ImportCounts(inserted = inserted, skipped = skipped, meta = imported.meta)
     }
 
     private fun BackupPlayEventDto.toEntity(): PlayEventEntity = PlayEventEntity(
@@ -338,7 +424,7 @@ class BackupRepositoryImplTest {
         listenedMs = listenedMs
     )
 
-    private data class ImportCounts(val inserted: Int, val skipped: Int)
+    private data class ImportCounts(val inserted: Int, val skipped: Int, val meta: BackupMetaDto)
 
     /** Simulates the play_events unique UUID index and the IGNORE insert conflict strategy. */
     private class FakePlayEventStore {
