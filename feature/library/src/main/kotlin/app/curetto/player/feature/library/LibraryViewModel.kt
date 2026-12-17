@@ -13,6 +13,7 @@ import app.curetto.player.core.model.AlbumSummary
 import app.curetto.player.core.model.ArtistSortField
 import app.curetto.player.core.model.ArtistSummary
 import app.curetto.player.core.model.FolderSummary
+import app.curetto.player.core.model.GenreSummary
 import app.curetto.player.core.model.LibraryRepository
 import app.curetto.player.core.model.PlayerGateway
 import app.curetto.player.core.model.PlaylistSortField
@@ -25,7 +26,6 @@ import app.curetto.player.core.model.TrackSummary
 import app.curetto.player.core.model.UserPreferences
 import app.curetto.player.core.model.songsSectionKeyFor
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -57,9 +57,6 @@ enum class LibraryTab(@StringRes val labelRes: Int) {
     PLAYLISTS(R.string.tab_playlists),
     GENRES(R.string.tab_genres)
 }
-
-/** A genre name with the number of visible tracks carrying it (no genre repository exists). */
-data class GenreSummary(val name: String, val trackCount: Int)
 
 /** One-shot request to scroll the songs list to a track; [token] distinguishes repeats. */
 data class LocateTrackRequest(val fileId: Long, val itemIndex: Int, val token: Long)
@@ -181,8 +178,9 @@ class LibraryViewModel @Inject constructor(
     /** Header item indices for the fast index rail, mapping each section label to its row. */
     val sectionStarts: StateFlow<Map<String, Int>> = combine(
         trimmedQuery,
-        songSortPreference
-    ) { search, sort -> search to sort }
+        songSortPreference,
+        libraryRepository.observeVisibleTracksChanged()
+    ) { search, sort, _ -> search to sort }
         .flatMapLatest { (search, sort) ->
             if (sort.field == TrackSortField.TITLE || sort.field == TrackSortField.ARTIST) {
                 flow { emit(libraryRepository.getVisibleSectionStarts(search)) }
@@ -206,8 +204,7 @@ class LibraryViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val genres: StateFlow<List<GenreSummary>> = combine(
-        libraryRepository.observeVisibleTracks("").map(::deriveGenres)
-            .flowOn(Dispatchers.Default),
+        libraryRepository.observeGenres(),
         trimmedQuery
     ) { genres, search ->
         if (search.isEmpty()) {
@@ -235,18 +232,12 @@ class LibraryViewModel @Inject constructor(
     fun requestLocateCurrentTrack() {
         val playing = playerGateway.playbackState.value.currentTrack ?: return
         viewModelScope.launch {
-            val visibleTracks = libraryRepository.getPlayableVisibleTracks("")
-            val match = visibleTracks.firstOrNull { it.fileId == playing.fileId }
-                ?: visibleTracks.firstOrNull { track ->
-                    playing.trackFingerprint.isNotBlank() &&
-                        track.trackFingerprint == playing.trackFingerprint
-                }
-            if (match == null) {
-                _messages.tryEmit(UiText.StringResource(R.string.message_locate_not_visible))
-                return@launch
-            }
-            val trackIndex = visibleTracks.indexOfFirst { it.fileId == match.fileId }
-            if (trackIndex < 0) {
+            val target = libraryRepository.locateVisibleTrack(
+                fileId = playing.fileId,
+                trackFingerprint = playing.trackFingerprint,
+                sortField = preferences.value.trackSortField
+            )
+            if (target == null) {
                 _messages.tryEmit(UiText.StringResource(R.string.message_locate_not_visible))
                 return@launch
             }
@@ -254,12 +245,8 @@ class LibraryViewModel @Inject constructor(
                 query.value = ""
             }
             _locateRequest.value = LocateTrackRequest(
-                fileId = match.fileId,
-                itemIndex = songItemIndexForTrack(
-                    tracks = visibleTracks,
-                    trackIndex = trackIndex,
-                    sortField = preferences.value.trackSortField
-                ),
+                fileId = target.fileId,
+                itemIndex = target.itemIndex,
                 token = ++locateToken
             )
         }
@@ -472,17 +459,3 @@ private fun TrackSummary.songSectionKey(sortField: TrackSortField): String = son
     artists = artists,
     albumName = albumName
 )
-
-/** Genres derived from the visible tracks, sorted by name. */
-internal fun deriveGenres(tracks: List<TrackSummary>): List<GenreSummary> = tracks
-    .flatMap { track ->
-        track.genres.asSequence()
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-            .map { name -> name to track }
-            .toList()
-    }
-    .groupBy({ it.first }, { it.second })
-    .map { (name, genreTracks) -> GenreSummary(name = name, trackCount = genreTracks.size) }
-    .sortedBy { it.name.lowercase(Locale.ROOT) }

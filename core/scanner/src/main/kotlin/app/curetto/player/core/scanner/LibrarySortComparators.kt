@@ -160,9 +160,11 @@ object LibrarySortComparators {
         if (primary != 0) return primary
         val byAlbum = compareTrackAlbumNames(left, right, pinyinFallback)
         if (byAlbum != 0) return byAlbum
-        val byDisc = (left.discNumber ?: 0).compareTo(right.discNumber ?: 0)
+        val byDisc = (left.discNumber ?: Int.MAX_VALUE)
+            .compareTo(right.discNumber ?: Int.MAX_VALUE)
         if (byDisc != 0) return byDisc
-        val byTrack = (left.trackNumber ?: 0).compareTo(right.trackNumber ?: 0)
+        val byTrack = (left.trackNumber ?: Int.MAX_VALUE)
+            .compareTo(right.trackNumber ?: Int.MAX_VALUE)
         if (byTrack != 0) return byTrack
         return SortKeyGenerator.compareTracks(left, right)
     }
@@ -183,9 +185,11 @@ object LibrarySortComparators {
             direction
         )
         if (primary != 0) return primary
-        val byDisc = (left.discNumber ?: 0).compareTo(right.discNumber ?: 0)
+        val byDisc = (left.discNumber ?: Int.MAX_VALUE)
+            .compareTo(right.discNumber ?: Int.MAX_VALUE)
         if (byDisc != 0) return byDisc
-        val byTrack = (left.trackNumber ?: 0).compareTo(right.trackNumber ?: 0)
+        val byTrack = (left.trackNumber ?: Int.MAX_VALUE)
+            .compareTo(right.trackNumber ?: Int.MAX_VALUE)
         if (byTrack != 0) return byTrack
         return SortKeyGenerator.compareTracks(left, right)
     }

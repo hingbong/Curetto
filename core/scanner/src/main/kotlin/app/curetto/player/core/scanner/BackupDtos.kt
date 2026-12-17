@@ -120,6 +120,21 @@ internal data class BackupImportData(
     val userPreferences: BackupUserPreferencesDto? = null
 )
 
+/**
+ * Export-time header of a backup file: everything except the streamed play events.
+ *
+ * Keeping the play-event list out of this type avoids constructing a whole-document
+ * [BackupFileDto] with a placeholder empty event list on every export.
+ */
+internal data class BackupExportHeader(
+    val meta: BackupMetaDto,
+    val playlists: List<BackupPlaylistDto>,
+    val filterRules: List<BackupFilterRuleDto>,
+    val trackOverrides: List<BackupTrackOverrideDto>,
+    val trackSortKeys: List<BackupTrackSortKeyDto>,
+    val userPreferences: BackupUserPreferencesDto?
+)
+
 internal typealias BackupPlayEventEmitter = suspend (BackupPlayEventDto) -> Unit
 
 /**
@@ -224,23 +239,41 @@ internal suspend fun readBackupDocument(
         when (name) {
             "meta" -> cursor.skipValue()
             "playEvents" -> {
-                cursor.beginArray()
-                while (true) {
-                    val rawEvent = cursor.nextArrayElement() ?: break
-                    onPlayEvent(json.decodeFromString(eventSerializer, rawEvent))
+                if (!cursor.consumeNullIfPresent()) {
+                    cursor.beginArray()
+                    while (true) {
+                        val rawEvent = cursor.nextArrayElement() ?: break
+                        onPlayEvent(json.decodeFromString(eventSerializer, rawEvent))
+                    }
                 }
             }
             "playlists" -> {
-                playlists = json.decodeFromString(playlistSerializer, cursor.readRawValue())
+                playlists = if (cursor.consumeNullIfPresent()) {
+                    emptyList<BackupPlaylistDto>()
+                } else {
+                    json.decodeFromString(playlistSerializer, cursor.readRawValue())
+                }
             }
             "filterRules" -> {
-                filterRules = json.decodeFromString(ruleSerializer, cursor.readRawValue())
+                filterRules = if (cursor.consumeNullIfPresent()) {
+                    emptyList<BackupFilterRuleDto>()
+                } else {
+                    json.decodeFromString(ruleSerializer, cursor.readRawValue())
+                }
             }
             "trackOverrides" -> {
-                trackOverrides = json.decodeFromString(overrideSerializer, cursor.readRawValue())
+                trackOverrides = if (cursor.consumeNullIfPresent()) {
+                    emptyList<BackupTrackOverrideDto>()
+                } else {
+                    json.decodeFromString(overrideSerializer, cursor.readRawValue())
+                }
             }
             "trackSortKeys" -> {
-                trackSortKeys = json.decodeFromString(sortKeySerializer, cursor.readRawValue())
+                trackSortKeys = if (cursor.consumeNullIfPresent()) {
+                    emptyList<BackupTrackSortKeyDto>()
+                } else {
+                    json.decodeFromString(sortKeySerializer, cursor.readRawValue())
+                }
             }
             "userPreferences" -> {
                 userPreferences = json.decodeFromString(
@@ -310,7 +343,7 @@ internal class PlayEventImportAccumulator(
  * consumed element by element instead of materialized as one string.
  */
 internal class BackupJsonCursor(reader: Reader) {
-    private val input = PushbackReader(reader, 2)
+    private val input = PushbackReader(reader, PUSHBACK_BUFFER_SIZE)
 
     fun beginObject() {
         skipWhitespace()
@@ -336,6 +369,31 @@ internal class BackupJsonCursor(reader: Reader) {
     fun beginArray() {
         skipWhitespace()
         expect('[')
+    }
+
+    /**
+     * Consumes an explicit JSON `null` literal if the next value is one.
+     *
+     * Up to [NULL_LITERAL] characters are read; when they do not spell `null` every character is
+     * pushed back unchanged so the caller can still parse the actual value. The pushback buffer is
+     * sized for this lookahead. Returns true only when `null` was consumed.
+     */
+    fun consumeNullIfPresent(): Boolean {
+        skipWhitespace()
+        val read = CharArray(NULL_LITERAL.length)
+        var count = 0
+        while (count < read.size) {
+            val c = input.read()
+            if (c == -1) break
+            read[count++] = c.toChar()
+        }
+        if (count == read.size && read.concatToString() == NULL_LITERAL) {
+            return true
+        }
+        for (index in count - 1 downTo 0) {
+            input.unread(read[index].code)
+        }
+        return false
     }
 
     fun nextArrayElement(): String? {
@@ -531,5 +589,10 @@ internal class BackupJsonCursor(reader: Reader) {
         if (c != expected.code) {
             throw IOException("Expected '$expected' but found '${c.toChar()}'")
         }
+    }
+
+    private companion object {
+        const val PUSHBACK_BUFFER_SIZE = 4
+        const val NULL_LITERAL = "null"
     }
 }

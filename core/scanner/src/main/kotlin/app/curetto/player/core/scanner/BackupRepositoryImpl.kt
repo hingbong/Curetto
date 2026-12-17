@@ -135,21 +135,28 @@ class BackupRepositoryImpl @Inject constructor(
                     entityFor = { dto -> dto.toRecord().toEntity() },
                     insertBatch = { events -> playEventDao.insertAll(events) }
                 )
-                val backup = context.contentResolver.openInputStream(uri)?.use { stream ->
-                    readBackupDocument(
-                        reader = stream.bufferedReader(Charsets.UTF_8),
-                        json = json,
-                        onPlayEvent = { dto -> accumulator.add(dto) }
-                    )
-                } ?: throw IOException("Unable to open input stream: $inputUriString")
-                val (insertedEvents, skippedEvents) = accumulator.finish()
-                Result.success(
-                    applyImport(
+                // Reading, parsing and every database write share one transaction. Any failure
+                // (malformed JSON, a stream that cannot be reopened, a DAO error) rolls back the
+                // play events already inserted by the accumulator.
+                val (importResult, userPreferences) = database.withWriteTransaction {
+                    val backup = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        readBackupDocument(
+                            reader = stream.bufferedReader(Charsets.UTF_8),
+                            json = json,
+                            onPlayEvent = { dto -> accumulator.add(dto) }
+                        )
+                    } ?: throw IOException("Unable to open input stream: $inputUriString")
+                    val (insertedEvents, skippedEvents) = accumulator.finish()
+                    applyImportInTransaction(
                         backup = backup,
                         insertedEvents = insertedEvents,
                         skippedEvents = skippedEvents
-                    )
-                )
+                    ) to backup.userPreferences
+                }
+                // Only after the transaction has committed do we touch preferences or filters.
+                userPreferences?.let { applyPreferences(it) }
+                scanner.reapplyFilters()
+                Result.success(importResult)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -157,7 +164,7 @@ class BackupRepositoryImpl @Inject constructor(
             }
         }
 
-    private suspend fun buildBackup(): BackupFileDto {
+    private suspend fun buildBackup(): BackupExportHeader {
         val playlists = playlistDao.getAllPlaylists()
         val entriesByPlaylist = playlistDao.getAllEntries().groupBy { it.playlistId }
         val playlistDtos = playlists.map { playlist ->
@@ -200,14 +207,13 @@ class BackupRepositoryImpl @Inject constructor(
                 )
             }
         val preferences = preferencesRepository.observePreferences().first()
-        return BackupFileDto(
+        return BackupExportHeader(
             meta = BackupMetaDto(
                 format = BACKUP_FORMAT,
                 schemaVersion = BACKUP_SCHEMA_VERSION,
                 appVersion = readAppVersion(),
                 exportedAtMs = System.currentTimeMillis()
             ),
-            playEvents = emptyList(),
             playlists = playlistDtos,
             filterRules = rules,
             trackOverrides = overrides,
@@ -216,7 +222,11 @@ class BackupRepositoryImpl @Inject constructor(
         )
     }
 
-    private suspend fun applyImport(
+    /**
+     * Applies all imported database state. The caller must already hold a write transaction, so
+     * this method must not open a nested one.
+     */
+    private suspend fun applyImportInTransaction(
         backup: BackupImportData,
         insertedEvents: Int,
         skippedEvents: Int
@@ -224,29 +234,25 @@ class BackupRepositoryImpl @Inject constructor(
         var mergedPlaylists = 0
         var importedRules = 0
         var relinkedTracks = 0
-        database.withWriteTransaction {
-            val index = TrackIndex(trackDao.getAllTrackProjections())
-            for (playlistDto in backup.playlists) {
-                mergedPlaylists++
-                relinkedTracks += mergePlaylist(playlistDto, index)
-            }
-            importedRules = importRules(backup.filterRules)
-            for (override in backup.trackOverrides) {
-                trackOverrideDao.upsert(
-                    TrackOverrideEntity(
-                        trackFingerprint = override.trackFingerprint,
-                        isForceIncluded = override.isForceIncluded
-                    )
+        val index = TrackIndex(trackDao.getAllTrackProjections())
+        for (playlistDto in backup.playlists) {
+            mergedPlaylists++
+            relinkedTracks += mergePlaylist(playlistDto, index)
+        }
+        importedRules = importRules(backup.filterRules)
+        for (override in backup.trackOverrides) {
+            trackOverrideDao.upsert(
+                TrackOverrideEntity(
+                    trackFingerprint = override.trackFingerprint,
+                    isForceIncluded = override.isForceIncluded
                 )
-                trackDao.setForceIncludedByFingerprint(
-                    override.trackFingerprint,
-                    override.isForceIncluded
-                )
-            }
+            )
+            trackDao.setForceIncludedByFingerprint(
+                override.trackFingerprint,
+                override.isForceIncluded
+            )
         }
         importTrackSortKeys(backup.trackSortKeys)
-        backup.userPreferences?.let { applyPreferences(it) }
-        scanner.reapplyFilters()
         return ImportResult(
             insertedPlayEvents = insertedEvents,
             skippedDuplicateEvents = skippedEvents,

@@ -4,6 +4,12 @@ import androidx.paging.PagingData
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
+/** A genre name with the number of visible tracks carrying it. */
+data class GenreSummary(val name: String, val trackCount: Int)
+
+/** A visible track's identity and its LazyColumn item index, including section headers. */
+data class TrackLocateResult(val fileId: Long, val itemIndex: Int)
+
 interface LibraryRepository {
     fun observeVisibleTracks(query: String = ""): Flow<List<TrackSummary>>
 
@@ -13,9 +19,18 @@ interface LibraryRepository {
 
     suspend fun getPlayableVisibleTracks(query: String = ""): List<TrackSummary>
 
-    suspend fun findTrackOffsetInVisibleOrder(fileId: Long, query: String = ""): Int?
+    suspend fun locateVisibleTrack(
+        fileId: Long,
+        trackFingerprint: String,
+        sortField: TrackSortField,
+        query: String = ""
+    ): TrackLocateResult?
 
     suspend fun getVisibleSectionStarts(query: String = ""): Map<String, Int>
+
+    fun observeGenres(): Flow<List<GenreSummary>>
+
+    fun observeVisibleTracksChanged(): Flow<Unit>
 
     fun observeAlbums(): Flow<List<AlbumSummary>>
 
@@ -148,8 +163,11 @@ interface PlayerGateway {
 /**
  * Section label rule shared by the songs list, its fast index and the paged separator stream.
  *
- * [sortKey] must already be the presentation key (including any pinyin fallback), mirroring
- * `SortKeyGenerator.effectiveSortKey` at the repository boundary.
+ * This is the grouping rule shared with the repository SQL order: [sortKey] and [artistSortKey]
+ * must be the stored database keys, never a dynamic pinyin fallback key. For TITLE a missing
+ * stored key falls into the unresolved-kanji section (which SQL orders last); for ARTIST a
+ * missing artistSortKey falls back to the first artist's local sort key, matching the SQL
+ * first-artist extraction.
  */
 fun songsSectionKeyFor(
     sortField: TrackSortField,
@@ -161,7 +179,8 @@ fun songsSectionKeyFor(
 ): String = when (sortField) {
     TrackSortField.TITLE -> JapaneseSortText.sectionKey(sortKey)
     TrackSortField.ARTIST -> JapaneseSortText.sectionKey(
-        artistSortKey ?: JapaneseSortText.localSortKey(artists.firstOrNull().orEmpty())
+        artistSortKey?.takeIf { it.isNotBlank() }
+            ?: JapaneseSortText.localSortKey(artists.firstOrNull().orEmpty())
     )
     TrackSortField.ALBUM -> albumName.ifBlank { albumFallback }
     TrackSortField.DATE_ADDED, TrackSortField.DURATION -> albumFallback

@@ -6,6 +6,8 @@ import java.io.StringWriter
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -174,6 +176,117 @@ class BackupRepositoryImplTest {
         assertEquals(0, emptyResult.inserted)
         assertEquals(0, emptyResult.skipped)
         assertTrue(emptyStore.byUuid.isEmpty())
+    }
+
+    @Test
+    fun importTreatsExplicitNullCollectionsAsEmpty() = runTest {
+        // Fields are deliberately out of order, include unknown members, and end with a null
+        // collection so the parser must recover correctly whether null is followed by ',' or '}'.
+        val handWritten = """
+            {
+              "playEvents": null,
+              "meta": {"format": "curetto-backup-v1.json", "schemaVersion": 1},
+              "unknownTopLevel": {"nested": [1, 2, {"text": "}"}]},
+              "playlists": null,
+              "filterRules": null,
+              "trackOverrides": null,
+              "userPreferences": null,
+              "trackSortKeys": null
+            }
+        """.trimIndent()
+
+        val store = FakePlayEventStore()
+        val accumulator = PlayEventImportAccumulator(
+            batchSize = 500,
+            entityFor = { dto -> dto.toEntity() },
+            insertBatch = { events -> store.insertAll(events) }
+        )
+        val imported = readBackupDocument(
+            reader = StringReader(handWritten),
+            json = json,
+            onPlayEvent = { dto -> accumulator.add(dto) }
+        )
+        val (inserted, skipped) = accumulator.finish()
+
+        assertEquals(0, inserted)
+        assertEquals(0, skipped)
+        assertTrue(store.batchSizes.isEmpty())
+        assertTrue(store.byUuid.isEmpty())
+        assertTrue(imported.playlists.isEmpty())
+        assertTrue(imported.filterRules.isEmpty())
+        assertTrue(imported.trackOverrides.isEmpty())
+        assertTrue(imported.trackSortKeys.isEmpty())
+        assertNull(imported.userPreferences)
+
+        val meta = readBackupMeta(StringReader(handWritten), json)
+        assertEquals(BACKUP_SCHEMA_VERSION, meta.schemaVersion)
+    }
+
+    @Test
+    fun importContinuesWithNonNullValuesAfterNullCollections() = runTest {
+        val handWritten = """
+            {
+              "trackSortKeys": null,
+              "filterRules": [{"name": "rule", "pattern": "value"}],
+              "playEvents": null,
+              "playlists": [{"playlistUuid": "playlist-1", "name": "List"}],
+              "trackOverrides": [],
+              "userPreferences": {"whitelistPaths": ["Music/sync/"]}
+            }
+        """.trimIndent()
+
+        val events = mutableListOf<BackupPlayEventDto>()
+        val imported = readBackupDocument(
+            reader = StringReader(handWritten),
+            json = json,
+            onPlayEvent = { dto -> events.add(dto) }
+        )
+
+        assertTrue(events.isEmpty())
+        assertEquals(listOf("rule"), imported.filterRules.map { it.name })
+        assertEquals(listOf("playlist-1"), imported.playlists.map { it.playlistUuid })
+        assertTrue(imported.trackSortKeys.isEmpty())
+        assertTrue(imported.trackOverrides.isEmpty())
+        assertNotNull(imported.userPreferences)
+        assertEquals(listOf("Music/sync/"), imported.userPreferences?.whitelistPaths)
+    }
+
+    @Test
+    fun malformedJsonInsidePlayEventsThrowsAfterEarlierEventsWereStreamed() = runTest {
+        val handWritten = """
+            {
+              "meta": {"schemaVersion": 1},
+              "playEvents": [
+                {"eventUuid": "first"},
+                {"eventUuid": "second", "titleSnapshot":}
+              ],
+              "playlists": []
+            }
+        """.trimIndent()
+
+        val store = FakePlayEventStore()
+        val accumulator = PlayEventImportAccumulator(
+            batchSize = 1,
+            entityFor = { dto -> dto.toEntity() },
+            insertBatch = { events -> store.insertAll(events) }
+        )
+        var failure: Throwable? = null
+        try {
+            readBackupDocument(
+                reader = StringReader(handWritten),
+                json = json,
+                onPlayEvent = { dto -> accumulator.add(dto) }
+            )
+        } catch (e: Exception) {
+            failure = e
+        }
+
+        assertNotNull("Malformed playEvents must fail", failure)
+        // The first event was streamed and already flushed to the store. The real importer wraps
+        // reading and accumulator flushing in one database.withWriteTransaction, so a failure
+        // like this rolls that partial batch back instead of committing it.
+        assertEquals(setOf("first"), store.byUuid.keys)
+        assertEquals(listOf(1), store.batchSizes)
     }
 
     private suspend fun importDocument(document: String, store: FakePlayEventStore): ImportCounts {

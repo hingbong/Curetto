@@ -11,7 +11,6 @@ import androidx.room3.withWriteTransaction
 import app.curetto.player.core.database.CurettoDatabase
 import app.curetto.player.core.database.dao.PlaylistDao
 import app.curetto.player.core.database.dao.TrackDao
-import app.curetto.player.core.database.dao.TrackSectionRow
 import app.curetto.player.core.database.entity.PlaylistEntity
 import app.curetto.player.core.database.entity.PlaylistTrackEntity
 import app.curetto.player.core.database.model.TrackSummaryProjection
@@ -22,6 +21,7 @@ import app.curetto.player.core.model.AlbumSummary
 import app.curetto.player.core.model.ArtistSortField
 import app.curetto.player.core.model.ArtistSummary
 import app.curetto.player.core.model.FolderSummary
+import app.curetto.player.core.model.GenreSummary
 import app.curetto.player.core.model.LibraryRepository
 import app.curetto.player.core.model.LrcLine
 import app.curetto.player.core.model.PlaylistEntry
@@ -31,11 +31,13 @@ import app.curetto.player.core.model.PreferencesRepository
 import app.curetto.player.core.model.ScanProgress
 import app.curetto.player.core.model.SortDirection
 import app.curetto.player.core.model.TrackDetail
+import app.curetto.player.core.model.TrackLocateResult
 import app.curetto.player.core.model.TrackSortField
 import app.curetto.player.core.model.TrackSummary
 import app.curetto.player.core.model.songsSectionKeyFor
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -147,6 +149,24 @@ class LibraryRepositoryImpl @Inject constructor(
 
     override fun observeVisibleTrackCount(): Flow<Int> = trackDao.observeVisibleTrackCount()
 
+    override fun observeGenres(): Flow<List<GenreSummary>> =
+        trackDao.observeVisibleGenres().map { rows ->
+            val counts = LinkedHashMap<String, Int>()
+            for (row in rows) {
+                row.genres.asSequence()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .distinct()
+                    .forEach { genre -> counts[genre] = (counts[genre] ?: 0) + 1 }
+            }
+            counts.entries
+                .sortedBy { it.key.lowercase(Locale.ROOT) }
+                .map { (name, trackCount) -> GenreSummary(name = name, trackCount = trackCount) }
+        }.flowOn(Dispatchers.Default)
+
+    override fun observeVisibleTracksChanged(): Flow<Unit> =
+        database.invalidationTracker.createFlow("tracks").map { }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observePagedVisibleTracks(query: String): Flow<PagingData<TrackSummary>> {
         val escapedQuery = escapeLikeQuery(query.trim())
@@ -166,7 +186,7 @@ class LibraryRepositoryImpl @Inject constructor(
                     )
                 }
             ).flow.map { pagingData ->
-                pagingData.map { projection -> projection.toPagedSummary(sort) }
+                pagingData.map { projection -> projection.toSummary() }
             }
         }.flowOn(Dispatchers.Default)
     }
@@ -183,15 +203,57 @@ class LibraryRepositoryImpl @Inject constructor(
         }
     }
 
-    override suspend fun findTrackOffsetInVisibleOrder(fileId: Long, query: String): Int? {
+    override suspend fun locateVisibleTrack(
+        fileId: Long,
+        trackFingerprint: String,
+        sortField: TrackSortField,
+        query: String
+    ): TrackLocateResult? {
         val escapedQuery = escapeLikeQuery(query.trim())
         val sort = trackSortPreference.first()
         return withContext(Dispatchers.IO) {
-            trackDao.getVisibleTrackIdsFiltered(
+            val rows = trackDao.getVisibleSectionRows(
                 escapedQuery = escapedQuery,
-                sortField = sort.field.name,
+                sortField = sortField.name,
                 ascending = sort.ascending
-            ).indexOf(fileId).takeIf { it >= 0 }
+            )
+            val isLinear = sortField == TrackSortField.DATE_ADDED ||
+                sortField == TrackSortField.DURATION
+            var previousKey: String? = null
+            var itemIndex = 0
+            var fingerprintMatch: TrackLocateResult? = null
+            for (row in rows) {
+                if (!isLinear) {
+                    val key = songsSectionKeyFor(
+                        sortField = sortField,
+                        sortKey = row.sortKey,
+                        artistSortKey = row.artistSortKey,
+                        artists = row.artists,
+                        albumName = row.albumName
+                    )
+                    if (key != previousKey) {
+                        itemIndex++
+                        previousKey = key
+                    }
+                }
+                if (row.fileId == fileId) {
+                    return@withContext TrackLocateResult(
+                        fileId = row.fileId,
+                        itemIndex = itemIndex
+                    )
+                }
+                if (fingerprintMatch == null &&
+                    trackFingerprint.isNotEmpty() &&
+                    row.trackFingerprint == trackFingerprint
+                ) {
+                    fingerprintMatch = TrackLocateResult(
+                        fileId = row.fileId,
+                        itemIndex = itemIndex
+                    )
+                }
+                itemIndex++
+            }
+            fingerprintMatch
         }
     }
 
@@ -214,7 +276,7 @@ class LibraryRepositoryImpl @Inject constructor(
             for (row in rows) {
                 val key = songsSectionKeyFor(
                     sortField = sort.field,
-                    sortKey = row.presentationSortKey(sort.pinyinFallbackForHan),
+                    sortKey = row.sortKey,
                     artistSortKey = row.artistSortKey,
                     artists = row.artists,
                     albumName = row.albumName
@@ -579,31 +641,6 @@ class LibraryRepositoryImpl @Inject constructor(
                 sort.direction,
                 sort.pinyinFallbackForHan
             )
-        }
-
-    private fun TrackSummaryProjection.toPagedSummary(
-        sort: PinyinSortPreference<TrackSortField>
-    ): TrackSummary {
-        val summary = toSummary()
-        if (!sort.pinyinFallbackForHan) return summary
-        return summary.copy(
-            sortKey = SortKeyGenerator.effectiveSortKey(
-                trackSortKey = summary.sortKey,
-                title = summary.title,
-                pinyinFallback = true
-            )
-        )
-    }
-
-    private fun TrackSectionRow.presentationSortKey(pinyinFallbackForHan: Boolean): String? =
-        if (pinyinFallbackForHan) {
-            SortKeyGenerator.effectiveSortKey(
-                trackSortKey = sortKey,
-                title = title,
-                pinyinFallback = true
-            )
-        } else {
-            sortKey
         }
 
     private fun escapeLikeQuery(query: String): String = buildString(query.length) {

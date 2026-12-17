@@ -31,6 +31,36 @@ private const val TRACK_SEARCH_FILTER =
         "OR albumArtists COLLATE NOCASE LIKE '%' || :escapedQuery || '%' ESCAPE '\\')"
 
 /**
+ * Extracts the first artist from the JSON array stored in [TrackEntity.artists] using string
+ * functions only, so it works on the platform SQLite without the JSON1 extension.
+ */
+private const val ARTISTS_JSON_BODY = "substr(artists, 2, length(artists) - 2)"
+
+private const val FIRST_ARTIST_JSON_VALUE =
+    "CASE " +
+        "WHEN instr(" + ARTISTS_JSON_BODY + ", '\",\"') > 0 THEN " +
+        "substr(" + ARTISTS_JSON_BODY + ", 2, " +
+        "instr(" + ARTISTS_JSON_BODY + ", '\",\"') - 2) " +
+        "ELSE substr(" + ARTISTS_JSON_BODY + ", 2, length(" + ARTISTS_JSON_BODY + ") - 2) " +
+        "END"
+
+/**
+ * First artist text for sorting. A missing/empty/`[]` array becomes `''`, a non-array value is
+ * kept as-is, and JSON `\"` / `\\` escapes are folded back to their literal characters.
+ */
+private const val FIRST_ARTIST_SQL =
+    "CASE " +
+        "WHEN artists IS NULL OR artists = '' THEN '' " +
+        "WHEN substr(artists, 1, 1) <> '[' THEN artists " +
+        "WHEN length(artists) < 4 OR substr(artists, 2, 1) <> '\"' THEN '' " +
+        "ELSE COALESCE(NULLIF(" +
+        "replace(replace(" + FIRST_ARTIST_JSON_VALUE + ", '\\\"', '\"'), '\\\\', '\\'), ''), '') " +
+        "END"
+
+private const val TRACK_ARTIST_SORT_EXPR =
+    "COALESCE(NULLIF(artistSortKey, ''), " + FIRST_ARTIST_SQL + ", '')"
+
+/**
  * A single ORDER BY covers all five sort fields and both directions so the paged list, its
  * playback queue and the locate query can never disagree about ordering.
  */
@@ -46,9 +76,9 @@ private const val TRACK_SORT_ORDER_BY =
         "CASE WHEN :sortField = 'TITLE' AND :ascending = 0 " +
         "THEN COALESCE(NULLIF(sortKey, ''), title) END COLLATE NOCASE DESC, " +
         "CASE WHEN :sortField = 'ARTIST' AND :ascending = 1 " +
-        "THEN COALESCE(NULLIF(artistSortKey, ''), artists, '') END COLLATE NOCASE ASC, " +
+        "THEN " + TRACK_ARTIST_SORT_EXPR + " END COLLATE NOCASE ASC, " +
         "CASE WHEN :sortField = 'ARTIST' AND :ascending = 0 " +
-        "THEN COALESCE(NULLIF(artistSortKey, ''), artists, '') END COLLATE NOCASE DESC, " +
+        "THEN " + TRACK_ARTIST_SORT_EXPR + " END COLLATE NOCASE DESC, " +
         "CASE WHEN :sortField = 'ALBUM' AND :ascending = 1 " +
         "THEN albumName END COLLATE NOCASE ASC, " +
         "CASE WHEN :sortField = 'ALBUM' AND :ascending = 0 " +
@@ -59,9 +89,9 @@ private const val TRACK_SORT_ORDER_BY =
         "CASE WHEN :sortField = 'DURATION' AND :ascending = 0 THEN durationMs END DESC, " +
         "CASE WHEN :sortField = 'ARTIST' THEN albumName END COLLATE NOCASE ASC, " +
         "CASE WHEN :sortField = 'ARTIST' OR :sortField = 'ALBUM' " +
-        "THEN COALESCE(discNumber, 0) END ASC, " +
+        "THEN COALESCE(discNumber, 2147483647) END ASC, " +
         "CASE WHEN :sortField = 'ARTIST' OR :sortField = 'ALBUM' " +
-        "THEN COALESCE(trackNumber, 0) END ASC, " +
+        "THEN COALESCE(trackNumber, 2147483647) END ASC, " +
         "COALESCE(NULLIF(sortKey, ''), title) COLLATE NOCASE ASC, " +
         "fileId ASC"
 
@@ -69,12 +99,17 @@ private const val TRACK_SORT_ORDER_BY =
 @ColumnTypeConverters(StringListConverter::class)
 data class TrackSectionRow(
     val fileId: Long,
+    val trackFingerprint: String,
     val title: String,
     val sortKey: String?,
     val artistSortKey: String?,
     val albumName: String,
     val artists: List<String>
 )
+
+/** Only the genres column, so the genre list never loads a full track projection. */
+@ColumnTypeConverters(StringListConverter::class)
+data class TrackGenresRow(val genres: List<String>)
 
 @Dao
 @DaoReturnTypeConverters(PagingSourceDaoReturnTypeConverter::class)
@@ -242,7 +277,7 @@ interface TrackDao {
     ): List<Long>
 
     @Query(
-        "SELECT fileId, title, sortKey, artistSortKey, albumName, artists " +
+        "SELECT fileId, trackFingerprint, title, sortKey, artistSortKey, albumName, artists " +
             "FROM tracks WHERE " + VISIBLE_TRACK_FILTER +
             " AND " + TRACK_SEARCH_FILTER + TRACK_SORT_ORDER_BY
     )
@@ -256,6 +291,11 @@ interface TrackDao {
         "SELECT COUNT(*) FROM tracks WHERE " + VISIBLE_TRACK_FILTER
     )
     fun observeVisibleTrackCount(): Flow<Int>
+
+    @Query(
+        "SELECT genres FROM tracks WHERE " + VISIBLE_TRACK_FILTER
+    )
+    fun observeVisibleGenres(): Flow<List<TrackGenresRow>>
 
     @Query(
         "SELECT fileId, trackFingerprint, semanticKey, contentUri, relativePath, fileName, " +

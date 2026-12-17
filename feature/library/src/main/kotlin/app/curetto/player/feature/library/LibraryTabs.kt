@@ -86,6 +86,7 @@ import app.curetto.player.core.model.AlbumSummary
 import app.curetto.player.core.model.ArtistSortField
 import app.curetto.player.core.model.ArtistSummary
 import app.curetto.player.core.model.FolderSummary
+import app.curetto.player.core.model.GenreSummary
 import app.curetto.player.core.model.GridDensity
 import app.curetto.player.core.model.PlaylistSortField
 import app.curetto.player.core.model.PlaylistSummary
@@ -353,9 +354,13 @@ internal fun SongsTab(
     val albumFallback = stringResource(R.string.unknown_album)
     var highlightedFileId by remember { mutableStateOf<Long?>(null) }
 
-    LaunchedEffect(locateRequest) {
+    LaunchedEffect(locateRequest, pagingItems.loadState.refresh, pagingItems.itemCount) {
         val request = locateRequest ?: return@LaunchedEffect
-        val targetIndex = request.itemIndex.coerceIn(0, pagingItems.itemCount - 1)
+        if (pagingItems.loadState.refresh !is LoadState.NotLoading) return@LaunchedEffect
+        if (request.itemIndex < 0 || request.itemIndex >= pagingItems.itemCount) {
+            return@LaunchedEffect
+        }
+        val targetIndex = request.itemIndex
         if (abs(listState.firstVisibleItemIndex - targetIndex) > 30) {
             listState.scrollToItem(targetIndex, scrollOffset = -120)
         } else {
