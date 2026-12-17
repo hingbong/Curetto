@@ -82,10 +82,7 @@ interface PlayEventDao {
             "FROM play_events WHERE isValidPlay = 1 AND startedAtMs >= :startMs " +
             "AND startedAtMs < :endMs ORDER BY startedAtMs ASC"
     )
-    fun observeValidStatsBetween(
-        startMs: Long,
-        endMs: Long
-    ): Flow<List<PlayEventStatsProjection>>
+    fun observeValidStatsBetween(startMs: Long, endMs: Long): Flow<List<PlayEventStatsProjection>>
 
     @Query("SELECT * FROM play_events ORDER BY startedAtMs ASC")
     suspend fun getAll(): List<PlayEventEntity>
