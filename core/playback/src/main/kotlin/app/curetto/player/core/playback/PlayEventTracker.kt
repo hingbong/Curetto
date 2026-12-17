@@ -1,5 +1,6 @@
 package app.curetto.player.core.playback
 
+import app.curetto.player.core.model.PlayEndReason
 import app.curetto.player.core.model.PlayEventRecord
 import java.time.Instant
 import java.time.ZoneId
@@ -34,8 +35,12 @@ class PlayEventTracker(
      * Reports the track now selected by the player, or `null` when the queue became empty.
      * Finalizes the previous session (if one is active) and arms the next one.
      */
-    fun onTrackChanged(snapshot: PlaybackTrackSnapshot?, isManualSelection: Boolean = false) {
-        finalizeActive()
+    fun onTrackChanged(
+        snapshot: PlaybackTrackSnapshot?,
+        isManualSelection: Boolean = false,
+        previousEndReason: PlayEndReason = PlayEndReason.UNKNOWN
+    ) {
+        finalizeActive(previousEndReason)
         pendingSnapshot = snapshot
         pendingManualSelection = snapshot != null && isManualSelection
         if (snapshot != null && playing) {
@@ -89,13 +94,13 @@ class PlayEventTracker(
     }
 
     /** Reports natural end of playback, stop or a player error. */
-    fun onPlaybackStopped() {
-        finalizeActive()
+    fun onPlaybackStopped(endReason: PlayEndReason = PlayEndReason.STOPPED) {
+        finalizeActive(endReason)
     }
 
     /** Reports service destruction. Safe to call multiple times; never records twice. */
-    fun onDestroy() {
-        finalizeActive()
+    fun onDestroy(endReason: PlayEndReason = PlayEndReason.STOPPED) {
+        finalizeActive(endReason)
     }
 
     private fun startSession(snapshot: PlaybackTrackSnapshot) {
@@ -118,7 +123,7 @@ class PlayEventTracker(
         listeningSinceMs = if (playing) now else null
     }
 
-    private fun finalizeActive() {
+    private fun finalizeActive(endReason: PlayEndReason) {
         flushListening()
         val session = activeSession ?: return
         activeSession = null
@@ -148,7 +153,8 @@ class PlayEventTracker(
                 trackDurationMs = trackDurationMs,
                 isValidPlay = isValidPlay,
                 isHiRes = snapshot.isHiRes,
-                isManualSelection = session.isManualSelection
+                isManualSelection = session.isManualSelection,
+                endReason = endReason
             )
         )
     }

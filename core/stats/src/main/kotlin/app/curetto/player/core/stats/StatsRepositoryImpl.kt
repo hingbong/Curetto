@@ -28,7 +28,7 @@ class StatsRepositoryImpl @Inject constructor(
         val nowMs = System.currentTimeMillis()
         val zoneId = ZoneId.systemDefault()
         val events = when (period) {
-            StatsPeriod.AllTime -> playEventDao.observeAllValid()
+            StatsPeriod.AllTime -> playEventDao.observeAllValidStats()
             StatsPeriod.Last7Days,
             StatsPeriod.ThisMonth,
             StatsPeriod.ThisYear -> {
@@ -37,7 +37,7 @@ class StatsRepositoryImpl @Inject constructor(
                     nowMs = nowMs,
                     zoneId = zoneId
                 )
-                playEventDao.observeValidFrom(initialRange.startMs)
+                playEventDao.observeValidStatsFrom(initialRange.startMs)
             }
             is StatsPeriod.Custom -> {
                 val range = StatsPeriodRangeCalculator.rangeFor(
@@ -45,9 +45,12 @@ class StatsRepositoryImpl @Inject constructor(
                     nowMs = nowMs,
                     zoneId = zoneId
                 )
-                playEventDao.observeValidBetween(range.startMs, range.endMs)
+                playEventDao.observeValidStatsBetween(range.startMs, range.endMs)
             }
-        }.map { entities -> entities.map { entity -> entity.toRecord() } }
+        }.map { projections ->
+            val artistsCache = HashMap<String, List<String>>()
+            projections.map { projection -> projection.toRecord(artistsCache) }
+        }
         val tracks = trackDao.observeAllTrackProjections()
             .map { projections -> projections.map { projection -> projection.toSummary() } }
         return StatsCalculator.observe(

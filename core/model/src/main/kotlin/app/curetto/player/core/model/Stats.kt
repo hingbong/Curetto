@@ -1,5 +1,13 @@
 package app.curetto.player.core.model
 
+enum class PlayEndReason {
+    UNKNOWN,
+    COMPLETED,
+    SKIPPED,
+    REPLACED,
+    STOPPED
+}
+
 data class PlayEventRecord(
     val eventUuid: String,
     val trackFingerprint: String,
@@ -14,7 +22,8 @@ data class PlayEventRecord(
     val trackDurationMs: Long,
     val isValidPlay: Boolean,
     val isHiRes: Boolean,
-    val isManualSelection: Boolean = false
+    val isManualSelection: Boolean = false,
+    val endReason: PlayEndReason = PlayEndReason.UNKNOWN
 )
 
 sealed interface StatsPeriod {

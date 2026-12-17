@@ -39,7 +39,8 @@ internal data class BackupPlayEventDto(
     val trackDurationMs: Long = 0L,
     val isValidPlay: Boolean = true,
     val isHiRes: Boolean = false,
-    val isManualSelection: Boolean = false
+    val isManualSelection: Boolean = false,
+    val endReason: String = "UNKNOWN"
 )
 
 @Serializable

@@ -9,7 +9,8 @@ import androidx.room3.PrimaryKey
     indices = [
         Index(value = ["eventUuid"], unique = true),
         Index("trackFingerprint"),
-        Index("startedAtMs")
+        Index("startedAtMs"),
+        Index(value = ["isValidPlay", "startedAtMs"])
     ]
 )
 data class PlayEventEntity(
@@ -27,5 +28,6 @@ data class PlayEventEntity(
     val trackDurationMs: Long,
     val isValidPlay: Boolean,
     val isHiRes: Boolean,
-    val isManualSelection: Boolean = false
+    val isManualSelection: Boolean = false,
+    val endReason: String = "UNKNOWN"
 )

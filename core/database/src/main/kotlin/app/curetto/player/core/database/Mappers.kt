@@ -1,10 +1,12 @@
 package app.curetto.player.core.database
 
+import app.curetto.player.core.database.dao.PlayEventStatsProjection
 import app.curetto.player.core.database.entity.FilterRuleEntity
 import app.curetto.player.core.database.entity.PlayEventEntity
 import app.curetto.player.core.database.entity.TrackEntity
 import app.curetto.player.core.database.model.TrackSummaryProjection
 import app.curetto.player.core.model.FilterRule
+import app.curetto.player.core.model.PlayEndReason
 import app.curetto.player.core.model.PlayEventRecord
 import app.curetto.player.core.model.RuleMatchType
 import app.curetto.player.core.model.RuleTargetField
@@ -120,7 +122,8 @@ fun PlayEventEntity.toRecord(): PlayEventRecord = PlayEventRecord(
     trackDurationMs = trackDurationMs,
     isValidPlay = isValidPlay,
     isHiRes = isHiRes,
-    isManualSelection = isManualSelection
+    isManualSelection = isManualSelection,
+    endReason = parsePlayEndReason(endReason)
 )
 
 fun PlayEventRecord.toEntity(): PlayEventEntity = PlayEventEntity(
@@ -137,5 +140,29 @@ fun PlayEventRecord.toEntity(): PlayEventEntity = PlayEventEntity(
     trackDurationMs = trackDurationMs,
     isValidPlay = isValidPlay,
     isHiRes = isHiRes,
-    isManualSelection = isManualSelection
+    isManualSelection = isManualSelection,
+    endReason = endReason.name
 )
+
+fun PlayEventStatsProjection.toRecord(
+    artistsCache: MutableMap<String, List<String>>
+): PlayEventRecord = PlayEventRecord(
+    eventUuid = "",
+    trackFingerprint = trackFingerprint,
+    semanticKey = semanticKey,
+    titleSnapshot = titleSnapshot,
+    albumKeySnapshot = albumKeySnapshot,
+    albumNameSnapshot = albumNameSnapshot,
+    artistsSnapshot = artistsCache.getOrPut(artistsSnapshotJson) {
+        Json.decodeFromString(stringListSerializer, artistsSnapshotJson)
+    },
+    startedAtMs = startedAtMs,
+    hourOfDay = hourOfDay,
+    listenedMs = listenedMs,
+    trackDurationMs = 0L,
+    isValidPlay = true,
+    isHiRes = isHiRes
+)
+
+private fun parsePlayEndReason(value: String): PlayEndReason =
+    PlayEndReason.entries.firstOrNull { it.name == value } ?: PlayEndReason.UNKNOWN

@@ -1,5 +1,6 @@
 package app.curetto.player.core.playback
 
+import app.curetto.player.core.model.PlayEndReason
 import app.curetto.player.core.model.PlayEventRecord
 import java.time.Instant
 import java.time.ZoneId
@@ -307,5 +308,72 @@ class PlayEventTrackerTest {
         assertEquals(1L, record.listenedMs)
         assertTrue(record.isValidPlay)
         assertFalse(record.isManualSelection)
+    }
+
+    @Test
+    fun `explicit transition end reasons are recorded on the ending session`() {
+        val reasons = listOf(
+            PlayEndReason.COMPLETED,
+            PlayEndReason.SKIPPED,
+            PlayEndReason.REPLACED
+        )
+        for (reason in reasons) {
+            records.clear()
+            val tracker = newTracker()
+            tracker.onTrackChanged(snapshot())
+            tracker.onPlayingChanged(true)
+            advance(31_000L)
+            tracker.onTrackChanged(
+                snapshot(fingerprint = "fp-track-b", semanticKey = "semantic-b", title = "B"),
+                previousEndReason = reason
+            )
+
+            assertEquals(1, records.size)
+            assertEquals(reason, records.single().endReason)
+        }
+    }
+
+    @Test
+    fun `transition defaults to unknown end reason`() {
+        val tracker = newTracker()
+        tracker.onTrackChanged(snapshot())
+        tracker.onPlayingChanged(true)
+        advance(31_000L)
+        tracker.onTrackChanged(null)
+
+        assertEquals(PlayEndReason.UNKNOWN, records.single().endReason)
+    }
+
+    @Test
+    fun `playback stopped defaults to stopped end reason`() {
+        val tracker = newTracker()
+        tracker.onTrackChanged(snapshot())
+        tracker.onPlayingChanged(true)
+        advance(31_000L)
+        tracker.onPlaybackStopped()
+
+        assertEquals(PlayEndReason.STOPPED, records.single().endReason)
+    }
+
+    @Test
+    fun `playback stopped records explicit completed end reason`() {
+        val tracker = newTracker()
+        tracker.onTrackChanged(snapshot())
+        tracker.onPlayingChanged(true)
+        advance(31_000L)
+        tracker.onPlaybackStopped(PlayEndReason.COMPLETED)
+
+        assertEquals(PlayEndReason.COMPLETED, records.single().endReason)
+    }
+
+    @Test
+    fun `destroy defaults to stopped end reason`() {
+        val tracker = newTracker()
+        tracker.onTrackChanged(snapshot())
+        tracker.onPlayingChanged(true)
+        advance(31_000L)
+        tracker.onDestroy()
+
+        assertEquals(PlayEndReason.STOPPED, records.single().endReason)
     }
 }

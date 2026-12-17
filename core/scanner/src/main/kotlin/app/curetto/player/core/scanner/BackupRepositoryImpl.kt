@@ -24,6 +24,7 @@ import app.curetto.player.core.model.BackupRepository
 import app.curetto.player.core.model.FilterRule
 import app.curetto.player.core.model.GridDensity
 import app.curetto.player.core.model.ImportResult
+import app.curetto.player.core.model.PlayEndReason
 import app.curetto.player.core.model.PlayEventRecord
 import app.curetto.player.core.model.PreferencesRepository
 import app.curetto.player.core.model.RuleMatchType
@@ -433,6 +434,9 @@ class BackupRepositoryImpl @Inject constructor(
     private inline fun <reified T : Enum<T>> parseEnum(name: String, fallback: T): T =
         enumValues<T>().firstOrNull { it.name.equals(name, ignoreCase = true) } ?: fallback
 
+    private fun parsePlayEndReason(value: String): PlayEndReason =
+        PlayEndReason.entries.firstOrNull { it.name == value } ?: PlayEndReason.UNKNOWN
+
     private fun PlayEventRecord.toDto(): BackupPlayEventDto = BackupPlayEventDto(
         eventUuid = eventUuid,
         trackFingerprint = trackFingerprint,
@@ -447,7 +451,8 @@ class BackupRepositoryImpl @Inject constructor(
         trackDurationMs = trackDurationMs,
         isValidPlay = isValidPlay,
         isHiRes = isHiRes,
-        isManualSelection = isManualSelection
+        isManualSelection = isManualSelection,
+        endReason = endReason.name
     )
 
     private fun BackupPlayEventDto.toRecord(): PlayEventRecord = PlayEventRecord(
@@ -464,7 +469,8 @@ class BackupRepositoryImpl @Inject constructor(
         trackDurationMs = trackDurationMs,
         isValidPlay = isValidPlay,
         isHiRes = isHiRes,
-        isManualSelection = isManualSelection
+        isManualSelection = isManualSelection,
+        endReason = parsePlayEndReason(endReason)
     )
 
     private fun FilterRule.toDto(): BackupFilterRuleDto = BackupFilterRuleDto(

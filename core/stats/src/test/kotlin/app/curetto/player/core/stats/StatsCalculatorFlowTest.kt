@@ -33,18 +33,51 @@ class StatsCalculatorFlowTest {
             assertNull(first.topTracks.firstOrNull())
 
             nowMs = 2_000L
-            events.value = listOf(buildEvent("fp-1", uuid = "event-1"))
+            events.value = listOf(
+                buildEvent(
+                    "fp-1",
+                    uuid = "event-1",
+                    titleSnapshot = "Snapshot Title",
+                    albumNameSnapshot = "Snapshot Album",
+                    artistsSnapshot = listOf("Snapshot Artist")
+                )
+            )
             val second = awaitItem()
             assertEquals(2_000L, second.generatedAtMs)
             assertEquals(1, second.totalValidPlays)
-            assertNull(second.topTracks.single().resolvedTrack)
+            val snapshotTrack = second.topTracks.single()
+            assertNull(snapshotTrack.resolvedTrack)
+            assertEquals("Snapshot Title", snapshotTrack.title)
+            assertEquals("Snapshot Artist", snapshotTrack.artistDisplay)
+            assertEquals("Snapshot Album", snapshotTrack.albumName)
+            assertEquals("Snapshot Artist", second.topArtists.single().artistName)
+            assertEquals(0, second.topAlbums.size)
 
             nowMs = 3_000L
-            tracks.value = listOf(buildTrack(1L, fingerprint = "fp-1", semanticKey = "sem-1"))
+            tracks.value = listOf(
+                buildTrack(
+                    1L,
+                    fingerprint = "fp-1",
+                    semanticKey = "sem-1",
+                    title = "Library Title",
+                    albumKey = "album-1",
+                    albumName = "Library Album",
+                    artists = listOf("Library Artist"),
+                    albumArtists = listOf("Library Album Artist")
+                )
+            )
             val third = awaitItem()
             assertEquals(3_000L, third.generatedAtMs)
             assertEquals(1, third.totalValidPlays)
-            assertNotNull(third.topTracks.single().resolvedTrack)
+            val resolvedTrack = third.topTracks.single()
+            assertNotNull(resolvedTrack.resolvedTrack)
+            assertEquals("Library Title", resolvedTrack.title)
+            assertEquals("Library Artist", resolvedTrack.artistDisplay)
+            assertEquals("Library Album", resolvedTrack.albumName)
+            assertEquals("Library Artist", third.topArtists.single().artistName)
+            val album = third.topAlbums.single()
+            assertEquals("Library Album", album.albumName)
+            assertEquals("Library Album Artist", album.artistDisplay)
 
             cancelAndIgnoreRemainingEvents()
         }
@@ -66,7 +99,20 @@ class StatsCalculatorFlowTest {
             startedAtMs = startMs
         )
         val events = MutableStateFlow(listOf(expired))
-        val tracks = MutableStateFlow<List<TrackSummary>>(emptyList())
+        val tracks = MutableStateFlow<List<TrackSummary>>(
+            listOf(
+                buildTrack(
+                    fileId = 3L,
+                    fingerprint = "fp-later",
+                    semanticKey = "sem-later",
+                    title = "Later Library Title",
+                    albumKey = "album-later",
+                    albumName = "Later Album",
+                    artists = listOf("Later Artist"),
+                    albumArtists = listOf("Later Album Artist")
+                )
+            )
+        )
         val flow = StatsCalculator.observe(
             events = events,
             currentTracks = tracks,
@@ -95,7 +141,16 @@ class StatsCalculatorFlowTest {
             )
             val third = awaitItem()
             assertEquals(1, third.totalValidPlays)
-            assertEquals("fp-later", third.topTracks.single().trackFingerprint)
+            val laterTrack = third.topTracks.single()
+            assertEquals("fp-later", laterTrack.trackFingerprint)
+            assertEquals("Later Library Title", laterTrack.title)
+            assertEquals("Later Artist", laterTrack.artistDisplay)
+            assertEquals("Later Album", laterTrack.albumName)
+            assertEquals(3L, laterTrack.resolvedTrack?.fileId)
+            assertEquals("Later Artist", third.topArtists.single().artistName)
+            val laterAlbum = third.topAlbums.single()
+            assertEquals("Later Album", laterAlbum.albumName)
+            assertEquals("Later Album Artist", laterAlbum.artistDisplay)
             cancelAndIgnoreRemainingEvents()
         }
     }

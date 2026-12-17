@@ -125,15 +125,16 @@ object StatsCalculator {
         return aggregates.values
             .map { aggregate ->
                 val latest = aggregate.latestEvent
+                val resolved = resolution.resolve(latest)
                 RankedTrackStat(
                     trackFingerprint = latest.trackFingerprint,
                     semanticKey = latest.semanticKey,
-                    title = latest.titleSnapshot,
-                    artistDisplay = artistDisplay(latest.artistsSnapshot),
-                    albumName = latest.albumNameSnapshot,
+                    title = resolved?.title ?: latest.titleSnapshot,
+                    artistDisplay = artistDisplay(resolved?.artists ?: latest.artistsSnapshot),
+                    albumName = resolved?.albumName ?: latest.albumNameSnapshot,
                     validPlayCount = aggregate.validPlayCount,
                     totalListenedMs = aggregate.totalListenedMs,
-                    resolvedTrack = resolution.resolve(latest)
+                    resolvedTrack = resolved
                 )
             }
             .sortedWith(
@@ -153,7 +154,12 @@ object StatsCalculator {
         val aggregates = LinkedHashMap<String, ArtistAggregate>()
         for (event in validEvents) {
             val resolved = resolution.resolve(event)
-            for (artist in artistNames(event.artistsSnapshot)) {
+            val effectiveArtists = if (resolved != null && resolved.artists.isNotEmpty()) {
+                resolved.artists
+            } else {
+                event.artistsSnapshot
+            }
+            for (artist in artistNames(effectiveArtists)) {
                 val aggregate = aggregates.getOrPut(artist) {
                     ArtistAggregate(
                         latestEvent = event,
@@ -215,14 +221,20 @@ object StatsCalculator {
                 return@mapNotNull null
             }
             val latest = aggregate.latestEvent
+            val resolved = aggregate.latestResolvedTrack
+            val albumArtists = if (resolved != null) {
+                resolved.albumArtists.ifEmpty { resolved.artists }
+            } else {
+                latest.artistsSnapshot
+            }
             RankedAlbumStat(
                 albumKey = albumKey,
-                albumName = latest.albumNameSnapshot,
-                artistDisplay = artistDisplay(latest.artistsSnapshot),
+                albumName = resolved?.albumName ?: latest.albumNameSnapshot,
+                artistDisplay = artistDisplay(albumArtists),
                 distinctTracksPlayed = distinctTracksPlayed,
                 validPlayCount = aggregate.validPlayCount,
                 totalListenedMs = aggregate.totalListenedMs,
-                artworkUri = artworkUriOf(aggregate.latestResolvedTrack)
+                artworkUri = artworkUriOf(resolved)
             )
         }.sortedWith(
             compareByDescending<RankedAlbumStat> { it.totalListenedMs }

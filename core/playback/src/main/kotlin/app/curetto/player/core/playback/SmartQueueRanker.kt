@@ -1,6 +1,7 @@
 package app.curetto.player.core.playback
 
 import app.curetto.player.core.database.dao.PlaySignalProjection
+import app.curetto.player.core.model.PlayEndReason
 import app.curetto.player.core.model.TrackSummary
 import kotlin.math.exp
 import kotlin.math.pow
@@ -82,12 +83,21 @@ class SmartQueueRanker(
             if (signal.isManualSelection) {
                 weight += MANUAL_SELECTION_WEIGHT * exp(-ageDays / MANUAL_SELECTION_DECAY_DAYS)
             }
+            if (!signal.isValidPlay &&
+                parseEndReason(signal.endReason) == PlayEndReason.SKIPPED
+            ) {
+                weight -= INVALID_SKIP_PENALTY * exp(-ageDays / INVALID_SKIP_DECAY_DAYS)
+            }
             if (lastPlayedMs == null || signal.startedAtMs > lastPlayedMs) {
                 lastPlayedMs = signal.startedAtMs
             }
         }
-        return weight * cooldownMultiplier(lastPlayedMs, now)
+        val cooledWeight = weight * cooldownMultiplier(lastPlayedMs, now)
+        return cooledWeight.coerceAtLeast(MIN_WEIGHT_FLOOR)
     }
+
+    private fun parseEndReason(value: String): PlayEndReason =
+        PlayEndReason.entries.firstOrNull { it.name == value } ?: PlayEndReason.UNKNOWN
 
     private fun cooldownMultiplier(lastPlayedMs: Long?, now: Long): Double {
         if (lastPlayedMs == null) return 1.0
@@ -127,5 +137,8 @@ class SmartQueueRanker(
         const val SHORT_COOLDOWN_WINDOW_MS = 12L * 60L * 60L * 1_000L
         const val RECENT_COOLDOWN_MULTIPLIER = 0.10
         const val SHORT_COOLDOWN_MULTIPLIER = 0.45
+        const val INVALID_SKIP_PENALTY = 0.25
+        const val INVALID_SKIP_DECAY_DAYS = 14.0
+        const val MIN_WEIGHT_FLOOR = 0.05
     }
 }

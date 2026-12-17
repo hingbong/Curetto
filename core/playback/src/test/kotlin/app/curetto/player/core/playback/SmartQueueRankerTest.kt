@@ -57,13 +57,15 @@ class SmartQueueRankerTest {
         ageMs: Long,
         isValidPlay: Boolean = true,
         isManualSelection: Boolean = false,
-        semanticKey: String = "semantic-$fingerprint"
+        semanticKey: String = "semantic-$fingerprint",
+        endReason: String = "UNKNOWN"
     ): PlaySignalProjection = PlaySignalProjection(
         trackFingerprint = fingerprint,
         semanticKey = semanticKey,
         startedAtMs = nowMs - ageMs,
         isValidPlay = isValidPlay,
-        isManualSelection = isManualSelection
+        isManualSelection = isManualSelection,
+        endReason = endReason
     )
 
     private fun hours(count: Long): Long = count * 60L * 60L * 1_000L
@@ -222,6 +224,94 @@ class SmartQueueRankerTest {
         val ranked = ranker().rank(listOf(first, second), signals)
 
         assertEquals(listOf(second, first), ranked)
+    }
+
+    @Test
+    fun `invalid skipped signal lowers weight versus invalid unknown signal`() {
+        val track = track("a")
+        val unknown = ranker().weightFor(
+            track,
+            listOf(signal("a", days(3), isValidPlay = false, endReason = "UNKNOWN")),
+            nowMs
+        )
+        val skipped = ranker().weightFor(
+            track,
+            listOf(signal("a", days(3), isValidPlay = false, endReason = "SKIPPED")),
+            nowMs
+        )
+
+        assertTrue(skipped < unknown)
+    }
+
+    @Test
+    fun `many invalid skipped signals cannot push weight below floor`() {
+        val track = track("a")
+        val signals = List(50) {
+            signal("a", days(1), isValidPlay = false, endReason = "SKIPPED")
+        }
+        val weight = ranker().weightFor(track, signals, nowMs)
+
+        assertEquals(0.05, weight, 1e-9)
+        assertTrue(weight > 0.0)
+    }
+
+    @Test
+    fun `valid skipped play is not penalized`() {
+        val track = track("a")
+        val unknown = ranker().weightFor(
+            track,
+            listOf(signal("a", days(3), isValidPlay = true, endReason = "UNKNOWN")),
+            nowMs
+        )
+        val skipped = ranker().weightFor(
+            track,
+            listOf(signal("a", days(3), isValidPlay = true, endReason = "SKIPPED")),
+            nowMs
+        )
+
+        assertEquals(unknown, skipped, 1e-9)
+        assertTrue(skipped > 0.35)
+    }
+
+    @Test
+    fun `malformed end reason is treated as unknown`() {
+        val track = track("a")
+        val unknown = ranker().weightFor(
+            track,
+            listOf(signal("a", days(3), isValidPlay = false, endReason = "UNKNOWN")),
+            nowMs
+        )
+        val malformed = ranker().weightFor(
+            track,
+            listOf(signal("a", days(3), isValidPlay = false, endReason = "NOT_A_REASON")),
+            nowMs
+        )
+
+        assertEquals(unknown, malformed, 1e-9)
+    }
+
+    @Test
+    fun `blank fingerprint signal relinks through semantic key`() {
+        val semanticKey = "shared-semantic"
+        val upgraded = track("fp-flac", semanticKey = semanticKey)
+        val legacy = signal(
+            "",
+            days(2),
+            isManualSelection = true,
+            semanticKey = semanticKey
+        )
+        val current = signal(
+            "fp-flac",
+            days(2),
+            isManualSelection = true,
+            semanticKey = semanticKey
+        )
+
+        val legacyWeight = ranker().weightFor(upgraded, listOf(legacy), nowMs)
+        val currentWeight = ranker().weightFor(upgraded, listOf(current), nowMs)
+
+        assertEquals(currentWeight, legacyWeight, 1e-9)
+        assertTrue(legacyWeight > 0.35)
     }
 
     private open class FixedRandom(private val value: Double) : Random() {

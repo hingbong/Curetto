@@ -83,7 +83,7 @@ class StatsCalculatorTest {
 
         assertEquals(1, report.topArtists.size)
         val topArtist = report.topArtists.single()
-        assertEquals("Artist A", topArtist.artistName)
+        assertEquals("Artist 1", topArtist.artistName)
         assertEquals(1, topArtist.validPlayCount)
         assertEquals(60_000L, topArtist.totalListenedMs)
         assertNull(topArtist.artworkUri)
@@ -345,13 +345,55 @@ class StatsCalculatorTest {
             )
         )
         val tracks = listOf(
-            buildTrack(1L, fingerprint = "fp-s", semanticKey = "sem-s", albumKey = "album-single"),
-            buildTrack(2L, fingerprint = "fp-m1", semanticKey = "sem-m1", albumKey = "album-multi"),
-            buildTrack(3L, fingerprint = "fp-m2", semanticKey = "sem-m2", albumKey = "album-multi"),
-            buildTrack(4L, fingerprint = "fp-q1", semanticKey = "sem-q1", albumKey = "album-two"),
-            buildTrack(5L, fingerprint = "fp-q2", semanticKey = "sem-q2", albumKey = "album-two"),
-            buildTrack(6L, fingerprint = "fp-p1", semanticKey = "sem-p1", albumKey = "album-third"),
-            buildTrack(7L, fingerprint = "fp-p2", semanticKey = "sem-p2", albumKey = "album-third")
+            buildTrack(
+                1L,
+                fingerprint = "fp-s",
+                semanticKey = "sem-s",
+                albumKey = "album-single",
+                albumName = "Single Album"
+            ),
+            buildTrack(
+                2L,
+                fingerprint = "fp-m1",
+                semanticKey = "sem-m1",
+                albumKey = "album-multi",
+                albumName = "Multi Album"
+            ),
+            buildTrack(
+                3L,
+                fingerprint = "fp-m2",
+                semanticKey = "sem-m2",
+                albumKey = "album-multi",
+                albumName = "Multi Album"
+            ),
+            buildTrack(
+                4L,
+                fingerprint = "fp-q1",
+                semanticKey = "sem-q1",
+                albumKey = "album-two",
+                albumName = "Two Album"
+            ),
+            buildTrack(
+                5L,
+                fingerprint = "fp-q2",
+                semanticKey = "sem-q2",
+                albumKey = "album-two",
+                albumName = "Two Album"
+            ),
+            buildTrack(
+                6L,
+                fingerprint = "fp-p1",
+                semanticKey = "sem-p1",
+                albumKey = "album-third",
+                albumName = "Third Album"
+            ),
+            buildTrack(
+                7L,
+                fingerprint = "fp-p2",
+                semanticKey = "sem-p2",
+                albumKey = "album-third",
+                albumName = "Third Album"
+            )
         )
 
         val report = StatsCalculator.calculate(
@@ -435,7 +477,7 @@ class StatsCalculatorTest {
                 uuid = "c1",
                 semanticKey = "sem-gone",
                 titleSnapshot = "Gone Title",
-                albumKeySnapshot = "album-gone",
+                albumKeySnapshot = "album-b",
                 albumNameSnapshot = "Gone Album",
                 artistsSnapshot = listOf("Gone Artist"),
                 startedAtMs = 5_000,
@@ -447,7 +489,11 @@ class StatsCalculatorTest {
                 10L,
                 fingerprint = "fp-a",
                 semanticKey = "sem-a",
+                title = "Library Title",
                 albumKey = "album-a",
+                albumName = "Library Album",
+                artists = listOf("Library Artist"),
+                albumArtists = listOf("Library Album Artist"),
                 hasArtwork = true,
                 contentUri = "content://art/a"
             ),
@@ -455,7 +501,11 @@ class StatsCalculatorTest {
                 11L,
                 fingerprint = "fp-g",
                 semanticKey = "sem-fallback",
+                title = "Library Fallback Title",
                 albumKey = "album-b",
+                albumName = "Library Fallback Album",
+                artists = listOf("Library Fallback Artist"),
+                albumArtists = listOf("Library Fallback Album Artist"),
                 hasArtwork = true,
                 contentUri = "content://art/b"
             ),
@@ -463,7 +513,11 @@ class StatsCalculatorTest {
                 12L,
                 fingerprint = "fp-noart",
                 semanticKey = "sem-noart",
+                title = "No Art Library Title",
                 albumKey = "album-c",
+                albumName = "No Art Library Album",
+                artists = listOf("No Art Library Artist"),
+                albumArtists = emptyList(),
                 hasArtwork = false,
                 contentUri = "content://art/c"
             )
@@ -476,46 +530,93 @@ class StatsCalculatorTest {
             generatedAtMs = 0L
         )
 
-        assertEquals("Latest Title", report.topTracks[0].title)
-        assertEquals("Latest Artist, Featured", report.topTracks[0].artistDisplay)
-        assertEquals("Latest Album", report.topTracks[0].albumName)
-        assertEquals(2, report.topTracks[0].validPlayCount)
-        assertEquals(40_000L, report.topTracks[0].totalListenedMs)
-        assertEquals(10L, report.topTracks[0].resolvedTrack?.fileId)
+        val resolvedTrack = report.topTracks[0]
+        assertEquals("Library Title", resolvedTrack.title)
+        assertEquals("Library Artist", resolvedTrack.artistDisplay)
+        assertEquals("Library Album", resolvedTrack.albumName)
+        assertEquals(2, resolvedTrack.validPlayCount)
+        assertEquals(40_000L, resolvedTrack.totalListenedMs)
+        assertEquals(10L, resolvedTrack.resolvedTrack?.fileId)
+
         assertEquals(
             listOf("fp-gone", "fp-deleted", "fp-noart"),
             report.topTracks.drop(1).map { it.trackFingerprint }
         )
-        assertNull(report.topTracks[1].resolvedTrack)
-        assertEquals(11L, report.topTracks[2].resolvedTrack?.fileId)
-        assertEquals("Fallback Title", report.topTracks[2].title)
-        assertEquals(12L, report.topTracks[3].resolvedTrack?.fileId)
-        assertNull(report.topTracks[3].resolvedTrack?.takeIf { it.hasArtwork })
+        val deletedTrack = report.topTracks[1]
+        assertNull(deletedTrack.resolvedTrack)
+        assertEquals("Gone Title", deletedTrack.title)
+        assertEquals("Gone Artist", deletedTrack.artistDisplay)
+        assertEquals("Gone Album", deletedTrack.albumName)
+
+        val relinkedTrack = report.topTracks[2]
+        assertEquals(11L, relinkedTrack.resolvedTrack?.fileId)
+        assertEquals("Library Fallback Title", relinkedTrack.title)
+        assertEquals("Library Fallback Artist", relinkedTrack.artistDisplay)
+        assertEquals("Library Fallback Album", relinkedTrack.albumName)
+
+        val noArtTrack = report.topTracks[3]
+        assertEquals(12L, noArtTrack.resolvedTrack?.fileId)
+        assertEquals("No Art Library Title", noArtTrack.title)
+        assertEquals("No Art Library Artist", noArtTrack.artistDisplay)
+        assertEquals("No Art Library Album", noArtTrack.albumName)
+        assertNull(noArtTrack.resolvedTrack?.takeIf { it.hasArtwork })
 
         val artists = report.topArtists.associateBy { it.artistName }
-        val featured = artists.getValue("Featured")
-        assertEquals(2, featured.validPlayCount)
-        assertEquals(40_000L, featured.totalListenedMs)
-        assertEquals("content://art/a", featured.artworkUri)
-        assertEquals("content://art/a", artists.getValue("Latest Artist").artworkUri)
-        assertEquals("content://art/b", artists.getValue("Fallback Artist").artworkUri)
-        assertNull(artists.getValue("No Art Artist").artworkUri)
-        assertNull(artists.getValue("Gone Artist").artworkUri)
+        val libraryArtist = artists.getValue("Library Artist")
+        assertEquals(2, libraryArtist.validPlayCount)
+        assertEquals(40_000L, libraryArtist.totalListenedMs)
+        assertEquals("content://art/a", libraryArtist.artworkUri)
+        val goneArtist = artists.getValue("Gone Artist")
+        assertEquals(1, goneArtist.validPlayCount)
+        assertEquals(60_000L, goneArtist.totalListenedMs)
+        assertNull(goneArtist.artworkUri)
+        val fallbackArtist = artists.getValue("Library Fallback Artist")
+        assertEquals(1, fallbackArtist.validPlayCount)
+        assertEquals(50_000L, fallbackArtist.totalListenedMs)
+        assertEquals("content://art/b", fallbackArtist.artworkUri)
+        val noArtArtist = artists.getValue("No Art Library Artist")
+        assertEquals(1, noArtArtist.validPlayCount)
+        assertEquals(20_000L, noArtArtist.totalListenedMs)
+        assertNull(noArtArtist.artworkUri)
+        assertNull(artists["Latest Artist"])
+        assertNull(artists["Featured"])
+        assertNull(artists["Fallback Artist"])
+        assertNull(artists["No Art Artist"])
+        assertEquals(
+            listOf(
+                "Library Artist",
+                "Gone Artist",
+                "Library Fallback Artist",
+                "No Art Library Artist"
+            ),
+            report.topArtists.map { it.artistName }
+        )
 
         assertEquals(
             listOf("album-b", "album-a", "album-c"),
             report.topAlbums.map { it.albumKey }
         )
         val albumB = report.topAlbums[0]
-        assertEquals("Fallback Album", albumB.albumName)
-        assertEquals("content://art/b", albumB.artworkUri)
+        assertEquals("Gone Album", albumB.albumName)
+        assertEquals("Gone Artist", albumB.artistDisplay)
+        assertNull(albumB.artworkUri)
+        assertEquals(2, albumB.distinctTracksPlayed)
+        assertEquals(2, albumB.validPlayCount)
+        assertEquals(110_000L, albumB.totalListenedMs)
         val albumA = report.topAlbums[1]
-        assertEquals("Latest Album", albumA.albumName)
+        assertEquals("Library Album", albumA.albumName)
+        assertEquals("Library Album Artist", albumA.artistDisplay)
         assertEquals("content://art/a", albumA.artworkUri)
         assertEquals(1, albumA.distinctTracksPlayed)
+        assertEquals(2, albumA.validPlayCount)
+        assertEquals(40_000L, albumA.totalListenedMs)
         val albumC = report.topAlbums[2]
-        assertEquals("No Art Album", albumC.albumName)
+        assertEquals("No Art Library Album", albumC.albumName)
+        assertEquals("No Art Library Artist", albumC.artistDisplay)
         assertNull(albumC.artworkUri)
+        assertEquals(1, albumC.distinctTracksPlayed)
+        assertEquals(1, albumC.validPlayCount)
+        assertEquals(20_000L, albumC.totalListenedMs)
     }
 
     @Test
@@ -632,10 +733,10 @@ class StatsCalculatorTest {
                 fingerprint = "fp-mp3",
                 uuid = "mp3-1",
                 semanticKey = "sem-song",
-                titleSnapshot = "Song",
-                albumKeySnapshot = "album-1",
-                albumNameSnapshot = "Album",
-                artistsSnapshot = listOf("Artist"),
+                titleSnapshot = "Song (MP3)",
+                albumKeySnapshot = "album-old",
+                albumNameSnapshot = "Old Album",
+                artistsSnapshot = listOf("Old Artist"),
                 startedAtMs = 1_000L,
                 listenedMs = 60_000L
             ),
@@ -643,10 +744,10 @@ class StatsCalculatorTest {
                 fingerprint = "fp-flac",
                 uuid = "flac-1",
                 semanticKey = "sem-song",
-                titleSnapshot = "Song",
+                titleSnapshot = "Song (FLAC)",
                 albumKeySnapshot = "album-1",
-                albumNameSnapshot = "Album",
-                artistsSnapshot = listOf("Artist"),
+                albumNameSnapshot = "Snapshot Album",
+                artistsSnapshot = listOf("Snapshot Artist"),
                 startedAtMs = 2_000L,
                 listenedMs = 120_000L
             )
@@ -656,10 +757,13 @@ class StatsCalculatorTest {
                 fileId = 7L,
                 fingerprint = "fp-flac",
                 semanticKey = "sem-song",
-                title = "Song",
+                title = "Current Song",
                 albumKey = "album-1",
-                albumName = "Album",
-                artists = listOf("Artist")
+                albumName = "Current Album",
+                artists = listOf("Current Artist"),
+                albumArtists = listOf("Current Album Artist"),
+                hasArtwork = true,
+                contentUri = "content://art/song"
             )
         )
 
@@ -673,14 +777,26 @@ class StatsCalculatorTest {
         assertEquals(1, report.topTracks.size)
         val track = report.topTracks.single()
         assertEquals("fp-flac", track.trackFingerprint)
+        assertEquals("Current Song", track.title)
+        assertEquals("Current Artist", track.artistDisplay)
+        assertEquals("Current Album", track.albumName)
         assertEquals(2, track.validPlayCount)
         assertEquals(180_000L, track.totalListenedMs)
         assertEquals(7L, track.resolvedTrack?.fileId)
+        val artist = report.topArtists.single()
+        assertEquals("Current Artist", artist.artistName)
+        assertEquals(2, artist.validPlayCount)
+        assertEquals(180_000L, artist.totalListenedMs)
+        assertEquals("content://art/song", artist.artworkUri)
         assertEquals(1, report.topAlbums.size)
         val album = report.topAlbums.single()
         assertEquals("album-1", album.albumKey)
+        assertEquals("Current Album", album.albumName)
+        assertEquals("Current Album Artist", album.artistDisplay)
+        assertEquals("content://art/song", album.artworkUri)
         assertEquals(1, album.distinctTracksPlayed)
         assertEquals(2, album.validPlayCount)
+        assertEquals(180_000L, album.totalListenedMs)
     }
 
     @Test
@@ -690,7 +806,7 @@ class StatsCalculatorTest {
                 fingerprint = "fp-1",
                 uuid = "old-1",
                 albumKeySnapshot = "album-old",
-                albumNameSnapshot = "Compilation",
+                albumNameSnapshot = "Compilation (old folder)",
                 artistsSnapshot = listOf("Artist 1"),
                 startedAtMs = 1_000L,
                 listenedMs = 30_000L
@@ -699,7 +815,7 @@ class StatsCalculatorTest {
                 fingerprint = "fp-2",
                 uuid = "old-2",
                 albumKeySnapshot = "album-old",
-                albumNameSnapshot = "Compilation",
+                albumNameSnapshot = "Compilation (old folder)",
                 artistsSnapshot = listOf("Artist 2"),
                 startedAtMs = 2_000L,
                 listenedMs = 40_000L
@@ -708,7 +824,7 @@ class StatsCalculatorTest {
                 fingerprint = "fp-1",
                 uuid = "new-1",
                 albumKeySnapshot = "album-new",
-                albumNameSnapshot = "Compilation",
+                albumNameSnapshot = "Compilation (snapshot)",
                 artistsSnapshot = listOf("Artist 1"),
                 startedAtMs = 3_000L,
                 listenedMs = 50_000L
@@ -722,7 +838,8 @@ class StatsCalculatorTest {
                 title = "Track 1",
                 albumKey = "album-new",
                 albumName = "Compilation",
-                artists = listOf("Artist 1")
+                artists = listOf("Artist 1"),
+                albumArtists = listOf("Compilation Album Artist")
             ),
             buildTrack(
                 fileId = 2L,
@@ -731,7 +848,8 @@ class StatsCalculatorTest {
                 title = "Track 2",
                 albumKey = "album-new",
                 albumName = "Compilation",
-                artists = listOf("Artist 2")
+                artists = listOf("Artist 2"),
+                albumArtists = listOf("Compilation Album Artist")
             )
         )
 
@@ -745,9 +863,17 @@ class StatsCalculatorTest {
         assertEquals(listOf("album-new"), report.topAlbums.map { it.albumKey })
         val album = report.topAlbums.single()
         assertEquals("Compilation", album.albumName)
-        assertEquals("Artist 1", album.artistDisplay)
+        assertEquals("Compilation Album Artist", album.artistDisplay)
         assertEquals(2, album.distinctTracksPlayed)
         assertEquals(3, album.validPlayCount)
         assertEquals(120_000L, album.totalListenedMs)
+        assertEquals(
+            listOf("fp-1", "fp-2"),
+            report.topTracks.map { it.trackFingerprint }
+        )
+        assertEquals(
+            listOf("Track 1", "Track 2"),
+            report.topTracks.map { it.title }
+        )
     }
 }

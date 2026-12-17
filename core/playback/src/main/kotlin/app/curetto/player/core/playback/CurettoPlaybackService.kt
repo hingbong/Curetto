@@ -17,6 +17,7 @@ import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
+import app.curetto.player.core.model.PlayEndReason
 import app.curetto.player.core.model.PlayEventRecord
 import app.curetto.player.core.model.PreferencesRepository
 import app.curetto.player.core.model.StatsRepository
@@ -74,7 +75,8 @@ class CurettoPlaybackService : MediaLibraryService() {
             pendingManualSelection = false
             playEventTracker.onTrackChanged(
                 mediaItem?.toPlaybackTrackSnapshot(),
-                isManualSelection = manualSelection
+                isManualSelection = manualSelection,
+                previousEndReason = endReasonForTransition(reason)
             )
             if (isNaturalTransition(reason)) {
                 if (sleepTimerCoordinator.consumeStopAfterCurrentTrack()) {
@@ -89,10 +91,10 @@ class CurettoPlaybackService : MediaLibraryService() {
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (playbackState == Player.STATE_ENDED) {
-                playEventTracker.onPlaybackStopped()
+                playEventTracker.onPlaybackStopped(PlayEndReason.COMPLETED)
                 sleepTimerCoordinator.consumeStopAfterCurrentTrack()
             } else if (playbackState == Player.STATE_IDLE) {
-                playEventTracker.onPlaybackStopped()
+                playEventTracker.onPlaybackStopped(PlayEndReason.STOPPED)
             }
         }
 
@@ -263,6 +265,14 @@ class CurettoPlaybackService : MediaLibraryService() {
     private fun isNaturalTransition(reason: Int): Boolean =
         reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
             reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+
+    private fun endReasonForTransition(reason: Int): PlayEndReason = when (reason) {
+        Player.MEDIA_ITEM_TRANSITION_REASON_AUTO,
+        Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT -> PlayEndReason.COMPLETED
+        Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> PlayEndReason.SKIPPED
+        Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED -> PlayEndReason.REPLACED
+        else -> PlayEndReason.UNKNOWN
+    }
 
     private companion object {
         const val TAG = "CurettoPlayback"

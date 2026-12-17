@@ -12,7 +12,21 @@ data class PlaySignalProjection(
     val semanticKey: String,
     val startedAtMs: Long,
     val isValidPlay: Boolean,
-    val isManualSelection: Boolean
+    val isManualSelection: Boolean,
+    val endReason: String
+)
+
+data class PlayEventStatsProjection(
+    val trackFingerprint: String,
+    val semanticKey: String,
+    val titleSnapshot: String,
+    val albumKeySnapshot: String,
+    val albumNameSnapshot: String,
+    val artistsSnapshotJson: String,
+    val startedAtMs: Long,
+    val hourOfDay: Int,
+    val listenedMs: Long,
+    val isHiRes: Boolean
 )
 
 @Dao
@@ -47,6 +61,32 @@ interface PlayEventDao {
     )
     fun observeValidBetween(startMs: Long, endMs: Long): Flow<List<PlayEventEntity>>
 
+    @Query(
+        "SELECT trackFingerprint, semanticKey, titleSnapshot, albumKeySnapshot, " +
+            "albumNameSnapshot, artistsSnapshotJson, startedAtMs, hourOfDay, listenedMs, isHiRes " +
+            "FROM play_events WHERE isValidPlay = 1 ORDER BY startedAtMs ASC"
+    )
+    fun observeAllValidStats(): Flow<List<PlayEventStatsProjection>>
+
+    @Query(
+        "SELECT trackFingerprint, semanticKey, titleSnapshot, albumKeySnapshot, " +
+            "albumNameSnapshot, artistsSnapshotJson, startedAtMs, hourOfDay, listenedMs, isHiRes " +
+            "FROM play_events WHERE isValidPlay = 1 AND startedAtMs >= :startMs " +
+            "ORDER BY startedAtMs ASC"
+    )
+    fun observeValidStatsFrom(startMs: Long): Flow<List<PlayEventStatsProjection>>
+
+    @Query(
+        "SELECT trackFingerprint, semanticKey, titleSnapshot, albumKeySnapshot, " +
+            "albumNameSnapshot, artistsSnapshotJson, startedAtMs, hourOfDay, listenedMs, isHiRes " +
+            "FROM play_events WHERE isValidPlay = 1 AND startedAtMs >= :startMs " +
+            "AND startedAtMs < :endMs ORDER BY startedAtMs ASC"
+    )
+    fun observeValidStatsBetween(
+        startMs: Long,
+        endMs: Long
+    ): Flow<List<PlayEventStatsProjection>>
+
     @Query("SELECT * FROM play_events ORDER BY startedAtMs ASC")
     suspend fun getAll(): List<PlayEventEntity>
 
@@ -57,8 +97,15 @@ interface PlayEventDao {
     suspend fun getByUuid(eventUuid: String): PlayEventEntity?
 
     @Query(
-        "SELECT trackFingerprint, semanticKey, startedAtMs, isValidPlay, isManualSelection " +
+        "SELECT trackFingerprint, semanticKey, startedAtMs, isValidPlay, isManualSelection, " +
+            "endReason " +
             "FROM play_events"
     )
     suspend fun getSmartPickSignals(): List<PlaySignalProjection>
+
+    @Query(
+        "DELETE FROM play_events WHERE isValidPlay = 0 AND isManualSelection = 0 " +
+            "AND startedAtMs < :cutoffMs"
+    )
+    suspend fun pruneExpiredTransientEvents(cutoffMs: Long): Int
 }
