@@ -115,11 +115,9 @@ import app.curetto.player.core.model.RepeatMode
 import app.curetto.player.core.model.TrackDetail
 import app.curetto.player.core.model.TrackSummary
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Full-screen now playing destination. It owns [NowPlayingViewModel], derives cover colors through
@@ -624,6 +622,7 @@ private fun rememberCollapseDragState(
     val bounds = remember { CollapseDragBounds() }
     var isCollapsing by remember { mutableStateOf(false) }
     val currentOnCollapse by rememberUpdatedState(onCollapse)
+    val currentIsPresented by rememberUpdatedState(isPresented)
     val lifecycleOwner = LocalLifecycleOwner.current
     val lifecycleState by lifecycleOwner.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
     val density = LocalDensity.current
@@ -645,82 +644,78 @@ private fun rememberCollapseDragState(
         }
     }
 
-    val modifier = if (!enabled || !isPresented || isCollapsing) {
+    val modifier = if (!enabled) {
         Modifier
     } else {
         Modifier.pointerInput(collapseThreshold, flingThreshold, touchSlop) {
             coroutineScope {
-                try {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(
-                            requireUnconsumed = false,
-                            pass = PointerEventPass.Initial
-                        )
-                        if (!bounds.contains(down.position)) return@awaitEachGesture
-                        var dragging = false
-                        var lastY = down.position.y
-                        var lastTime = down.uptimeMillis
-                        var dragOffset = 0f
-                        var velocityY = 0f
-
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                if (change.uptimeMillis - lastTime > 100L) velocityY = 0f
-                                break
-                            }
-                            val dy = change.position.y - lastY
-                            val dt = change.uptimeMillis - lastTime
-                            if (!dragging) {
-                                if (change.isConsumed) break
-                                val totalDy = change.position.y - down.position.y
-                                if (totalDy < -touchSlop) break
-                                if (totalDy > touchSlop) {
-                                    if (scrollState.value > 0) break
-                                    dragging = true
-                                    dragOffset = offset.value
-                                }
-                            }
-                            if (dragging) {
-                                change.consume()
-                                dragOffset = (dragOffset + dy).coerceAtLeast(0f)
-                                launch(start = CoroutineStart.UNDISPATCHED) {
-                                    offset.snapTo(dragOffset)
-                                }
-                                if (dt > 0L) {
-                                    val instantVelocity = dy * 1000f / dt
-                                    velocityY = if (velocityY == 0f) {
-                                        instantVelocity
-                                    } else {
-                                        velocityY * 0.6f + instantVelocity * 0.4f
-                                    }
-                                }
-                            }
-                            lastY = change.position.y
-                            lastTime = change.uptimeMillis
-                        }
-
-                        if (dragging) {
-                            if (dragOffset >= collapseThreshold || velocityY >= flingThreshold) {
-                                isCollapsing = true
-                                currentOnCollapse()
-                            } else {
-                                launch {
-                                    offset.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = spring(
-                                            dampingRatio = Spring.DampingRatioNoBouncy,
-                                            stiffness = Spring.StiffnessMediumLow
-                                        )
-                                    )
-                                }
-                            }
-                        }
+                awaitEachGesture {
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                        pass = PointerEventPass.Initial
+                    )
+                    if (!currentIsPresented || isCollapsing || !bounds.contains(down.position)) {
+                        return@awaitEachGesture
                     }
-                } finally {
-                    withContext(NonCancellable) {
-                        offset.snapTo(0f)
+                    var dragging = false
+                    var lastY = down.position.y
+                    var lastTime = down.uptimeMillis
+                    var dragOffset = 0f
+                    var velocityY = 0f
+
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if (change.uptimeMillis - lastTime > 100L) velocityY = 0f
+                            break
+                        }
+                        val dy = change.position.y - lastY
+                        val dt = change.uptimeMillis - lastTime
+                        if (!dragging) {
+                            if (change.isConsumed) break
+                            val totalDy = change.position.y - down.position.y
+                            if (totalDy < -touchSlop) break
+                            if (totalDy > touchSlop) {
+                                if (scrollState.value > 0) break
+                                dragging = true
+                                dragOffset = offset.value
+                            }
+                        }
+                        if (dragging) {
+                            change.consume()
+                            dragOffset = (dragOffset + dy).coerceAtLeast(0f)
+                            launch(start = CoroutineStart.UNDISPATCHED) {
+                                offset.snapTo(dragOffset)
+                            }
+                            if (dt > 0L) {
+                                val instantVelocity = dy * 1000f / dt
+                                velocityY = if (velocityY == 0f) {
+                                    instantVelocity
+                                } else {
+                                    velocityY * 0.6f + instantVelocity * 0.4f
+                                }
+                            }
+                        }
+                        lastY = change.position.y
+                        lastTime = change.uptimeMillis
+                    }
+
+                    if (dragging) {
+                        if (dragOffset >= collapseThreshold || velocityY >= flingThreshold) {
+                            isCollapsing = true
+                            currentOnCollapse()
+                        } else {
+                            launch {
+                                offset.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    )
+                                )
+                            }
+                        }
                     }
                 }
             }
