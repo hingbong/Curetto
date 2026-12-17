@@ -144,7 +144,7 @@ internal suspend fun writeBackupJson(
     writer.write(",\"playEvents\":[")
     var first = true
     writePlayEvents { event ->
-        if (!first) writer.write(',')
+        if (!first) writer.write(",")
         first = false
         writer.write(json.encodeToString(BackupPlayEventDto.serializer(), event))
     }
