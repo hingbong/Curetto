@@ -6,6 +6,25 @@ plugins {
 
 fun readEnv(name: String): String? = System.getenv(name)?.takeIf { it.isNotBlank() }
 
+fun stringLiteral(value: String): String = buildString {
+    append('"')
+    value.forEach { char ->
+        when (char) {
+            '\\' -> append("\\\\")
+            '"' -> append("\\\"")
+            '\n' -> append("\\n")
+            '\r' -> append("\\r")
+            '\t' -> append("\\t")
+            else -> if (char < ' ') append("\\u%04x".format(char.code)) else append(char)
+        }
+    }
+    append('"')
+}
+
+val gitShortHash = rootProject.extra["curettoGitShortHash"] as String
+val gitCommitTime = rootProject.extra["curettoGitCommitTime"] as String
+val buildTime = rootProject.extra["curettoBuildTime"] as String
+
 val releaseKeystoreFile = (readEnv("CURETTO_KEYSTORE_PATH") ?: readEnv("APK_SIGN_KEYSTORE_PATH"))
     ?.let { file(it) }
 val releaseKeystorePassword =
@@ -32,6 +51,9 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "1.0.0"
+        buildConfigField("String", "GIT_SHORT_HASH", stringLiteral(gitShortHash))
+        buildConfigField("String", "GIT_COMMIT_TIME", stringLiteral(gitCommitTime))
+        buildConfigField("String", "BUILD_TIME", stringLiteral(buildTime))
     }
 
     compileOptions {
@@ -40,6 +62,7 @@ android {
     }
 
     buildFeatures {
+        buildConfig = true
         compose = true
     }
 

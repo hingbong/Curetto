@@ -56,6 +56,7 @@ import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.curetto.mcpbridge.BuildConfig
 import app.curetto.mcpbridge.R
 import app.curetto.mcpbridge.data.BridgeLogEntry
 import app.curetto.mcpbridge.data.BridgePreferences
@@ -259,7 +260,43 @@ fun BridgeScreen(modifier: Modifier = Modifier) {
                     LogRow(entry)
                 }
             }
+            item { BuildInfoFooter() }
         }
+    }
+}
+
+@Composable
+private fun BuildInfoFooter() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = stringResource(
+                R.string.bridge_build_commit,
+                BuildConfig.GIT_SHORT_HASH
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = stringResource(
+                R.string.bridge_build_commit_time,
+                BuildConfig.GIT_COMMIT_TIME
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = stringResource(
+                R.string.bridge_build_time,
+                BuildConfig.BUILD_TIME
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

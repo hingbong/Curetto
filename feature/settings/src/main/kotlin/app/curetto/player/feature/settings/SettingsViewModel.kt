@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.curetto.player.core.designsystem.text.UiText
+import app.curetto.player.core.model.AppBuildInfo
 import app.curetto.player.core.model.AppLanguage
 import app.curetto.player.core.model.AppLanguageGateway
 import app.curetto.player.core.model.ArtworkColorMode
@@ -43,7 +44,8 @@ class SettingsViewModel @Inject constructor(
     private val filterRepository: FilterRepository,
     private val backupRepository: BackupRepository,
     private val libraryRepository: LibraryRepository,
-    private val appLanguageGateway: AppLanguageGateway
+    private val appLanguageGateway: AppLanguageGateway,
+    val buildInfo: AppBuildInfo
 ) : ViewModel() {
 
     val preferences: StateFlow<UserPreferences> = preferencesRepository.observePreferences()

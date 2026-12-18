@@ -66,4 +66,7 @@
     <string name="ipc_error_not_ready">Curetto 主应用未就绪</string>
     <string name="ipc_error_no_response_method">Curetto 主应用未响应 %1$s</string>
     <string name="ipc_error_empty_result">Curetto 主应用返回为空（%1$s）</string>
+    <string name="bridge_build_commit">提交哈希：%1$s</string>
+    <string name="bridge_build_commit_time">提交时间：%1$s</string>
+    <string name="bridge_build_time">构建时间：%1$s</string>
 </resources>

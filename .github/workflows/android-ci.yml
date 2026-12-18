@@ -33,6 +33,13 @@ jobs:
           # instead of a persisted repo-wide credential.
           persist-credentials: false
 
+      - name: Record build metadata
+        run: |
+          set -euo pipefail
+          echo "CURETTO_BUILD_TIME=$(date -u +"%Y-%m-%d %H:%M:%S UTC")" >> "$GITHUB_ENV"
+          echo "CURETTO_GIT_SHORT_HASH=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_ENV"
+          echo "CURETTO_GIT_COMMIT_TIME=$(git show -s --format=%ct HEAD)" >> "$GITHUB_ENV"
+
       - name: Set up JDK 21
         uses: actions/setup-java@v6.3.0
         with:

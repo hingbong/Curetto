@@ -68,6 +68,7 @@ import app.curetto.player.core.designsystem.component.SectionHeader
 import app.curetto.player.core.designsystem.text.UiText
 import app.curetto.player.core.designsystem.text.asString
 import app.curetto.player.core.designsystem.text.resolve
+import app.curetto.player.core.model.AppBuildInfo
 import app.curetto.player.core.model.AppLanguage
 import app.curetto.player.core.model.ArtworkColorMode
 import app.curetto.player.core.model.FilterRule
@@ -206,6 +207,7 @@ fun SettingsScreen(onOpenFilterAudit: () -> Unit, modifier: Modifier = Modifier)
                     onImport = { importPicker.launch(IMPORT_MIME_TYPES) }
                 )
             }
+            item { BuildInfoFooter(buildInfo = viewModel.buildInfo) }
         }
     }
 
@@ -1093,6 +1095,32 @@ private fun BackupSection(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun BuildInfoFooter(buildInfo: AppBuildInfo) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.settings_build_commit, buildInfo.gitShortHash),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = stringResource(R.string.settings_build_commit_time, buildInfo.commitTime),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = stringResource(R.string.settings_build_time, buildInfo.buildTime),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

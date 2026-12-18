@@ -34,6 +34,7 @@ class CurettoApplicationConventionPlugin : Plugin<Project> {
                 }
 
                 buildFeatures {
+                    buildConfig = true
                     compose = true
                 }
 

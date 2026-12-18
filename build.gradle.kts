@@ -1,3 +1,8 @@
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import org.gradle.api.provider.ProviderFactory
+
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
@@ -13,6 +18,51 @@ plugins {
     alias(libs.plugins.curetto.android.compose) apply false
     alias(libs.plugins.curetto.android.hilt) apply false
 }
+
+val buildTimeFormatter: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss 'UTC'").withZone(ZoneOffset.UTC)
+
+fun envOrProperty(providers: ProviderFactory, name: String): String? =
+    providers.environmentVariable(name).orNull?.trim()?.takeIf { it.isNotEmpty() }
+        ?: providers.gradleProperty(name).orNull?.trim()?.takeIf { it.isNotEmpty() }
+
+fun gitOutput(providers: ProviderFactory, vararg args: String): String? = runCatching {
+    val output = providers.exec {
+        commandLine("git", *args)
+        isIgnoreExitValue = true
+    }
+    val exitValue = output.result.get().exitValue
+    output.standardOutput.asText.get().trim().takeIf { exitValue == 0 && it.isNotEmpty() }
+}.getOrNull()
+
+fun formatEpochSeconds(raw: String?): String? {
+    val value = raw?.trim()?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) } ?: return null
+    val epochSeconds = value.toLongOrNull() ?: return null
+    return buildTimeFormatter.format(Instant.ofEpochSecond(epochSeconds))
+}
+
+fun resolveCommitTime(raw: String?): String? {
+    if (raw == null) return null
+    return if (raw.all(Char::isDigit)) formatEpochSeconds(raw) ?: "unknown" else raw
+}
+
+val gitShortHash: String =
+    envOrProperty(providers, "CURETTO_GIT_SHORT_HASH")
+        ?: gitOutput(providers, "rev-parse", "--short=7", "HEAD")
+        ?: "unknown"
+
+val gitCommitTime: String =
+    resolveCommitTime(envOrProperty(providers, "CURETTO_GIT_COMMIT_TIME"))
+        ?: formatEpochSeconds(gitOutput(providers, "show", "-s", "--format=%ct", "HEAD"))
+        ?: "unknown"
+
+val buildTime: String =
+    envOrProperty(providers, "CURETTO_BUILD_TIME")
+        ?: buildTimeFormatter.format(Instant.now())
+
+rootProject.extra["curettoGitShortHash"] = gitShortHash
+rootProject.extra["curettoGitCommitTime"] = gitCommitTime
+rootProject.extra["curettoBuildTime"] = buildTime
 
 spotless {
     kotlin {

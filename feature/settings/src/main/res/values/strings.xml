@@ -131,4 +131,7 @@
     <string name="import_result_merged_playlists">Merged playlists</string>
     <string name="import_result_imported_rules">Imported filter rules</string>
     <string name="import_result_relinked_tracks">Relinked local tracks</string>
+    <string name="settings_build_commit">Commit hash: %1$s</string>
+    <string name="settings_build_commit_time">Commit time: %1$s</string>
+    <string name="settings_build_time">Build time: %1$s</string>
 </resources>

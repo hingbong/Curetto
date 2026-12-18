@@ -67,4 +67,7 @@
     <string name="ipc_error_not_ready">Curetto main app is not ready</string>
     <string name="ipc_error_no_response_method">Curetto main app did not respond to %1$s</string>
     <string name="ipc_error_empty_result">Curetto main app returned an empty result (%1$s)</string>
+    <string name="bridge_build_commit">Commit hash: %1$s</string>
+    <string name="bridge_build_commit_time">Commit time: %1$s</string>
+    <string name="bridge_build_time">Build time: %1$s</string>
 </resources>
