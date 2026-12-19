@@ -282,7 +282,7 @@ class LibraryRepositoryImpl @Inject constructor(
                     albumName = row.albumName
                 )
                 if (key != previousKey) {
-                    starts[key] = trackOffset + headerCount
+                    starts.putIfAbsent(key, trackOffset + headerCount)
                     headerCount++
                     previousKey = key
                 }
