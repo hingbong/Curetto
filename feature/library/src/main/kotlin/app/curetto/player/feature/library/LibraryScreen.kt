@@ -434,8 +434,8 @@ private fun EmptyLibraryCard(
     Card(modifier = modifier) {
         Column(
             modifier = Modifier
-                .padding(20.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Icon(
