@@ -13,7 +13,9 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Process-wide sleep timer shared by the playback service and [PlayerGatewayImpl].
@@ -89,7 +91,13 @@ class SleepTimerCoordinator {
                 return
             }
             _state.value = SleepTimerState(isActive = true, remainingMs = remainingMs)
-            delay(minOf(remainingMs, TICK_INTERVAL_MS))
+            if (_state.subscriptionCount.value > 0) {
+                delay(minOf(remainingMs, TICK_INTERVAL_MS))
+            } else {
+                withTimeoutOrNull(remainingMs) {
+                    _state.subscriptionCount.first { count -> count > 0 }
+                }
+            }
         }
     }
 

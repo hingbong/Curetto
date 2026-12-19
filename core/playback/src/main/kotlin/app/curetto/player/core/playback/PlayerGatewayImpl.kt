@@ -91,8 +91,7 @@ class PlayerGatewayImpl @Inject constructor(
         override fun onEvents(player: Player, events: Player.Events) {
             val controller = currentController ?: return
             if (player !== controller) return
-            val queueChanged = events.contains(Player.EVENT_TIMELINE_CHANGED) ||
-                events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)
+            val queueChanged = events.contains(Player.EVENT_TIMELINE_CHANGED)
             refreshState(controller, rebuildQueue = queueChanged)
         }
     }
