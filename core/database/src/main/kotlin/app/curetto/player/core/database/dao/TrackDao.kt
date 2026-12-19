@@ -198,6 +198,15 @@ interface TrackDao {
     )
     suspend fun getAllTracksPaged(limit: Int, offset: Int): List<TrackEntity>
 
+    @Query("SELECT COUNT(*) FROM tracks WHERE " + VISIBLE_TRACK_FILTER)
+    suspend fun countVisibleTracks(): Int
+
+    @Query(
+        "SELECT * FROM tracks WHERE " + VISIBLE_TRACK_FILTER +
+            " ORDER BY title COLLATE NOCASE, fileId LIMIT :limit OFFSET :offset"
+    )
+    suspend fun getVisibleTracksPaged(limit: Int, offset: Int): List<TrackEntity>
+
     @Query(
         "SELECT * FROM tracks WHERE (isExcluded = 0 OR isForceIncluded = 1) " +
             "AND (title COLLATE NOCASE LIKE '%' || :query || '%' ESCAPE '\\' " +

@@ -83,11 +83,16 @@ class SortKeyBridgeProvider : ContentProvider() {
             trackDao.countMissingVisibleSortKeys()
         }
         val tracks = when {
-            includeAlreadySorted -> trackDao.getAllTracksPaged(limit, offset)
+            includeAlreadySorted && includeExcluded -> trackDao.getAllTracksPaged(limit, offset)
+            includeAlreadySorted -> trackDao.getVisibleTracksPaged(limit, offset)
             includeExcluded -> trackDao.getMissingSortKeyTracks(limit, offset)
             else -> trackDao.getMissingVisibleSortKeyTracks(limit, offset)
         }
-        val totalCount = if (includeAlreadySorted) trackDao.countAllTracks() else totalMissing
+        val totalCount = when {
+            includeAlreadySorted && includeExcluded -> trackDao.countAllTracks()
+            includeAlreadySorted -> trackDao.countVisibleTracks()
+            else -> totalMissing
+        }
         return buildJsonObject {
             put("totalMissing", totalMissing)
             put("totalCount", totalCount)
