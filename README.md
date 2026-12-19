@@ -80,8 +80,10 @@ artist grids use `GridCells.Adaptive` sized from the user's `GridDensity` prefer
   zero-dependency `SafeCharsetDecoder` (BOM, strict UTF-8, Windows-31J, GB18030,
   ISO-8859-1 fallback). The main app manifest never requests `INTERNET`; only
   `:bridge-app` declares it.
-- `:bridge-app` binds its HTTP MCP server strictly to `127.0.0.1:38420`, requires a
-  per-install Bearer token, calls the main app through the signature-protected
+- `:bridge-app` binds its HTTP MCP server strictly to `127.0.0.1:38420`, speaks MCP
+  2026-07-28 (`server/discover`, per-request `_meta`, and the
+  `MCP-Protocol-Version`/`Mcp-Method`/`Mcp-Name` headers), requires a per-install
+  Bearer token, calls the main app through the signature-protected
   `content://app.curetto.player.sortkey` provider, presents a console UI, and stops
   its dataSync foreground service after 10 idle minutes or from the notification
   stop action.

@@ -30,7 +30,8 @@ import kotlinx.serialization.json.put
  * - `POST /mcp` enforces:
  *   - Loopback-only `Host` and (if present) `Origin` headers for DNS rebinding protection.
  *   - Constant-time `Authorization: Bearer <token>` validation.
- *   - Required `Mcp-Method` header (and `Mcp-Name` for `tools/call`).
+ *   - Required `MCP-Protocol-Version`, `Mcp-Method`, and (for `tools/call`) `Mcp-Name`
+ *     headers, validated against the JSON-RPC body by [McpDispatcher].
  *   - UTF-8 body up to 2 MB framed with `Content-Length` or `Transfer-Encoding: chunked`.
  */
 class LoopbackHttpServer(
@@ -170,16 +171,9 @@ class LoopbackHttpServer(
             )
             return
         }
-        val mcpMethod = headers[HEADER_MCP_METHOD]?.trim().orEmpty()
-        if (mcpMethod.isEmpty()) {
-            writeResponse(output, 400, errorJson("missing_mcp_method_header"))
-            return
-        }
+        val mcpMethod = headers[HEADER_MCP_METHOD]?.trim()?.takeIf { it.isNotEmpty() }
         val mcpName = headers[HEADER_MCP_NAME]?.trim()?.takeIf { it.isNotEmpty() }
-        if (mcpMethod == McpDispatcher.METHOD_TOOLS_CALL && mcpName == null) {
-            writeResponse(output, 400, errorJson("missing_mcp_name_header"))
-            return
-        }
+        val protocolVersion = headers[HEADER_MCP_PROTOCOL_VERSION]?.trim()
         val bodyBytes = when (val readResult = readRequestBody(input, headers)) {
             is BodyReadResult.Ok -> readResult.bytes
             BodyReadResult.TooLarge -> {
@@ -195,16 +189,19 @@ class LoopbackHttpServer(
                 return
             }
         }
-        onValidMcpRequest()
         val body = String(bodyBytes, StandardCharsets.UTF_8)
         val response = try {
             dispatcher.handle(
                 body = body,
                 mcpMethodHeader = mcpMethod,
-                mcpNameHeader = mcpName
+                mcpNameHeader = mcpName,
+                protocolVersionHeader = protocolVersion
             )
         } catch (e: Exception) {
             McpDispatchResponse(statusCode = 500, body = errorJson("internal_error"))
+        }
+        if (response.statusCode == 200 || response.statusCode == 202) {
+            onValidMcpRequest()
         }
         writeResponse(
             output = output,
@@ -412,6 +409,7 @@ class LoopbackHttpServer(
         const val HEADER_AUTHORIZATION = "authorization"
         const val HEADER_HOST = "host"
         const val HEADER_ORIGIN = "origin"
+        const val HEADER_MCP_PROTOCOL_VERSION = "mcp-protocol-version"
         const val HEADER_MCP_METHOD = "mcp-method"
         const val HEADER_MCP_NAME = "mcp-name"
         const val HEADER_CONTENT_LENGTH = "content-length"

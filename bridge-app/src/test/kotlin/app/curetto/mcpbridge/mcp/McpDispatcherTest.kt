@@ -4,10 +4,13 @@ import app.curetto.mcpbridge.data.McpLogBus
 import app.curetto.mcpbridge.data.SortKeyIpcGateway
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,109 +40,196 @@ class McpDispatcherTest {
     fun parsesInvalidJsonAsParseError() {
         val response = dispatcher.handle("not valid json")
 
-        assertEquals(200, response.statusCode)
+        assertEquals(400, response.statusCode)
         assertEquals(-32700, errorCode(response))
     }
 
     @Test
-    fun rejectsInvalidRequestsBatchesInitializeAndUnknownMethods() {
+    fun rejectsInvalidRequestsBatchesInitializePingAndUnknownMethods() {
         val wrongVersion = dispatcher.handle(
-            """{"jsonrpc":"1.0","id":1,"method":"ping"}"""
+            """{"jsonrpc":"1.0","id":1,"method":"tools/list","params":{}}"""
         )
-        assertEquals(200, wrongVersion.statusCode)
+        assertEquals(400, wrongVersion.statusCode)
         assertEquals(-32600, errorCode(wrongVersion))
 
-        val emptyMethod = dispatcher.handle(
-            """{"jsonrpc":"2.0","id":2,"method":""}"""
-        )
+        val emptyMethod = dispatcher.handle("""{"jsonrpc":"2.0","id":2,"method":""}""")
+        assertEquals(400, emptyMethod.statusCode)
         assertEquals(-32600, errorCode(emptyMethod))
 
-        val batch = dispatcher.handle(
-            """[{"jsonrpc":"2.0","id":1,"method":"ping"}]"""
-        )
+        val batch = dispatcher.handle("""[{"jsonrpc":"2.0","id":1,"method":"tools/list"}]""")
+        assertEquals(400, batch.statusCode)
         assertEquals(-32600, errorCode(batch))
 
-        val retiredInitialize = dispatcher.handle(
-            """{"jsonrpc":"2.0","id":3,"method":"initialize","params":{}}"""
+        val retiredInitialize = request(
+            id = 3,
+            method = "initialize",
+            params = paramsWithMeta()
         )
+        assertEquals(404, retiredInitialize.statusCode)
         assertEquals(-32601, errorCode(retiredInitialize))
 
-        val unknownMethod = dispatcher.handle(
-            """{"jsonrpc":"2.0","id":4,"method":"unknown_method"}"""
+        val removedPing = request(
+            id = 4,
+            method = "ping",
+            params = paramsWithMeta()
         )
+        assertEquals(404, removedPing.statusCode)
+        assertEquals(-32601, errorCode(removedPing))
+
+        val unknownMethod = request(
+            id = 5,
+            method = "unknown_method",
+            params = paramsWithMeta()
+        )
+        assertEquals(404, unknownMethod.statusCode)
         assertEquals(-32601, errorCode(unknownMethod))
     }
 
     @Test
-    fun validatesMetaProtocolVersionAndRoutingHeaders() {
-        val badVersion = dispatcher.handle(
-            """{"jsonrpc":"2.0","id":1,"method":"ping",""" +
-                """"params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2025-03-26"}}}"""
+    fun validatesProtocolVersionAndRoutingHeaders() {
+        val missingProtocolHeader = request(
+            id = 1,
+            method = McpDispatcher.METHOD_TOOLS_LIST,
+            params = paramsWithMeta(),
+            protocolHeader = null
         )
-        assertEquals(-32602, errorCode(badVersion))
+        assertEquals(400, missingProtocolHeader.statusCode)
+        assertEquals(-32020, errorCode(missingProtocolHeader))
 
-        val goodVersion = dispatcher.handle(
-            body = """{"jsonrpc":"2.0","id":2,"method":"ping",""" +
-                """"params":{"_meta":{""" +
-                """"io.modelcontextprotocol/protocolVersion":"2026-07-28",""" +
-                """"io.modelcontextprotocol/clientCapabilities":{}}}}""",
-            mcpMethodHeader = "ping"
+        val mismatchedProtocolHeader = request(
+            id = 2,
+            method = McpDispatcher.METHOD_TOOLS_LIST,
+            params = paramsWithMeta(),
+            protocolHeader = "2025-03-26"
         )
-        assertTrue(bodyOf(goodVersion)["result"]!!.jsonObject.isEmpty())
+        assertEquals(400, mismatchedProtocolHeader.statusCode)
+        assertEquals(-32020, errorCode(mismatchedProtocolHeader))
 
-        val mismatchedMethod = dispatcher.handle(
-            body = """{"jsonrpc":"2.0","id":3,"method":"ping"}""",
-            mcpMethodHeader = "tools/list"
+        val unsupportedVersion = request(
+            id = 3,
+            method = McpDispatcher.METHOD_TOOLS_LIST,
+            params = paramsWithMeta(meta = requestMeta(protocolVersion = "2025-03-26")),
+            protocolHeader = "2025-03-26"
         )
-        assertEquals(-32600, errorCode(mismatchedMethod))
+        assertEquals(400, unsupportedVersion.statusCode)
+        assertEquals(-32022, errorCode(unsupportedVersion))
+        val unsupportedError = bodyOf(unsupportedVersion)["error"]!!.jsonObject
+        val data = unsupportedError["data"]!!.jsonObject
+        assertEquals(
+            listOf(McpDispatcher.PROTOCOL_VERSION),
+            data["supported"]!!.jsonArray.map { it.jsonPrimitive.content }
+        )
+        assertEquals("2025-03-26", data["requested"]!!.jsonPrimitive.content)
 
-        val mismatchedToolName = dispatcher.handle(
-            body = """{"jsonrpc":"2.0","id":4,"method":"tools/call",""" +
-                """"params":{"name":"search_tracks","arguments":{"query":"abc"}}}""",
-            mcpMethodHeader = "tools/call",
-            mcpNameHeader = "get_missing_sort_keys"
+        val missingMethodHeader = request(
+            id = 4,
+            method = McpDispatcher.METHOD_TOOLS_LIST,
+            params = paramsWithMeta(),
+            methodHeader = null
         )
-        assertEquals(-32600, errorCode(mismatchedToolName))
+        assertEquals(400, missingMethodHeader.statusCode)
+        assertEquals(-32020, errorCode(missingMethodHeader))
+
+        val mismatchedMethodHeader = request(
+            id = 5,
+            method = McpDispatcher.METHOD_TOOLS_LIST,
+            params = paramsWithMeta(),
+            methodHeader = McpDispatcher.METHOD_TOOLS_CALL
+        )
+        assertEquals(400, mismatchedMethodHeader.statusCode)
+        assertEquals(-32020, errorCode(mismatchedMethodHeader))
+
+        val missingMeta = request(
+            id = 6,
+            method = McpDispatcher.METHOD_TOOLS_LIST,
+            params = JsonObject(emptyMap())
+        )
+        assertEquals(400, missingMeta.statusCode)
+        assertEquals(-32020, errorCode(missingMeta))
+
+        val missingCapabilities = request(
+            id = 7,
+            method = McpDispatcher.METHOD_TOOLS_LIST,
+            params = paramsWithMeta(meta = requestMeta(includeCapabilities = false))
+        )
+        assertEquals(400, missingCapabilities.statusCode)
+        assertEquals(-32602, errorCode(missingCapabilities))
+    }
+
+    @Test
+    fun validatesMcpNameHeaderForToolsCall() {
+        val missingNameHeader = callTool(
+            id = 1,
+            name = "search_tracks",
+            arguments = """{"query":"needle"}""",
+            nameHeader = null
+        )
+        assertEquals(400, missingNameHeader.statusCode)
+        assertEquals(-32020, errorCode(missingNameHeader))
+
+        val mismatchedNameHeader = callTool(
+            id = 2,
+            name = "search_tracks",
+            arguments = """{"query":"needle"}""",
+            nameHeader = "get_missing_sort_keys"
+        )
+        assertEquals(400, mismatchedNameHeader.statusCode)
+        assertEquals(-32020, errorCode(mismatchedNameHeader))
     }
 
     @Test
     fun notificationsWithoutIdReturnAcceptedWithEmptyBody() {
-        val noId = dispatcher.handle(
-            """{"jsonrpc":"2.0","method":"ping"}"""
-        )
+        val noId = dispatcher.handle("""{"jsonrpc":"2.0","method":"tools/list"}""")
         assertEquals(202, noId.statusCode)
         assertNull(noId.body)
 
-        val nullId = dispatcher.handle(
-            """{"jsonrpc":"2.0","id":null,"method":"ping"}"""
-        )
+        val nullId = dispatcher.handle("""{"jsonrpc":"2.0","id":null,"method":"tools/list"}""")
         assertEquals(202, nullId.statusCode)
         assertNull(nullId.body)
     }
 
     @Test
-    fun serverDiscoverPingAndToolsListExposeProtocolAndTools() {
-        val discover = dispatcher.handle(
-            body = """{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}""",
-            mcpMethodHeader = "server/discover"
+    fun serverDiscoverAndToolsListMatchProtocolShape() {
+        val discover = request(
+            id = 1,
+            method = McpDispatcher.METHOD_SERVER_DISCOVER,
+            params = paramsWithMeta()
         )
+        assertEquals(200, discover.statusCode)
         val discoverResult = bodyOf(discover)["result"]!!.jsonObject
-        assertEquals("2026-07-28", discoverResult["protocolVersion"]!!.jsonPrimitive.content)
-        val supported = discoverResult["supportedProtocolVersions"]!!.jsonArray
-            .map { it.jsonPrimitive.content }
-        assertEquals(listOf("2026-07-28"), supported)
+        assertEquals("complete", discoverResult["resultType"]!!.jsonPrimitive.content)
+        assertEquals(
+            listOf(McpDispatcher.PROTOCOL_VERSION),
+            discoverResult["supportedVersions"]!!.jsonArray.map { it.jsonPrimitive.content }
+        )
+        assertEquals(3_600_000L, discoverResult["ttlMs"]!!.jsonPrimitive.long)
+        assertEquals("public", discoverResult["cacheScope"]!!.jsonPrimitive.content)
+        assertTrue(discoverResult["capabilities"]!!.jsonObject.containsKey("tools"))
+        val serverInfo = discoverResult["_meta"]!!.jsonObject[
+            "io.modelcontextprotocol/serverInfo"
+        ]!!.jsonObject
+        assertEquals("curetto-sortkey-bridge", serverInfo["name"]!!.jsonPrimitive.content)
+        assertEquals("1.0.0", serverInfo["version"]!!.jsonPrimitive.content)
+        assertFalse(discoverResult.containsKey("supportedProtocolVersions"))
+        assertFalse(discoverResult.containsKey("protocolVersion"))
+        assertFalse(discoverResult.containsKey("serverInfo"))
         val instructions = discoverResult["instructions"]!!.jsonPrimitive.content
         assertTrue(instructions.startsWith("Use get_missing_sort_keys"))
         assertTrue(instructions.contains("Provide accurate official full-width Katakana"))
 
-        val ping = dispatcher.handle("""{"jsonrpc":"2.0","id":2,"method":"ping"}""")
-        assertTrue(bodyOf(ping)["result"]!!.jsonObject.isEmpty())
-
-        val toolsList = dispatcher.handle(
-            """{"jsonrpc":"2.0","id":3,"method":"tools/list"}"""
+        val toolsList = request(
+            id = 2,
+            method = McpDispatcher.METHOD_TOOLS_LIST,
+            params = paramsWithMeta()
         )
-        val tools = bodyOf(toolsList)["result"]!!.jsonObject["tools"]!!.jsonArray
-        val names = tools.map { tool -> tool.jsonObject["name"]!!.jsonPrimitive.content }
+        assertEquals(200, toolsList.statusCode)
+        val toolsResult = bodyOf(toolsList)["result"]!!.jsonObject
+        assertEquals("complete", toolsResult["resultType"]!!.jsonPrimitive.content)
+        assertEquals(3_600_000L, toolsResult["ttlMs"]!!.jsonPrimitive.long)
+        assertEquals("public", toolsResult["cacheScope"]!!.jsonPrimitive.content)
+        val names = toolsResult["tools"]!!.jsonArray.map { tool ->
+            tool.jsonObject["name"]!!.jsonPrimitive.content
+        }
         assertTrue(names.contains("get_missing_sort_keys"))
         assertTrue(names.contains("search_tracks"))
         assertTrue(names.contains("upsert_sort_keys"))
@@ -236,6 +326,15 @@ class McpDispatcherTest {
         assertEquals(200, artistOnly.statusCode)
         assertFalse(isToolError(artistOnly))
         assertEquals(2, gateway.upsertPayloads.size)
+
+        val titlePayload = json.parseToJsonElement(gateway.upsertPayloads[0])
+            .jsonArray[0].jsonObject
+        assertEquals("fp-title", titlePayload["trackFingerprint"]!!.jsonPrimitive.content)
+        assertEquals("title", titlePayload["titleSortKey"]!!.jsonPrimitive.content)
+        val artistPayload = json.parseToJsonElement(gateway.upsertPayloads[1])
+            .jsonArray[0].jsonObject
+        assertEquals("fp-artist", artistPayload["trackFingerprint"]!!.jsonPrimitive.content)
+        assertEquals("artist", artistPayload["artistSortKey"]!!.jsonPrimitive.content)
     }
 
     @Test
@@ -277,15 +376,84 @@ class McpDispatcherTest {
                     entry.summary == "missing failed"
             }
         )
+        assertTrue(
+            entries.any { entry ->
+                entry.toolName == "search_tracks" &&
+                    entry.isError &&
+                    entry.summary == "search failed"
+            }
+        )
+        assertTrue(
+            entries.any { entry ->
+                entry.toolName == "upsert_sort_keys" &&
+                    entry.isError &&
+                    entry.summary == "upsert failed"
+            }
+        )
     }
 
-    private fun callTool(id: Int, name: String, arguments: String): McpDispatchResponse =
-        dispatcher.handle(
-            body = """{"jsonrpc":"2.0","id":$id,"method":"tools/call",""" +
-                """"params":{"name":"$name","arguments":$arguments}}""",
-            mcpMethodHeader = "tools/call",
-            mcpNameHeader = name
+    private fun request(
+        id: Int,
+        method: String,
+        params: JsonObject,
+        methodHeader: String? = method,
+        nameHeader: String? = null,
+        protocolHeader: String? = McpDispatcher.PROTOCOL_VERSION
+    ): McpDispatchResponse = dispatcher.handle(
+        body = buildJsonObject {
+            put("jsonrpc", "2.0")
+            put("id", id)
+            put("method", method)
+            put("params", params)
+        }.toString(),
+        mcpMethodHeader = methodHeader,
+        mcpNameHeader = nameHeader,
+        protocolVersionHeader = protocolHeader
+    )
+
+    private fun callTool(
+        id: Int,
+        name: String,
+        arguments: String,
+        nameHeader: String? = name
+    ): McpDispatchResponse {
+        val params = buildJsonObject {
+            put("name", name)
+            put("arguments", json.parseToJsonElement(arguments))
+            put("_meta", requestMeta())
+        }
+        return request(
+            id = id,
+            method = McpDispatcher.METHOD_TOOLS_CALL,
+            params = params,
+            nameHeader = nameHeader
         )
+    }
+
+    private fun paramsWithMeta(
+        meta: JsonObject = requestMeta(),
+        extra: JsonObject = JsonObject(emptyMap())
+    ): JsonObject = buildJsonObject {
+        extra.forEach { (key, value) -> put(key, value) }
+        put("_meta", meta)
+    }
+
+    private fun requestMeta(
+        protocolVersion: String = McpDispatcher.PROTOCOL_VERSION,
+        includeCapabilities: Boolean = true
+    ): JsonObject = buildJsonObject {
+        put(McpDispatcher.META_PROTOCOL_VERSION, protocolVersion)
+        if (includeCapabilities) {
+            put(McpDispatcher.META_CLIENT_CAPABILITIES, buildJsonObject { })
+        }
+        put(
+            "io.modelcontextprotocol/clientInfo",
+            buildJsonObject {
+                put("name", "McpDispatcherTest")
+                put("version", "1.0.0")
+            }
+        )
+    }
 
     private fun bodyOf(response: McpDispatchResponse): JsonObject =
         json.parseToJsonElement(response.body ?: error("Expected a response body")).jsonObject
