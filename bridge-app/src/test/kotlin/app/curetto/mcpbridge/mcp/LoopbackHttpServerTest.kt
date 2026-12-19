@@ -396,6 +396,18 @@ class LoopbackHttpServerTest {
 
         override fun upsertSortKeys(itemsJson: String): Result<String> =
             Result.success("""{"updatedCount":0,"notFoundCount":0}""")
+
+        override fun getPlaybackStats(
+            startDate: String?,
+            endDate: String?,
+            startMs: Long?,
+            endMs: Long?,
+            topLimit: Int,
+            includeDaily: Boolean
+        ): Result<String> = Result.success(
+            """{"totalValidPlays":0,"topTracks":[],"topArtists":[],""" +
+                """"topAlbums":[],"daily":[]}"""
+        )
     }
 
     private companion object {

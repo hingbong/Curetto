@@ -2,6 +2,8 @@ package app.curetto.mcpbridge.mcp
 
 import app.curetto.mcpbridge.data.McpLogBus
 import app.curetto.mcpbridge.data.SortKeyIpcGateway
+import java.time.LocalDate
+import java.time.format.DateTimeParseException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -164,7 +166,8 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
                 "titles containing Kanji (including anime/game ateji, e.g. " +
                 "「涙×」->「ナミダジャナイ」). Skip pure English or already-kana titles. " +
                 "Batch updates via upsert_sort_keys using trackFingerprint and " +
-                "titleSortKey and/or artistSortKey."
+                "titleSortKey and/or artistSortKey. Query playback statistics for " +
+                "a time range with get_playback_stats."
         )
         put("ttlMs", JsonPrimitive(CACHE_TTL_MS))
         put("cacheScope", CACHE_SCOPE_PUBLIC)
@@ -277,6 +280,72 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
                         )
                     }
                 )
+                add(
+                    buildJsonObject {
+                        put("name", TOOL_GET_PLAYBACK_STATS)
+                        put(
+                            "description",
+                            "Query playback statistics for a time range (local date range " +
+                                "or Unix epoch millisecond range). Returns totals, top " +
+                                "tracks, top artists, top albums, and optionally a daily " +
+                                "breakdown."
+                        )
+                        put(
+                            "inputSchema",
+                            objectSchema(
+                                properties = buildJsonObject {
+                                    put(
+                                        "startDate",
+                                        stringProperty(
+                                            "Inclusive start date (YYYY-MM-DD, local device " +
+                                                "timezone); pair with endDate"
+                                        )
+                                    )
+                                    put(
+                                        "endDate",
+                                        stringProperty(
+                                            "Inclusive end date (YYYY-MM-DD, local device " +
+                                                "timezone); pair with startDate"
+                                        )
+                                    )
+                                    put(
+                                        "startMs",
+                                        optionalIntegerProperty(
+                                            "Inclusive start Unix epoch milliseconds; " +
+                                                "pair with endMs"
+                                        )
+                                    )
+                                    put(
+                                        "endMs",
+                                        optionalIntegerProperty(
+                                            "Inclusive end Unix epoch milliseconds; " +
+                                                "pair with startMs"
+                                        )
+                                    )
+                                    put(
+                                        "topLimit",
+                                        integerProperty(
+                                            description = "Number of top tracks/artists/" +
+                                                "albums to return, default 10, max 50",
+                                            defaultValue = DEFAULT_TOP_LIMIT,
+                                            minimum = 1,
+                                            maximum = MAX_TOP_LIMIT
+                                        )
+                                    )
+                                    put(
+                                        "includeDaily",
+                                        booleanProperty(
+                                            description = "When true, include a per-day " +
+                                                "summary array named daily",
+                                            defaultValue = false
+                                        )
+                                    )
+                                },
+                                required = emptyList()
+                            )
+                        )
+                    }
+                )
             }
         )
         put("ttlMs", JsonPrimitive(CACHE_TTL_MS))
@@ -342,6 +411,11 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
         if (maximum != null) put("maximum", maximum)
     }
 
+    private fun optionalIntegerProperty(description: String): JsonObject = buildJsonObject {
+        put("type", "integer")
+        put("description", description)
+    }
+
     private fun callTool(params: JsonObject?): ToolCallOutcome {
         if (params == null) {
             return ToolCallOutcome.ProtocolError(-32602, "Missing tool parameters")
@@ -353,6 +427,7 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
             TOOL_GET_MISSING_SORT_KEYS -> callGetMissingSortKeys(arguments)
             TOOL_SEARCH_TRACKS -> callSearchTracks(arguments)
             TOOL_UPSERT_SORT_KEYS -> callUpsertSortKeys(arguments)
+            TOOL_GET_PLAYBACK_STATS -> callGetPlaybackStats(arguments)
             else -> ToolCallOutcome.ProtocolError(-32602, "Unknown tool: $name")
         }
     }
@@ -464,6 +539,153 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
         val hasSortKey = !titleSortKey.isNullOrBlank() || !artistSortKey.isNullOrBlank()
         return !fingerprint.isNullOrBlank() && hasSortKey
     }
+
+    private fun callGetPlaybackStats(arguments: JsonObject): ToolCallOutcome {
+        val startDateRaw = arguments["startDate"].primitiveContent()
+        val endDateRaw = arguments["endDate"].primitiveContent()
+        val startMsRaw = arguments["startMs"].primitiveContent()
+        val endMsRaw = arguments["endMs"].primitiveContent()
+        val hasDateRange = startDateRaw != null || endDateRaw != null
+        val hasMsRange = startMsRaw != null || endMsRaw != null
+        if (!hasDateRange && !hasMsRange) {
+            return ToolCallOutcome.ProtocolError(
+                -32602,
+                "Provide either startDate/endDate or startMs/endMs"
+            )
+        }
+        if (hasDateRange && hasMsRange) {
+            return ToolCallOutcome.ProtocolError(
+                -32602,
+                "Provide only one of date range or millisecond range"
+            )
+        }
+        val startDate: String?
+        val endDate: String?
+        val startMs: Long?
+        val endMs: Long?
+        val rangeLabel: String
+        if (hasDateRange) {
+            if (startDateRaw == null || endDateRaw == null) {
+                return ToolCallOutcome.ProtocolError(
+                    -32602,
+                    "Both startDate and endDate are required"
+                )
+            }
+            val parsedStart = parseIsoDateOrNull(startDateRaw)
+                ?: return ToolCallOutcome.ProtocolError(
+                    -32602,
+                    "startDate must be a valid YYYY-MM-DD date"
+                )
+            val parsedEnd = parseIsoDateOrNull(endDateRaw)
+                ?: return ToolCallOutcome.ProtocolError(
+                    -32602,
+                    "endDate must be a valid YYYY-MM-DD date"
+                )
+            if (parsedStart.isAfter(parsedEnd)) {
+                return ToolCallOutcome.ProtocolError(
+                    -32602,
+                    "startDate must not be after endDate"
+                )
+            }
+            startDate = startDateRaw
+            endDate = endDateRaw
+            startMs = null
+            endMs = null
+            rangeLabel = "$startDateRaw..$endDateRaw"
+        } else {
+            if (startMsRaw == null || endMsRaw == null) {
+                return ToolCallOutcome.ProtocolError(
+                    -32602,
+                    "Both startMs and endMs are required"
+                )
+            }
+            val parsedStartMs = startMsRaw.toLongOrNull()
+                ?: return ToolCallOutcome.ProtocolError(
+                    -32602,
+                    "startMs must be an integer epoch millisecond value"
+                )
+            val parsedEndMs = endMsRaw.toLongOrNull()
+                ?: return ToolCallOutcome.ProtocolError(
+                    -32602,
+                    "endMs must be an integer epoch millisecond value"
+                )
+            if (parsedStartMs > parsedEndMs) {
+                return ToolCallOutcome.ProtocolError(
+                    -32602,
+                    "startMs must not be greater than endMs"
+                )
+            }
+            startDate = null
+            endDate = null
+            startMs = parsedStartMs
+            endMs = parsedEndMs
+            rangeLabel = "$startMsRaw..$endMsRaw"
+        }
+        val topLimit = arguments["topLimit"].primitiveContent()?.toIntOrNull()
+            ?.coerceIn(1, MAX_TOP_LIMIT) ?: DEFAULT_TOP_LIMIT
+        val includeDaily = arguments["includeDaily"].primitiveContent()
+            ?.toBooleanStrictOrNull() ?: false
+        return ipcClient.getPlaybackStats(
+            startDate = startDate,
+            endDate = endDate,
+            startMs = startMs,
+            endMs = endMs,
+            topLimit = topLimit,
+            includeDaily = includeDaily
+        ).fold(
+            onSuccess = { jsonText ->
+                val errorMessage = playbackErrorSummary(jsonText)
+                if (errorMessage != null) {
+                    McpLogBus.record(
+                        toolName = TOOL_GET_PLAYBACK_STATS,
+                        summary = errorMessage,
+                        isError = true
+                    )
+                    ToolCallOutcome.Result(toolResult(errorMessage, isError = true))
+                } else {
+                    McpLogBus.record(
+                        toolName = TOOL_GET_PLAYBACK_STATS,
+                        summary = statsSummary(rangeLabel, jsonText)
+                    )
+                    ToolCallOutcome.Result(toolResult(jsonText, isError = false))
+                }
+            },
+            onFailure = { error ->
+                val message = error.message ?: error.javaClass.simpleName
+                McpLogBus.record(
+                    toolName = TOOL_GET_PLAYBACK_STATS,
+                    summary = message,
+                    isError = true
+                )
+                ToolCallOutcome.Result(toolResult(message, isError = true))
+            }
+        )
+    }
+
+    private fun parseIsoDateOrNull(value: String): LocalDate? {
+        if (!DATE_PATTERN.matches(value)) return null
+        return try {
+            LocalDate.parse(value)
+        } catch (e: DateTimeParseException) {
+            null
+        }
+    }
+
+    private fun playbackErrorSummary(text: String): String? = runCatching {
+        val obj = json.parseToJsonElement(text) as? JsonObject
+        val errorElement = obj?.get("error") ?: return@runCatching null
+        errorElement.primitiveContent()?.takeIf { it.isNotBlank() } ?: "Playback stats error"
+    }.getOrNull()
+
+    private fun statsSummary(rangeLabel: String, text: String): String = runCatching {
+        val obj = json.parseToJsonElement(text) as JsonObject
+        val totalPlays = obj["totalValidPlays"].primitiveContent()
+        if (totalPlays == null) {
+            "Stats $rangeLabel"
+        } else {
+            "Stats $rangeLabel ($totalPlays plays)"
+        }
+    }.getOrDefault("Stats $rangeLabel")
 
     private fun toolResult(text: String, isError: Boolean): JsonObject = buildJsonObject {
         put(
@@ -602,6 +824,7 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
         const val TOOL_GET_MISSING_SORT_KEYS = "get_missing_sort_keys"
         const val TOOL_SEARCH_TRACKS = "search_tracks"
         const val TOOL_UPSERT_SORT_KEYS = "upsert_sort_keys"
+        const val TOOL_GET_PLAYBACK_STATS = "get_playback_stats"
         const val META_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion"
         const val META_CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
         const val RESULT_TYPE_COMPLETE = "complete"
@@ -613,6 +836,9 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
         private const val SERVER_NAME = "curetto-sortkey-bridge"
         private const val SERVER_VERSION = "1.0.0"
         private const val DEFAULT_LIMIT = 50
+        private const val DEFAULT_TOP_LIMIT = 10
+        private const val MAX_TOP_LIMIT = 50
+        private val DATE_PATTERN = Regex("""\d{4}-\d{2}-\d{2}""")
         private const val INVALID_UPSERT_ITEM_MESSAGE =
             "each item requires trackFingerprint and at least one of " +
                 "titleSortKey or artistSortKey"

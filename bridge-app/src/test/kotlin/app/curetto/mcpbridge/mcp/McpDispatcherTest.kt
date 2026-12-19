@@ -216,6 +216,7 @@ class McpDispatcherTest {
         val instructions = discoverResult["instructions"]!!.jsonPrimitive.content
         assertTrue(instructions.startsWith("Use get_missing_sort_keys"))
         assertTrue(instructions.contains("Provide accurate official full-width Katakana"))
+        assertTrue(instructions.contains("get_playback_stats"))
 
         val toolsList = request(
             id = 2,
@@ -233,6 +234,229 @@ class McpDispatcherTest {
         assertTrue(names.contains("get_missing_sort_keys"))
         assertTrue(names.contains("search_tracks"))
         assertTrue(names.contains("upsert_sort_keys"))
+        assertTrue(names.contains("get_playback_stats"))
+    }
+
+    @Test
+    fun toolsListIncludesGetPlaybackStatsSchema() {
+        val toolsList = request(
+            id = 1,
+            method = McpDispatcher.METHOD_TOOLS_LIST,
+            params = paramsWithMeta()
+        )
+        assertEquals(200, toolsList.statusCode)
+        val tools = bodyOf(toolsList)["result"]!!.jsonObject["tools"]!!.jsonArray
+        val tool = tools.firstOrNull { element ->
+            element.jsonObject["name"]!!.jsonPrimitive.content == "get_playback_stats"
+        }?.jsonObject
+        assertTrue(tool != null)
+        val schema = tool!!["inputSchema"]!!.jsonObject
+        assertEquals("object", schema["type"]!!.jsonPrimitive.content)
+        assertFalse(schema["additionalProperties"]!!.jsonPrimitive.content.toBoolean())
+        val properties = schema["properties"]!!.jsonObject
+        assertEquals(
+            setOf(
+                "startDate",
+                "endDate",
+                "startMs",
+                "endMs",
+                "topLimit",
+                "includeDaily"
+            ),
+            properties.keys
+        )
+        val startDateSchema = properties["startDate"]!!.jsonObject
+        assertEquals("string", startDateSchema["type"]!!.jsonPrimitive.content)
+        val endDateSchema = properties["endDate"]!!.jsonObject
+        assertEquals("string", endDateSchema["type"]!!.jsonPrimitive.content)
+        val startMsSchema = properties["startMs"]!!.jsonObject
+        assertEquals("integer", startMsSchema["type"]!!.jsonPrimitive.content)
+        assertFalse(startMsSchema.containsKey("default"))
+        val endMsSchema = properties["endMs"]!!.jsonObject
+        assertEquals("integer", endMsSchema["type"]!!.jsonPrimitive.content)
+        assertFalse(endMsSchema.containsKey("default"))
+        val topLimitSchema = properties["topLimit"]!!.jsonObject
+        assertEquals(10, topLimitSchema["default"]!!.jsonPrimitive.int)
+        assertEquals(1, topLimitSchema["minimum"]!!.jsonPrimitive.int)
+        assertEquals(50, topLimitSchema["maximum"]!!.jsonPrimitive.int)
+        val includeDailySchema = properties["includeDaily"]!!.jsonObject
+        assertEquals("boolean", includeDailySchema["type"]!!.jsonPrimitive.content)
+        assertFalse(includeDailySchema["default"]!!.jsonPrimitive.content.toBoolean())
+    }
+
+    @Test
+    fun getPlaybackStatsValidatesRangeArguments() {
+        val empty = callTool(id = 1, name = "get_playback_stats", arguments = "{}")
+        assertEquals(200, empty.statusCode)
+        assertEquals(-32602, errorCode(empty))
+
+        val onlyStartDate = callTool(
+            id = 2,
+            name = "get_playback_stats",
+            arguments = """{"startDate":"2026-12-01"}"""
+        )
+        assertEquals(200, onlyStartDate.statusCode)
+        assertEquals(-32602, errorCode(onlyStartDate))
+
+        val onlyEndDate = callTool(
+            id = 3,
+            name = "get_playback_stats",
+            arguments = """{"endDate":"2026-12-19"}"""
+        )
+        assertEquals(-32602, errorCode(onlyEndDate))
+
+        val onlyStartMs = callTool(
+            id = 4,
+            name = "get_playback_stats",
+            arguments = """{"startMs":0}"""
+        )
+        assertEquals(-32602, errorCode(onlyStartMs))
+
+        val onlyEndMs = callTool(
+            id = 5,
+            name = "get_playback_stats",
+            arguments = """{"endMs":0}"""
+        )
+        assertEquals(-32602, errorCode(onlyEndMs))
+
+        val invalidDate = callTool(
+            id = 6,
+            name = "get_playback_stats",
+            arguments = """{"startDate":"2026-02-30","endDate":"2026-03-01"}"""
+        )
+        assertEquals(-32602, errorCode(invalidDate))
+
+        val malformedDate = callTool(
+            id = 7,
+            name = "get_playback_stats",
+            arguments = """{"startDate":"2026-12-1","endDate":"2026-12-19"}"""
+        )
+        assertEquals(-32602, errorCode(malformedDate))
+
+        val reversedDate = callTool(
+            id = 8,
+            name = "get_playback_stats",
+            arguments = """{"startDate":"2026-12-19","endDate":"2026-12-01"}"""
+        )
+        assertEquals(-32602, errorCode(reversedDate))
+
+        val nonNumericStartMs = callTool(
+            id = 9,
+            name = "get_playback_stats",
+            arguments = """{"startMs":"soon","endMs":10}"""
+        )
+        assertEquals(-32602, errorCode(nonNumericStartMs))
+
+        val nonNumericEndMs = callTool(
+            id = 10,
+            name = "get_playback_stats",
+            arguments = """{"startMs":0,"endMs":"later"}"""
+        )
+        assertEquals(-32602, errorCode(nonNumericEndMs))
+
+        val reversedMs = callTool(
+            id = 11,
+            name = "get_playback_stats",
+            arguments = """{"startMs":10,"endMs":5}"""
+        )
+        assertEquals(-32602, errorCode(reversedMs))
+
+        val bothRanges = callTool(
+            id = 12,
+            name = "get_playback_stats",
+            arguments = """{"startDate":"2026-12-01","endDate":"2026-12-19",""" +
+                """"startMs":0,"endMs":10}"""
+        )
+        assertEquals(-32602, errorCode(bothRanges))
+    }
+
+    @Test
+    fun getPlaybackStatsAcceptsDateRangeAndClampsTopLimit() {
+        val response = callTool(
+            id = 1,
+            name = "get_playback_stats",
+            arguments = """{"startDate":"2026-12-01","endDate":"2026-12-19",""" +
+                """"topLimit":999}"""
+        )
+        assertEquals(200, response.statusCode)
+        assertFalse(isToolError(response))
+        assertEquals(gateway.playbackStatsResult.getOrThrow(), toolText(response))
+        assertEquals("2026-12-01", gateway.lastStartDate)
+        assertEquals("2026-12-19", gateway.lastEndDate)
+        assertNull(gateway.lastStartMs)
+        assertNull(gateway.lastEndMs)
+        assertEquals(50, gateway.lastTopLimit)
+        assertFalse(gateway.lastIncludeDaily)
+        val firstEntry = McpLogBus.entries.value.single()
+        assertEquals("get_playback_stats", firstEntry.toolName)
+        assertFalse(firstEntry.isError)
+        assertEquals("Stats 2026-12-01..2026-12-19 (3 plays)", firstEntry.summary)
+
+        callTool(
+            id = 2,
+            name = "get_playback_stats",
+            arguments = """{"startDate":"2026-12-01","endDate":"2026-12-19",""" +
+                """"topLimit":0}"""
+        )
+        assertEquals(1, gateway.lastTopLimit)
+        assertEquals(2, McpLogBus.entries.value.size)
+    }
+
+    @Test
+    fun getPlaybackStatsAcceptsMillisRangeWithDaily() {
+        val response = callTool(
+            id = 1,
+            name = "get_playback_stats",
+            arguments = """{"startMs":0,"endMs":1766102400000,""" +
+                """"topLimit":25,"includeDaily":true}"""
+        )
+        assertEquals(200, response.statusCode)
+        assertFalse(isToolError(response))
+        assertEquals(gateway.playbackStatsResult.getOrThrow(), toolText(response))
+        assertNull(gateway.lastStartDate)
+        assertNull(gateway.lastEndDate)
+        assertEquals(0L, requireNotNull(gateway.lastStartMs))
+        assertEquals(1766102400000L, requireNotNull(gateway.lastEndMs))
+        assertEquals(25, gateway.lastTopLimit)
+        assertTrue(gateway.lastIncludeDaily)
+        val entry = McpLogBus.entries.value.single()
+        assertEquals("get_playback_stats", entry.toolName)
+        assertFalse(entry.isError)
+        assertEquals("Stats 0..1766102400000 (3 plays)", entry.summary)
+    }
+
+    @Test
+    fun getPlaybackStatsReportsIpcFailure() {
+        gateway.playbackStatsResult = Result.failure(
+            IllegalStateException("stats unavailable")
+        )
+        val response = callTool(
+            id = 1,
+            name = "get_playback_stats",
+            arguments = """{"startDate":"2026-12-01","endDate":"2026-12-19"}"""
+        )
+        assertTrue(isToolError(response))
+        assertEquals("stats unavailable", toolText(response))
+        val entry = McpLogBus.entries.value.single()
+        assertEquals("get_playback_stats", entry.toolName)
+        assertTrue(entry.isError)
+        assertEquals("stats unavailable", entry.summary)
+    }
+
+    @Test
+    fun getPlaybackStatsReportsErrorFieldInResponse() {
+        gateway.playbackStatsResult = Result.success("""{"error":"bad range"}""")
+        val response = callTool(
+            id = 1,
+            name = "get_playback_stats",
+            arguments = """{"startDate":"2026-12-01","endDate":"2026-12-19"}"""
+        )
+        assertTrue(isToolError(response))
+        assertEquals("bad range", toolText(response))
+        val entry = McpLogBus.entries.value.single()
+        assertEquals("get_playback_stats", entry.toolName)
+        assertTrue(entry.isError)
+        assertEquals("bad range", entry.summary)
     }
 
     @Test
@@ -479,10 +703,20 @@ class McpDispatcherTest {
         var upsertResult: Result<String> = Result.success(
             """{"updatedCount":1,"notFoundCount":0}"""
         )
+        var playbackStatsResult: Result<String> = Result.success(
+            """{"totalValidPlays":3,"topTracks":[],"topArtists":[],""" +
+                """"topAlbums":[],"daily":[]}"""
+        )
         var lastLimit: Int = -1
         var lastOffset: Int = -1
         var lastIncludeAlreadySorted: Boolean = false
         var lastIncludeExcluded: Boolean = false
+        var lastStartDate: String? = null
+        var lastEndDate: String? = null
+        var lastStartMs: Long? = null
+        var lastEndMs: Long? = null
+        var lastTopLimit: Int = -1
+        var lastIncludeDaily: Boolean = false
         val upsertPayloads = mutableListOf<String>()
 
         override fun getMissingSortKeys(
@@ -503,6 +737,23 @@ class McpDispatcherTest {
         override fun upsertSortKeys(itemsJson: String): Result<String> {
             upsertPayloads += itemsJson
             return upsertResult
+        }
+
+        override fun getPlaybackStats(
+            startDate: String?,
+            endDate: String?,
+            startMs: Long?,
+            endMs: Long?,
+            topLimit: Int,
+            includeDaily: Boolean
+        ): Result<String> {
+            lastStartDate = startDate
+            lastEndDate = endDate
+            lastStartMs = startMs
+            lastEndMs = endMs
+            lastTopLimit = topLimit
+            lastIncludeDaily = includeDaily
+            return playbackStatsResult
         }
     }
 }

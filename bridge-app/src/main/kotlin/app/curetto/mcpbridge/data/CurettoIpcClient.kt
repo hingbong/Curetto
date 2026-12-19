@@ -21,6 +21,15 @@ interface SortKeyIpcGateway {
     fun searchTracks(query: String): Result<String>
 
     fun upsertSortKeys(itemsJson: String): Result<String>
+
+    fun getPlaybackStats(
+        startDate: String? = null,
+        endDate: String? = null,
+        startMs: Long? = null,
+        endMs: Long? = null,
+        topLimit: Int = 10,
+        includeDaily: Boolean = false
+    ): Result<String>
 }
 
 /** Client for the signature-protected Curetto sort-key ContentProvider. */
@@ -66,6 +75,25 @@ class CurettoIpcClient(context: Context) : SortKeyIpcGateway {
         callJson(METHOD_UPSERT_SORT_KEYS, itemsJson, null)
     }
 
+    override fun getPlaybackStats(
+        startDate: String?,
+        endDate: String?,
+        startMs: Long?,
+        endMs: Long?,
+        topLimit: Int,
+        includeDaily: Boolean
+    ): Result<String> = runCatching {
+        val extras = Bundle().apply {
+            if (startDate != null) putString(EXTRA_START_DATE, startDate)
+            if (endDate != null) putString(EXTRA_END_DATE, endDate)
+            if (startMs != null) putLong(EXTRA_START_MS, startMs)
+            if (endMs != null) putLong(EXTRA_END_MS, endMs)
+            putInt(EXTRA_TOP_LIMIT, topLimit)
+            putBoolean(EXTRA_INCLUDE_DAILY, includeDaily)
+        }
+        callJson(METHOD_GET_PLAYBACK_STATS, null, extras)
+    }
+
     private fun callJson(method: String, arg: String?, extras: Bundle?): String {
         val localizedContext = ContextCompat.getContextForLanguage(appContext)
         val response = call(method, arg, extras)
@@ -96,11 +124,18 @@ class CurettoIpcClient(context: Context) : SortKeyIpcGateway {
         private const val METHOD_GET_MISSING_SORT_KEYS = "get_missing_sort_keys"
         private const val METHOD_SEARCH_TRACKS = "search_tracks"
         private const val METHOD_UPSERT_SORT_KEYS = "upsert_sort_keys"
+        private const val METHOD_GET_PLAYBACK_STATS = "get_playback_stats"
         private const val EXTRA_LIMIT = "limit"
         private const val EXTRA_OFFSET = "offset"
         private const val EXTRA_INCLUDE_ALREADY_SORTED = "includeAlreadySorted"
         private const val EXTRA_INCLUDE_EXCLUDED = "includeExcluded"
         private const val EXTRA_QUERY = "query"
+        private const val EXTRA_START_DATE = "startDate"
+        private const val EXTRA_END_DATE = "endDate"
+        private const val EXTRA_START_MS = "startMs"
+        private const val EXTRA_END_MS = "endMs"
+        private const val EXTRA_TOP_LIMIT = "topLimit"
+        private const val EXTRA_INCLUDE_DAILY = "includeDaily"
 
         fun isTargetInstalled(context: Context): Boolean = try {
             val packageManager = context.packageManager
