@@ -84,6 +84,14 @@ interface PlayEventDao {
     )
     fun observeValidStatsBetween(startMs: Long, endMs: Long): Flow<List<PlayEventStatsProjection>>
 
+    @Query(
+        "SELECT trackFingerprint, semanticKey, titleSnapshot, albumKeySnapshot, " +
+            "albumNameSnapshot, artistsSnapshotJson, startedAtMs, hourOfDay, listenedMs, isHiRes " +
+            "FROM play_events WHERE isValidPlay = 1 AND startedAtMs >= :startMs " +
+            "AND startedAtMs < :endMs ORDER BY startedAtMs ASC"
+    )
+    suspend fun getValidStatsBetween(startMs: Long, endMs: Long): List<PlayEventStatsProjection>
+
     @Query("SELECT * FROM play_events ORDER BY startedAtMs ASC")
     suspend fun getAll(): List<PlayEventEntity>
 
