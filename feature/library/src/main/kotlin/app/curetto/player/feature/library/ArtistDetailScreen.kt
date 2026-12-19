@@ -16,10 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -39,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,6 +48,7 @@ import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.image.CurettoArtwork
 import app.curetto.player.core.designsystem.text.UiText
 import app.curetto.player.core.designsystem.text.resolve
+import app.curetto.player.core.designsystem.theme.LocalMiniPlayerPadding
 import app.curetto.player.core.model.LibraryRepository
 import app.curetto.player.core.model.PlayerGateway
 import app.curetto.player.core.model.PlaylistSummary
@@ -204,7 +202,7 @@ fun ArtistDetailScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            painter = painterResource(DesignR.drawable.ic_arrow_back),
                             contentDescription = stringResource(DesignR.string.action_back)
                         )
                     }
@@ -231,7 +229,7 @@ fun ArtistDetailScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
-                contentPadding = PaddingValues(bottom = 96.dp)
+                contentPadding = PaddingValues(bottom = LocalMiniPlayerPadding.current + 16.dp)
             ) {
                 item(key = "artist_header", contentType = "header") {
                     Column(
@@ -272,7 +270,7 @@ fun ArtistDetailScreen(
                         ) {
                             FilledTonalButton(onClick = viewModel::playAll) {
                                 Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
+                                    painter = painterResource(DesignR.drawable.ic_play_arrow),
                                     contentDescription = null
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -280,7 +278,7 @@ fun ArtistDetailScreen(
                             }
                             FilledTonalButton(onClick = viewModel::playRandom) {
                                 Icon(
-                                    imageVector = Icons.Filled.Shuffle,
+                                    painter = painterResource(DesignR.drawable.ic_shuffle),
                                     contentDescription = null
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))

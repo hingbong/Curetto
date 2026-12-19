@@ -23,9 +23,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -42,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -129,7 +127,7 @@ internal fun QueueBottomSheet(
                     ) {
                         if (isCurrent) {
                             Icon(
-                                imageVector = Icons.Filled.MusicNote,
+                                painter = painterResource(DesignR.drawable.ic_music_note),
                                 contentDescription = stringResource(R.string.now_playing_title),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
@@ -165,7 +163,7 @@ internal fun QueueBottomSheet(
                         )
                         IconButton(onClick = { onRemove(index) }) {
                             Icon(
-                                imageVector = Icons.Filled.Close,
+                                painter = painterResource(DesignR.drawable.ic_close),
                                 contentDescription = stringResource(R.string.queue_remove)
                             )
                         }

@@ -7,6 +7,7 @@ package app.curetto.player.core.model
  * BuildConfig fields.
  */
 data class AppBuildInfo(
+    val appVersion: String = "unknown",
     val gitShortHash: String = "unknown",
     val commitTime: String = "unknown",
     val buildTime: String = "unknown"

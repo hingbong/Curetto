@@ -9,40 +9,52 @@ import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
-import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.ListeningExecutorService
+import com.google.common.util.concurrent.MoreExecutors
 import java.nio.ByteBuffer
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
 /**
- * Lightweight [BitmapLoader] for media notifications. It decodes embedded artwork from the
+ * Asynchronous [BitmapLoader] for media notifications. It decodes embedded artwork from the
  * audio file first, falls back to decoding the URI as a plain image, and always returns a
  * bitmap whose longest edge is at most [MAX_ARTWORK_SIZE] pixels.
  *
- * Decoding is synchronous and returns immediately-completed futures. This keeps the loader
- * simple and predictable for the notification provider, which wraps it in its own cache and
- * size limiting loader.
+ * Decoding executes on a dedicated background thread so Media3 notification updates never
+ * block the main thread.
  */
 @OptIn(UnstableApi::class)
 internal class ArtworkBitmapLoader(context: Context) : BitmapLoader {
     private val appContext: Context = context.applicationContext
     private val resolver: ContentResolver = appContext.contentResolver
+    private val executor: ListeningExecutorService = MoreExecutors.listeningDecorator(
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "curetto-notification-artwork").apply {
+                isDaemon = true
+                priority = Thread.NORM_PRIORITY - 1
+            }
+        }
+    )
 
     override fun supportsMimeType(mimeType: String): Boolean = mimeType.startsWith("image/")
 
-    override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> = try {
-        val bitmap = decodeImage(ImageDecoder.createSource(ByteBuffer.wrap(data)))
-        Futures.immediateFuture(bitmap)
-    } catch (error: Exception) {
-        Futures.immediateFailedFuture<Bitmap>(error)
-    }
+    override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> = executor.submit(
+        Callable {
+            decodeImage(ImageDecoder.createSource(ByteBuffer.wrap(data)))
+        }
+    )
 
-    override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> = try {
-        val bitmap = decodeEmbeddedArtwork(uri)
-            ?: decodeImage(ImageDecoder.createSource(resolver, uri))
-        Futures.immediateFuture(bitmap)
-    } catch (error: Exception) {
-        Futures.immediateFailedFuture<Bitmap>(error)
+    override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> = executor.submit(
+        Callable {
+            decodeEmbeddedArtwork(uri)
+                ?: decodeImage(ImageDecoder.createSource(resolver, uri))
+        }
+    )
+
+    fun release() {
+        executor.shutdownNow()
     }
 
     private fun decodeEmbeddedArtwork(uri: Uri): Bitmap? {

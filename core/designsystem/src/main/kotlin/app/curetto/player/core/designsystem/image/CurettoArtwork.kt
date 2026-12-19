@@ -3,8 +3,6 @@ package app.curetto.player.core.designsystem.image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -15,6 +13,8 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import app.curetto.player.core.designsystem.R
 import coil3.compose.AsyncImage
 
 /**
@@ -69,7 +69,7 @@ fun CurettoArtwork(
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            imageVector = Icons.Filled.MusicNote,
+            painter = painterResource(R.drawable.ic_music_note),
             contentDescription = if (model.isUsable) null else contentDescription,
             modifier = Modifier.fillMaxSize(0.35f),
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)

@@ -12,7 +12,7 @@ dependencies {
     api(libs.androidx.room3.paging)
     api(libs.androidx.paging.common)
 
-    implementation(libs.androidx.sqlite.framework)
+    implementation(libs.androidx.sqlite.bundled)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
 

@@ -1,8 +1,13 @@
 package app.curetto.player.navigation
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
@@ -15,10 +20,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
@@ -28,8 +29,11 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.rememberNavigationSuiteScaffoldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -37,9 +41,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -54,8 +63,10 @@ import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SinglePaneSceneStrategy
 import androidx.navigation3.ui.NavDisplay
 import app.curetto.player.R
+import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.image.AudioArtwork
 import app.curetto.player.core.designsystem.theme.CurettoTheme
+import app.curetto.player.core.designsystem.theme.LocalMiniPlayerPadding
 import app.curetto.player.feature.library.AlbumDetailScreen
 import app.curetto.player.feature.library.ArtistDetailScreen
 import app.curetto.player.feature.library.FolderDetailScreen
@@ -99,6 +110,7 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
     // reuse warm lists instead of rebuilding the library data on every visit.
     val libraryViewModel: LibraryViewModel = hiltViewModel()
     val currentTrack by rootViewModel.currentTrack.collectAsStateWithLifecycle()
+    val isPlaying by rootViewModel.isPlaying.collectAsStateWithLifecycle()
     val preferences by rootViewModel.preferences.collectAsStateWithLifecycle()
     val openNowPlayingSignal by openNowPlayingEvents.collectAsStateWithLifecycle()
 
@@ -119,11 +131,20 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
             RootDestination.STATS -> statsBackStack
             RootDestination.SETTINGS -> settingsBackStack
         }
-        val activity = LocalContext.current.findActivity()
+        val context = LocalContext.current
+        val activity = context.findActivity()
         val navigationState = rememberNavigationSuiteScaffoldState()
         val nowPlaying = activeBackStack.lastOrNull() is NowPlayingKey
-        var handledOpenNowPlayingSignal by remember { mutableStateOf(0L) }
+        var handledOpenNowPlayingSignal by rememberSaveable { mutableLongStateOf(0L) }
+        var notificationPrompted by rememberSaveable { mutableStateOf(false) }
+        val notificationPermissionLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { }
         val currentActiveBackStack by rememberUpdatedState(activeBackStack)
+        val openNowPlaying: () -> Unit = {
+            currentActiveBackStack.removeAll { it is NowPlayingKey }
+            currentActiveBackStack.add(NowPlayingKey)
+        }
         val selectRoot: (RootDestination) -> Unit = { destination ->
             val destinationStack = when (destination) {
                 RootDestination.LIBRARY -> libraryBackStack
@@ -139,11 +160,28 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
             }
         }
 
+        LaunchedEffect(isPlaying) {
+            if (
+                isPlaying &&
+                !notificationPrompted &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            ) {
+                notificationPrompted = true
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+        }
+
         LaunchedEffect(openNowPlayingSignal, currentTrack) {
             if (openNowPlayingSignal > handledOpenNowPlayingSignal && currentTrack != null) {
                 handledOpenNowPlayingSignal = openNowPlayingSignal
                 if (currentActiveBackStack.lastOrNull() !is NowPlayingKey) {
-                    currentActiveBackStack.add(NowPlayingKey)
+                    openNowPlaying()
                 }
             }
         }
@@ -161,24 +199,49 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
                 NavigationSuiteItem(
                     selected = activeDestination == RootDestination.LIBRARY,
                     onClick = { selectRoot(RootDestination.LIBRARY) },
-                    icon = { Icon(Icons.Rounded.LibraryMusic, contentDescription = null) },
-                    label = { Text(stringResource(R.string.nav_library)) }
+                    icon = {
+                        Icon(
+                            painter = painterResource(DesignR.drawable.ic_library_music_rounded),
+                            contentDescription = null
+                        )
+                    },
+                    label = { Text(stringResource(R.string.nav_library)) },
+                    modifier = Modifier.testTag("nav_library_item")
                 )
                 NavigationSuiteItem(
                     selected = activeDestination == RootDestination.STATS,
                     onClick = { selectRoot(RootDestination.STATS) },
-                    icon = { Icon(Icons.Rounded.BarChart, contentDescription = null) },
-                    label = { Text(stringResource(R.string.nav_stats)) }
+                    icon = {
+                        Icon(
+                            painter = painterResource(DesignR.drawable.ic_bar_chart_rounded),
+                            contentDescription = null
+                        )
+                    },
+                    label = { Text(stringResource(R.string.nav_stats)) },
+                    modifier = Modifier.testTag("nav_stats_item")
                 )
                 NavigationSuiteItem(
                     selected = activeDestination == RootDestination.SETTINGS,
                     onClick = { selectRoot(RootDestination.SETTINGS) },
-                    icon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
-                    label = { Text(stringResource(R.string.nav_settings)) }
+                    icon = {
+                        Icon(
+                            painter = painterResource(DesignR.drawable.ic_settings_rounded),
+                            contentDescription = null
+                        )
+                    },
+                    label = { Text(stringResource(R.string.nav_settings)) },
+                    modifier = Modifier.testTag("nav_settings_item")
                 )
             },
             state = navigationState
         ) {
+            val density = LocalDensity.current
+            var miniPlayerHeightPx by remember { mutableIntStateOf(0) }
+            val miniPlayerPadding = if (!nowPlaying) {
+                with(density) { miniPlayerHeightPx.toDp() }
+            } else {
+                0.dp
+            }
             Box(modifier = Modifier.fillMaxSize()) {
                 val collapseNowPlaying: () -> Unit = {
                     if (currentActiveBackStack.lastOrNull() is NowPlayingKey) {
@@ -299,29 +362,38 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
                         else -> activity?.finish()
                     }
                 }
-                NavDisplay<NavKey>(
-                    entries = activeEntries,
-                    onBack = handleBack,
-                    sceneStrategies = listOf(
-                        rememberListDetailSceneStrategy<NavKey>(),
-                        SinglePaneSceneStrategy<NavKey>()
-                    ),
-                    transitionSpec = {
-                        when {
-                            targetState.showsNowPlaying() -> nowPlayingEnterTransition()
-                            targetState.endsAtRootDestination() -> tabSwitchTransition()
-                            else -> pushTransition()
-                        }
-                    },
-                    popTransitionSpec = {
-                        if (initialState.showsNowPlaying()) {
-                            nowPlayingExitTransition()
-                        } else {
-                            popTransition()
-                        }
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
+                CompositionLocalProvider(LocalMiniPlayerPadding provides miniPlayerPadding) {
+                    NavDisplay<NavKey>(
+                        entries = activeEntries,
+                        onBack = handleBack,
+                        sceneStrategies = listOf(
+                            rememberListDetailSceneStrategy<NavKey>(),
+                            SinglePaneSceneStrategy<NavKey>()
+                        ),
+                        transitionSpec = {
+                            when {
+                                targetState.showsNowPlaying() -> nowPlayingEnterTransition()
+                                targetState.endsAtRootDestination() -> tabSwitchTransition()
+                                else -> pushTransition()
+                            }
+                        },
+                        popTransitionSpec = {
+                            if (initialState.showsNowPlaying()) {
+                                nowPlayingExitTransition()
+                            } else {
+                                popTransition()
+                            }
+                        },
+                        predictivePopTransitionSpec = {
+                            if (initialState.showsNowPlaying()) {
+                                nowPlayingExitTransition()
+                            } else {
+                                popTransition()
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
 
                 AnimatedVisibility(
                     visible = !nowPlaying,
@@ -329,15 +401,19 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
                         slideInVertically(tween(240)) { fullHeight -> fullHeight },
                     exit = fadeOut(tween(150)) +
                         slideOutVertically(tween(200)) { fullHeight -> fullHeight },
-                    modifier = Modifier.align(Alignment.BottomCenter)
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .onSizeChanged { size -> miniPlayerHeightPx = size.height }
                 ) {
                     MiniPlayer(
                         onExpand = {
                             if (activeBackStack.lastOrNull() !is NowPlayingKey) {
-                                activeBackStack.add(NowPlayingKey)
+                                openNowPlaying()
                             }
                         },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .testTag("mini_player")
                     )
                 }
             }

@@ -2,10 +2,10 @@ package app.curetto.mcpbridge.data
 
 import android.content.Context
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import app.curetto.mcpbridge.R
 
 data class IpcPing(val ok: Boolean, val appVersion: String, val missingSortKeyCount: Int? = null)
@@ -85,7 +85,7 @@ class CurettoIpcClient(context: Context) : SortKeyIpcGateway {
     }
 
     private fun call(method: String, arg: String?, extras: Bundle?): Bundle? =
-        resolver.call(Uri.parse(CONTENT_URI), method, arg, extras)
+        resolver.call(CONTENT_URI.toUri(), method, arg, extras)
 
     companion object {
         const val TARGET_PACKAGE = "app.curetto.player"

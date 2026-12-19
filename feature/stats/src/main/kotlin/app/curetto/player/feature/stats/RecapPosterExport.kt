@@ -1,6 +1,7 @@
 package app.curetto.player.feature.stats
 
 import android.app.Activity
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -19,7 +20,6 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private const val FILE_PROVIDER_AUTHORITY = "app.curetto.player.fileprovider"
 private const val SHARED_POSTER_DIR = "shared_posters"
 private const val KEPT_SHARED_POSTER_FILES = 3
 
@@ -107,12 +107,17 @@ suspend fun shareRecapPoster(context: Context, bitmap: Bitmap) {
             ?.sortedByDescending { cached -> cached.lastModified() }
             ?.drop(KEPT_SHARED_POSTER_FILES)
             ?.forEach { old -> runCatching { old.delete() } }
-        FileProvider.getUriForFile(context, FILE_PROVIDER_AUTHORITY, file)
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }
     withContext(Dispatchers.Main) {
         val localizedContext = ContextCompat.getContextForLanguage(context)
+        val clipData = ClipData.newRawUri(
+            localizedContext.getString(R.string.share_chooser_title),
+            contentUri
+        )
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
+            this.clipData = clipData
             putExtra(Intent.EXTRA_STREAM, contentUri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
@@ -120,6 +125,8 @@ suspend fun shareRecapPoster(context: Context, bitmap: Bitmap) {
             sendIntent,
             localizedContext.getString(R.string.share_chooser_title)
         ).apply {
+            this.clipData = clipData
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             if (context !is Activity) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }

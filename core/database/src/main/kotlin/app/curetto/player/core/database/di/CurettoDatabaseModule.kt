@@ -2,7 +2,8 @@ package app.curetto.player.core.database.di
 
 import android.content.Context
 import androidx.room3.Room
-import androidx.sqlite.driver.AndroidSQLiteDriver
+import androidx.room3.migration.Migration
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import app.curetto.player.core.database.CurettoDatabase
 import app.curetto.player.core.database.dao.FilterRuleDao
 import app.curetto.player.core.database.dao.PlayEventDao
@@ -17,6 +18,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
+/** Explicit schema migrations registered for [CurettoDatabase]. */
+val CURETTO_MIGRATIONS: Array<Migration> = emptyArray()
+
 /**
  * Provides the Room database and its DAOs. The database is a process-wide singleton because
  * Room, and the raw creation callback that seeds preset filter rules, assume a single instance.
@@ -30,9 +34,10 @@ object CurettoDatabaseModule {
     @Singleton
     fun provideCurettoDatabase(@ApplicationContext context: Context): CurettoDatabase =
         Room.databaseBuilder<CurettoDatabase>(context, DATABASE_NAME)
-            .setDriver(AndroidSQLiteDriver())
+            .setDriver(BundledSQLiteDriver())
             .addCallback(CurettoDatabaseCallback())
-            .fallbackToDestructiveMigration()
+            .addMigrations(*CURETTO_MIGRATIONS)
+            .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = false)
             .build()
 
     @Provides

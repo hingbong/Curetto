@@ -12,10 +12,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -31,10 +27,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.component.HiResBadge
 import app.curetto.player.core.designsystem.format.formatArtistsLocalized
 import app.curetto.player.core.designsystem.format.formatDurationMs
@@ -141,7 +139,7 @@ internal fun TrackOverflowMenu(
     Box(modifier = modifier) {
         IconButton(onClick = { expanded = true }) {
             Icon(
-                imageVector = Icons.Filled.MoreVert,
+                painter = painterResource(DesignR.drawable.ic_more_vert),
                 contentDescription = stringResource(R.string.track_more_actions)
             )
         }
@@ -153,7 +151,10 @@ internal fun TrackOverflowMenu(
                     onEnqueueNext()
                 },
                 leadingIcon = {
-                    Icon(imageVector = Icons.Filled.PlayArrow, contentDescription = null)
+                    Icon(
+                        painter = painterResource(DesignR.drawable.ic_play_arrow),
+                        contentDescription = null
+                    )
                 }
             )
             if (onAddToPlaylist != null) {
@@ -165,7 +166,7 @@ internal fun TrackOverflowMenu(
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                            painter = painterResource(DesignR.drawable.ic_playlist_add),
                             contentDescription = null
                         )
                     }

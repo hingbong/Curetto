@@ -1,12 +1,11 @@
 package app.curetto.player.core.scanner
 
 import android.content.Context
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.room3.withWriteTransaction
 import app.curetto.player.core.database.CurettoDatabase
+import app.curetto.player.core.database.PresetFilterRules
 import app.curetto.player.core.database.dao.FilterRuleDao
 import app.curetto.player.core.database.dao.PlayEventDao
 import app.curetto.player.core.database.dao.PlaylistDao
@@ -21,6 +20,7 @@ import app.curetto.player.core.database.toDomain
 import app.curetto.player.core.database.toEntity
 import app.curetto.player.core.database.toRecord
 import app.curetto.player.core.model.AlbumSortField
+import app.curetto.player.core.model.AppBuildInfo
 import app.curetto.player.core.model.ArtistSortField
 import app.curetto.player.core.model.ArtworkColorMode
 import app.curetto.player.core.model.BackupRepository
@@ -39,6 +39,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.enums.enumEntries
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -72,7 +73,8 @@ class BackupRepositoryImpl @Inject constructor(
     private val trackSortKeyDao: TrackSortKeyDao,
     private val trackDao: TrackDao,
     private val preferencesRepository: PreferencesRepository,
-    private val scanner: LibraryScanner
+    private val scanner: LibraryScanner,
+    private val buildInfo: AppBuildInfo
 ) : BackupRepository {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -83,7 +85,7 @@ class BackupRepositoryImpl @Inject constructor(
         withContext(Dispatchers.IO) {
             try {
                 val backup = buildBackup()
-                val uri = Uri.parse(outputUriString)
+                val uri = outputUriString.toUri()
                 val output = context.contentResolver.openOutputStream(uri, "wt")
                     ?: throw IOException("Unable to open output stream: $outputUriString")
                 output.use { stream ->
@@ -123,7 +125,7 @@ class BackupRepositoryImpl @Inject constructor(
     override suspend fun importBackupFromUri(inputUriString: String): Result<ImportResult> =
         withContext(Dispatchers.IO) {
             try {
-                val uri = Uri.parse(inputUriString)
+                val uri = inputUriString.toUri()
                 val accumulator = PlayEventImportAccumulator(
                     batchSize = PLAY_EVENT_BATCH_SIZE,
                     entityFor = { dto -> dto.toRecord().toEntity() },
@@ -212,7 +214,7 @@ class BackupRepositoryImpl @Inject constructor(
             meta = BackupMetaDto(
                 format = BACKUP_FORMAT,
                 schemaVersion = BACKUP_SCHEMA_VERSION,
-                appVersion = readAppVersion(),
+                appVersion = buildInfo.appVersion,
                 exportedAtMs = System.currentTimeMillis()
             ),
             playlists = playlistDtos,
@@ -457,35 +459,13 @@ class BackupRepositoryImpl @Inject constructor(
         return rule.isEnabled != defaultEnabled
     }
 
-    private fun defaultPresetEnabled(rule: FilterRule): Boolean? = when {
-        rule.name == "Off Vocal" || rule.pattern == "off vocal|オフボーカル" -> true
-        rule.name == "Instrumental" || rule.pattern == "instrumental|\\binst\\.|インスト" -> true
-        rule.name == "Karaoke" || rule.pattern == "karaoke|カラオケ" -> true
-        rule.name == "TV MIX / TV Size" || rule.pattern == "tv mix|tv size" -> true
-        rule.name == "Voice Track / 广播剧" || rule.pattern == "voice track|ミニドラマ|ドラマ" -> false
-        else -> null
-    }
-
-    private fun readAppVersion(): String = try {
-        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.packageManager.getPackageInfo(
-                context.packageName,
-                PackageManager.PackageInfoFlags.of(0L)
-            )
-        } else {
-            getLegacyPackageInfo(context.packageName)
-        }
-        info.versionName ?: "unknown"
-    } catch (e: Exception) {
-        "unknown"
-    }
-
-    @Suppress("DEPRECATION")
-    private fun getLegacyPackageInfo(packageName: String) =
-        context.packageManager.getPackageInfo(packageName, 0)
+    private fun defaultPresetEnabled(rule: FilterRule): Boolean? =
+        PresetFilterRules.all.firstOrNull { preset ->
+            preset.name == rule.name || preset.pattern == rule.pattern
+        }?.isEnabled
 
     private inline fun <reified T : Enum<T>> parseEnum(name: String, fallback: T): T =
-        enumValues<T>().firstOrNull { it.name.equals(name, ignoreCase = true) } ?: fallback
+        enumEntries<T>().firstOrNull { it.name.equals(name, ignoreCase = true) } ?: fallback
 
     private fun parsePlayEndReason(value: String): PlayEndReason =
         PlayEndReason.entries.firstOrNull { it.name == value } ?: PlayEndReason.UNKNOWN
@@ -537,9 +517,10 @@ class BackupRepositoryImpl @Inject constructor(
     )
 
     private fun BackupFilterRuleDto.toDomainOrNull(): FilterRule? {
-        val parsedMatchType = enumValues<RuleMatchType>().firstOrNull { it.name == matchType }
+        val parsedMatchType = enumEntries<RuleMatchType>().firstOrNull { it.name == matchType }
             ?: return null
-        val parsedTargetField = enumValues<RuleTargetField>().firstOrNull { it.name == targetField }
+        val parsedTargetField = enumEntries<RuleTargetField>()
+            .firstOrNull { it.name == targetField }
             ?: return null
         if (name.isBlank() && pattern.isBlank()) return null
         if (pattern.isBlank() && maxDurationSec == null) return null

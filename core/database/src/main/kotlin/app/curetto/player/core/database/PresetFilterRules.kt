@@ -4,7 +4,7 @@ import app.curetto.player.core.model.RuleMatchType
 import app.curetto.player.core.model.RuleTargetField
 
 /** Definition of a preset filter rule seeded into `filter_rules` on first database creation. */
-internal data class PresetFilterRule(
+data class PresetFilterRule(
     val name: String,
     val pattern: String,
     val matchType: RuleMatchType,
@@ -13,7 +13,7 @@ internal data class PresetFilterRule(
 )
 
 /** Catalog of the five preset rules; every preset has no duration cap and `isPreset = true`. */
-internal object PresetFilterRules {
+object PresetFilterRules {
     val all: List<PresetFilterRule> = listOf(
         titleRule("Off Vocal", "off vocal|オフボーカル"),
         titleRule("Instrumental", "instrumental|\\binst\\.|インスト"),

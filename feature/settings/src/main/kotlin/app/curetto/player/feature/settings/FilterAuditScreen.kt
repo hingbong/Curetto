@@ -14,11 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
@@ -39,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +46,7 @@ import app.curetto.player.core.designsystem.format.formatArtistsLocalized
 import app.curetto.player.core.designsystem.image.CurettoArtwork
 import app.curetto.player.core.designsystem.text.asString
 import app.curetto.player.core.designsystem.text.resolve
+import app.curetto.player.core.designsystem.theme.LocalMiniPlayerPadding
 import app.curetto.player.core.model.ExclusionAuditItem
 import app.curetto.player.core.model.TrackSummary
 
@@ -77,7 +74,7 @@ fun FilterAuditScreen(onBack: () -> Unit = {}, modifier: Modifier = Modifier) {
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            painter = painterResource(DesignR.drawable.ic_arrow_back),
                             contentDescription = stringResource(DesignR.string.action_back)
                         )
                     }
@@ -102,13 +99,16 @@ fun FilterAuditScreen(onBack: () -> Unit = {}, modifier: Modifier = Modifier) {
                     Text(text = stringResource(R.string.audit_search_placeholder))
                 },
                 leadingIcon = {
-                    Icon(imageVector = Icons.Filled.Search, contentDescription = null)
+                    Icon(
+                        painter = painterResource(DesignR.drawable.ic_search),
+                        contentDescription = null
+                    )
                 },
                 trailingIcon = if (searchQuery.isNotEmpty()) {
                     {
                         IconButton(onClick = { viewModel.onSearchQueryChange("") }) {
                             Icon(
-                                imageVector = Icons.Filled.Clear,
+                                painter = painterResource(DesignR.drawable.ic_close),
                                 contentDescription = stringResource(R.string.audit_clear_search)
                             )
                         }
@@ -130,7 +130,7 @@ fun FilterAuditScreen(onBack: () -> Unit = {}, modifier: Modifier = Modifier) {
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.MusicNote,
+                            painter = painterResource(DesignR.drawable.ic_music_note),
                             contentDescription = null,
                             modifier = Modifier.size(48.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -160,7 +160,12 @@ fun FilterAuditScreen(onBack: () -> Unit = {}, modifier: Modifier = Modifier) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        top = 16.dp,
+                        end = 16.dp,
+                        bottom = LocalMiniPlayerPadding.current + 16.dp
+                    ),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     item {

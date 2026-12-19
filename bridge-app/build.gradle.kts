@@ -1,6 +1,5 @@
 plugins {
-    alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.curetto.android.application)
     alias(libs.plugins.kotlin.serialization)
 }
 
@@ -42,13 +41,9 @@ val hasReleaseSigning = releaseKeystoreFile?.isFile == true &&
 
 android {
     namespace = "app.curetto.mcpbridge"
-    compileSdk = 37
-    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "app.curetto.mcpbridge"
-        minSdk = 29
-        targetSdk = 37
         versionCode = 1
         versionName = "1.0.0"
         buildConfigField("String", "GIT_SHORT_HASH", stringLiteral(gitShortHash))
@@ -56,25 +51,9 @@ android {
         buildConfigField("String", "BUILD_TIME", stringLiteral(buildTime))
     }
 
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_21
-        targetCompatibility = JavaVersion.VERSION_21
-    }
-
-    buildFeatures {
-        buildConfig = true
-        compose = true
-    }
-
     @Suppress("UnstableApiUsage")
     androidResources {
         generateLocaleConfig = true
-    }
-
-    packaging {
-        resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
-        }
     }
 
     signingConfigs {

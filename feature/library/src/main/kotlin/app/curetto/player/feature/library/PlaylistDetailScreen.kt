@@ -16,15 +16,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -50,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +56,7 @@ import app.curetto.player.core.designsystem.format.formatDurationMs
 import app.curetto.player.core.designsystem.image.CurettoArtwork
 import app.curetto.player.core.designsystem.text.UiText
 import app.curetto.player.core.designsystem.text.resolve
+import app.curetto.player.core.designsystem.theme.LocalMiniPlayerPadding
 import app.curetto.player.core.model.LibraryRepository
 import app.curetto.player.core.model.PlayerGateway
 import app.curetto.player.core.model.PlaylistEntry
@@ -213,7 +206,7 @@ fun PlaylistDetailScreen(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            painter = painterResource(DesignR.drawable.ic_arrow_back),
                             contentDescription = stringResource(DesignR.string.action_back)
                         )
                     }
@@ -222,7 +215,7 @@ fun PlaylistDetailScreen(
                     Box {
                         IconButton(onClick = { menuExpanded = true }) {
                             Icon(
-                                imageVector = Icons.Filled.MoreVert,
+                                painter = painterResource(DesignR.drawable.ic_more_vert),
                                 contentDescription = stringResource(R.string.playlist_actions)
                             )
                         }
@@ -237,7 +230,10 @@ fun PlaylistDetailScreen(
                                     showRenameDialog = true
                                 },
                                 leadingIcon = {
-                                    Icon(imageVector = Icons.Filled.Edit, contentDescription = null)
+                                    Icon(
+                                        painter = painterResource(DesignR.drawable.ic_edit),
+                                        contentDescription = null
+                                    )
                                 }
                             )
                             DropdownMenuItem(
@@ -248,7 +244,7 @@ fun PlaylistDetailScreen(
                                 },
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Filled.Delete,
+                                        painter = painterResource(DesignR.drawable.ic_delete),
                                         contentDescription = null
                                     )
                                 }
@@ -281,7 +277,10 @@ fun PlaylistDetailScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp)
+                contentPadding = PaddingValues(
+                    top = 8.dp,
+                    bottom = LocalMiniPlayerPadding.current + 16.dp
+                )
             ) {
                 item(key = "playlist_summary", contentType = "header") {
                     Row(
@@ -291,7 +290,7 @@ fun PlaylistDetailScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                            painter = painterResource(DesignR.drawable.ic_queue_music),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary
                         )
@@ -411,7 +410,7 @@ private fun PlaylistEntryRow(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Filled.MusicNote,
+                    painter = painterResource(DesignR.drawable.ic_music_note),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
                 )
@@ -462,7 +461,7 @@ private fun PlaylistEntryRow(
         Box {
             IconButton(onClick = { menuExpanded = true }) {
                 Icon(
-                    imageVector = Icons.Filled.MoreVert,
+                    painter = painterResource(DesignR.drawable.ic_more_vert),
                     contentDescription = stringResource(R.string.playlist_entry_actions)
                 )
             }
@@ -475,7 +474,10 @@ private fun PlaylistEntryRow(
                     },
                     enabled = canMoveUp,
                     leadingIcon = {
-                        Icon(imageVector = Icons.Filled.KeyboardArrowUp, contentDescription = null)
+                        Icon(
+                            painter = painterResource(DesignR.drawable.ic_keyboard_arrow_up),
+                            contentDescription = null
+                        )
                     }
                 )
                 DropdownMenuItem(
@@ -487,7 +489,7 @@ private fun PlaylistEntryRow(
                     enabled = canMoveDown,
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Filled.KeyboardArrowDown,
+                            painter = painterResource(DesignR.drawable.ic_keyboard_arrow_down),
                             contentDescription = null
                         )
                     }
@@ -499,7 +501,10 @@ private fun PlaylistEntryRow(
                         onRemove()
                     },
                     leadingIcon = {
-                        Icon(imageVector = Icons.Filled.Delete, contentDescription = null)
+                        Icon(
+                            painter = painterResource(DesignR.drawable.ic_delete),
+                            contentDescription = null
+                        )
                     }
                 )
             }

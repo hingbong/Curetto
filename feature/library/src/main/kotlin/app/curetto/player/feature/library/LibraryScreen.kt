@@ -22,11 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
@@ -53,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -60,6 +56,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.compose.collectAsLazyPagingItems
+import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.text.resolve
 import app.curetto.player.core.model.ScanProgress
 import app.curetto.player.core.model.TrackSummary
@@ -131,7 +128,7 @@ fun LibraryScreen(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.MyLocation,
+                            painter = painterResource(DesignR.drawable.ic_my_location_rounded),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -151,13 +148,16 @@ fun LibraryScreen(
                 singleLine = true,
                 placeholder = { Text(stringResource(R.string.library_search_placeholder)) },
                 leadingIcon = {
-                    Icon(imageVector = Icons.Filled.Search, contentDescription = null)
+                    Icon(
+                        painter = painterResource(DesignR.drawable.ic_search),
+                        contentDescription = null
+                    )
                 },
                 trailingIcon = if (query.isNotEmpty()) {
                     {
                         IconButton(onClick = { viewModel.onQueryChange("") }) {
                             Icon(
-                                imageVector = Icons.Filled.Clear,
+                                painter = painterResource(DesignR.drawable.ic_close),
                                 contentDescription = stringResource(R.string.library_clear_search)
                             )
                         }
@@ -364,7 +364,7 @@ private fun EmptyLibraryCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Icon(
-                imageVector = Icons.Filled.LibraryMusic,
+                painter = painterResource(DesignR.drawable.ic_library_music),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary
             )

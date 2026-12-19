@@ -14,11 +14,15 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /**
- * Stateless JSON-RPC 2.0 / MCP dispatcher for Streamable HTTP.
+ * Stateless JSON-RPC 2.0 / MCP (2026-07-28) dispatcher for Streamable HTTP.
  *
- * Supports `initialize`, `ping`, `tools/list` and `tools/call`; notifications without an `id`
- * return 202 Accepted with an empty body. The three tools forward to the main Curetto app
- * through [SortKeyIpcGateway].
+ * Implements the sessionless MCP 2026-07-28 specification:
+ * - Mandatory `server/discover` RPC (replaces the retired `initialize` handshake).
+ * - Request-level `params._meta` version validation (`io.modelcontextprotocol/protocolVersion`).
+ * - Single-request JSON-RPC dispatch only (batch arrays are rejected with `-32600`).
+ * - `ping`, `tools/list`, and `tools/call` forwarding to the main Curetto app through
+ *   [SortKeyIpcGateway].
+ * - Optional transport header alignment verification for `Mcp-Method` and `Mcp-Name`.
  */
 class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
     private val json = Json {
@@ -27,7 +31,11 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
         explicitNulls = false
     }
 
-    fun handle(body: String): McpDispatchResponse {
+    fun handle(
+        body: String,
+        mcpMethodHeader: String? = null,
+        mcpNameHeader: String? = null
+    ): McpDispatchResponse {
         val root = try {
             json.parseToJsonElement(body)
         } catch (e: Exception) {
@@ -35,31 +43,24 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
         }
         return when (root) {
             is JsonObject -> {
-                val response = handleObject(root)
+                val response = handleObject(root, mcpMethodHeader, mcpNameHeader)
                 if (response == null) {
                     McpDispatchResponse(202, null)
                 } else {
                     McpDispatchResponse(200, response.toString())
                 }
             }
-            is JsonArray -> handleBatch(root)
+            // MCP 2026-07-28 removes JSON-RPC batching.
+            is JsonArray -> errorResponse(null, -32600, "Batch requests are not supported")
             else -> errorResponse(null, -32600, "Invalid Request")
         }
     }
 
-    private fun handleBatch(items: JsonArray): McpDispatchResponse {
-        if (items.isEmpty()) return errorResponse(null, -32600, "Invalid Request")
-        val responses = items.mapNotNull { element ->
-            when (element) {
-                is JsonObject -> handleObject(element)
-                else -> errorBody(null, -32600, "Invalid Request")
-            }
-        }
-        if (responses.isEmpty()) return McpDispatchResponse(202, null)
-        return McpDispatchResponse(200, JsonArray(responses).toString())
-    }
-
-    private fun handleObject(obj: JsonObject): JsonObject? {
+    private fun handleObject(
+        obj: JsonObject,
+        mcpMethodHeader: String?,
+        mcpNameHeader: String?
+    ): JsonObject? {
         if (obj["jsonrpc"].primitiveContent() != "2.0") {
             return errorBody(null, -32600, "Invalid Request")
         }
@@ -69,23 +70,59 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
         if (method.isNullOrBlank()) {
             return if (isNotification) null else errorBody(id, -32600, "Invalid Request")
         }
-        if (isNotification) return null
+        if (mcpMethodHeader != null && mcpMethodHeader != method) {
+            return errorBody(id, -32600, "Mcp-Method header does not match JSON-RPC method")
+        }
         val params = obj["params"] as? JsonObject
+        val metaError = validateMeta(params)
+        if (metaError != null) {
+            return if (isNotification) null else errorBody(id, -32602, metaError)
+        }
+        if (isNotification) return null
         return when (method) {
-            "initialize" -> successBody(id, initializeResult())
-            "ping" -> successBody(id, JsonObject(emptyMap()))
-            "tools/list" -> successBody(id, toolsListResult())
-            "tools/call" -> when (val outcome = callTool(params)) {
-                is ToolCallOutcome.Result -> successBody(id, outcome.value)
-                is ToolCallOutcome.ProtocolError ->
-                    errorBody(id, outcome.code, outcome.message)
+            METHOD_SERVER_DISCOVER -> successBody(id, discoverResult())
+            METHOD_PING -> successBody(id, JsonObject(emptyMap()))
+            METHOD_TOOLS_LIST -> successBody(id, toolsListResult())
+            METHOD_TOOLS_CALL -> {
+                val toolName = params?.get("name").primitiveContent()
+                if (mcpNameHeader != null && mcpNameHeader != toolName) {
+                    return errorBody(
+                        id,
+                        -32600,
+                        "Mcp-Name header does not match requested tool name"
+                    )
+                }
+                when (val outcome = callTool(params)) {
+                    is ToolCallOutcome.Result -> successBody(id, outcome.value)
+                    is ToolCallOutcome.ProtocolError ->
+                        errorBody(id, outcome.code, outcome.message)
+                }
             }
             else -> errorBody(id, -32601, "Method not found: $method")
         }
     }
 
-    private fun initializeResult(): JsonObject = buildJsonObject {
-        put("protocolVersion", "2025-03-26")
+    private fun validateMeta(params: JsonObject?): String? {
+        val meta = params?.get("_meta") as? JsonObject ?: return null
+        val requestedVersion = meta[META_PROTOCOL_VERSION].primitiveContent()
+        if (requestedVersion != null && requestedVersion != PROTOCOL_VERSION) {
+            return "Unsupported protocol version: $requestedVersion (expected $PROTOCOL_VERSION)"
+        }
+        val clientCapabilities = meta[META_CLIENT_CAPABILITIES]
+        if (clientCapabilities != null && clientCapabilities !is JsonObject) {
+            return "Invalid $META_CLIENT_CAPABILITIES: expected object"
+        }
+        return null
+    }
+
+    private fun discoverResult(): JsonObject = buildJsonObject {
+        put(
+            "supportedProtocolVersions",
+            buildJsonArray {
+                add(JsonPrimitive(PROTOCOL_VERSION))
+            }
+        )
+        put("protocolVersion", PROTOCOL_VERSION)
         put(
             "capabilities",
             buildJsonObject {
@@ -121,7 +158,7 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
             buildJsonArray {
                 add(
                     buildJsonObject {
-                        put("name", "get_missing_sort_keys")
+                        put("name", TOOL_GET_MISSING_SORT_KEYS)
                         put(
                             "description",
                             "List tracks missing sort keys with pagination (includes title, " +
@@ -174,7 +211,7 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
                 )
                 add(
                     buildJsonObject {
-                        put("name", "search_tracks")
+                        put("name", TOOL_SEARCH_TRACKS)
                         put(
                             "description",
                             "Search visible library tracks by title, album, fileName, or " +
@@ -184,10 +221,7 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
                             "inputSchema",
                             objectSchema(
                                 properties = buildJsonObject {
-                                    put(
-                                        "query",
-                                        stringProperty("Search keyword")
-                                    )
+                                    put("query", stringProperty("Search keyword"))
                                 },
                                 required = listOf("query")
                             )
@@ -196,7 +230,7 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
                 )
                 add(
                     buildJsonObject {
-                        put("name", "upsert_sort_keys")
+                        put("name", TOOL_UPSERT_SORT_KEYS)
                         put(
                             "description",
                             "Persist track sort keys and sync them to the Curetto library " +
@@ -214,6 +248,7 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
                                         buildJsonObject {
                                             put("type", "array")
                                             put("minItems", 1)
+                                            put("maxItems", MAX_UPSERT_ITEMS)
                                             put("description", "Sort-key entries to upsert")
                                             put("items", upsertItemSchema())
                                         }
@@ -231,10 +266,7 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
     private fun upsertItemSchema(): JsonObject = objectSchema(
         properties = buildJsonObject {
             put("trackFingerprint", stringProperty("Track audio fingerprint"))
-            put(
-                "semanticKey",
-                stringProperty("Track semantic key (optional fallback match)")
-            )
+            put("semanticKey", stringProperty("Track semantic key (optional fallback match)"))
             put(
                 "titleSortKey",
                 stringProperty(
@@ -298,9 +330,9 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
             ?: return ToolCallOutcome.ProtocolError(-32602, "Missing tool name")
         val arguments = params["arguments"] as? JsonObject ?: JsonObject(emptyMap())
         return when (name) {
-            "get_missing_sort_keys" -> callGetMissingSortKeys(arguments)
-            "search_tracks" -> callSearchTracks(arguments)
-            "upsert_sort_keys" -> callUpsertSortKeys(arguments)
+            TOOL_GET_MISSING_SORT_KEYS -> callGetMissingSortKeys(arguments)
+            TOOL_SEARCH_TRACKS -> callSearchTracks(arguments)
+            TOOL_UPSERT_SORT_KEYS -> callUpsertSortKeys(arguments)
             else -> ToolCallOutcome.ProtocolError(-32602, "Unknown tool: $name")
         }
     }
@@ -323,7 +355,7 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
         return result.fold(
             onSuccess = { jsonText ->
                 McpLogBus.record(
-                    toolName = "get_missing_sort_keys",
+                    toolName = TOOL_GET_MISSING_SORT_KEYS,
                     summary = missingSummary(jsonText)
                 )
                 ToolCallOutcome.Result(toolResult(jsonText, isError = false))
@@ -331,7 +363,7 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
             onFailure = { error ->
                 val message = error.message ?: error.javaClass.simpleName
                 McpLogBus.record(
-                    toolName = "get_missing_sort_keys",
+                    toolName = TOOL_GET_MISSING_SORT_KEYS,
                     summary = message,
                     isError = true
                 )
@@ -346,7 +378,7 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
         return ipcClient.searchTracks(query).fold(
             onSuccess = { jsonText ->
                 McpLogBus.record(
-                    toolName = "search_tracks",
+                    toolName = TOOL_SEARCH_TRACKS,
                     summary = "Search \"${query.take(30)}\""
                 )
                 ToolCallOutcome.Result(toolResult(jsonText, isError = false))
@@ -354,7 +386,7 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
             onFailure = { error ->
                 val message = error.message ?: error.javaClass.simpleName
                 McpLogBus.record(
-                    toolName = "search_tracks",
+                    toolName = TOOL_SEARCH_TRACKS,
                     summary = message,
                     isError = true
                 )
@@ -369,6 +401,12 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
         if (items.isEmpty()) {
             return ToolCallOutcome.ProtocolError(-32602, "items must not be empty")
         }
+        if (items.size > MAX_UPSERT_ITEMS) {
+            return ToolCallOutcome.ProtocolError(
+                -32602,
+                "items exceeds maximum batch size of $MAX_UPSERT_ITEMS"
+            )
+        }
         for (element in items) {
             val item = element as? JsonObject
             if (item == null || !isValidUpsertItem(item)) {
@@ -381,7 +419,7 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
                 val updated = counts?.first ?: 0
                 val notFound = counts?.second ?: 0
                 McpLogBus.record(
-                    toolName = "upsert_sort_keys",
+                    toolName = TOOL_UPSERT_SORT_KEYS,
                     summary = "Updated $updated, not found $notFound",
                     updatedCount = updated
                 )
@@ -390,7 +428,7 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
             onFailure = { error ->
                 val message = error.message ?: error.javaClass.simpleName
                 McpLogBus.record(
-                    toolName = "upsert_sort_keys",
+                    toolName = TOOL_UPSERT_SORT_KEYS,
                     summary = message,
                     isError = true
                 )
@@ -472,9 +510,20 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
         data class ProtocolError(val code: Int, val message: String) : ToolCallOutcome
     }
 
-    private companion object {
-        const val DEFAULT_LIMIT = 50
-        const val INVALID_UPSERT_ITEM_MESSAGE =
+    companion object {
+        const val PROTOCOL_VERSION = "2026-07-28"
+        const val METHOD_SERVER_DISCOVER = "server/discover"
+        const val METHOD_PING = "ping"
+        const val METHOD_TOOLS_LIST = "tools/list"
+        const val METHOD_TOOLS_CALL = "tools/call"
+        const val TOOL_GET_MISSING_SORT_KEYS = "get_missing_sort_keys"
+        const val TOOL_SEARCH_TRACKS = "search_tracks"
+        const val TOOL_UPSERT_SORT_KEYS = "upsert_sort_keys"
+        const val META_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion"
+        const val META_CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
+        const val MAX_UPSERT_ITEMS = 200
+        private const val DEFAULT_LIMIT = 50
+        private const val INVALID_UPSERT_ITEM_MESSAGE =
             "each item requires trackFingerprint and at least one of " +
                 "titleSortKey or artistSortKey"
     }

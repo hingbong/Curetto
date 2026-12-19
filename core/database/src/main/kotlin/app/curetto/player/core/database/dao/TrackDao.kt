@@ -31,30 +31,14 @@ private const val TRACK_SEARCH_FILTER =
         "OR albumArtists COLLATE NOCASE LIKE '%' || :escapedQuery || '%' ESCAPE '\\')"
 
 /**
- * Extracts the first artist from the JSON array stored in [TrackEntity.artists] using string
- * functions only, so it works on the platform SQLite without the JSON1 extension.
- */
-private const val ARTISTS_JSON_BODY = "substr(artists, 2, length(artists) - 2)"
-
-private const val FIRST_ARTIST_JSON_VALUE =
-    "CASE " +
-        "WHEN instr(" + ARTISTS_JSON_BODY + ", '\",\"') > 0 THEN " +
-        "substr(" + ARTISTS_JSON_BODY + ", 2, " +
-        "instr(" + ARTISTS_JSON_BODY + ", '\",\"') - 2) " +
-        "ELSE substr(" + ARTISTS_JSON_BODY + ", 2, length(" + ARTISTS_JSON_BODY + ") - 2) " +
-        "END"
-
-/**
- * First artist text for sorting. A missing/empty/`[]` array becomes `''`, a non-array value is
- * kept as-is, and JSON `\"` / `\\` escapes are folded back to their literal characters.
+ * Extracts the first artist from the JSON array stored in [TrackEntity.artists] using SQLite's
+ * JSON1 extension provided by `BundledSQLiteDriver`. Non-JSON values are preserved as-is.
  */
 private const val FIRST_ARTIST_SQL =
     "CASE " +
         "WHEN artists IS NULL OR artists = '' THEN '' " +
-        "WHEN substr(artists, 1, 1) <> '[' THEN artists " +
-        "WHEN length(artists) < 4 OR substr(artists, 2, 1) <> '\"' THEN '' " +
-        "ELSE COALESCE(NULLIF(" +
-        "replace(replace(" + FIRST_ARTIST_JSON_VALUE + ", '\\\"', '\"'), '\\\\', '\\'), ''), '') " +
+        "WHEN json_valid(artists) THEN COALESCE(NULLIF(json_extract(artists, '$[0]'), ''), '') " +
+        "ELSE artists " +
         "END"
 
 private const val TRACK_ARTIST_SORT_EXPR =
@@ -201,18 +185,10 @@ interface TrackDao {
     suspend fun setExternalLrcUri(fileId: Long, uri: String?)
 
     @Query(
-        "SELECT fileId, trackFingerprint, semanticKey, contentUri, relativePath, fileName, " +
-            "title, sortKey, artistSortKey, albumKey, albumName, albumArtists, artists, " +
-            "genres, year, " +
-            "trackNumber, discNumber, durationMs, format, sampleRate, bitRate, bitDepth, " +
-            "hasArtwork, isHiRes, dateAddedMs, isExcluded, isForceIncluded " +
-            "FROM tracks WHERE (isExcluded = 0 OR isForceIncluded = 1) " +
-            "AND (:query = '' OR title LIKE '%' || :query || '%' COLLATE NOCASE " +
-            "OR albumName LIKE '%' || :query || '%' COLLATE NOCASE " +
-            "OR fileName LIKE '%' || :query || '%' COLLATE NOCASE) " +
-            "ORDER BY sortKey COLLATE NOCASE"
+        "SELECT " + TRACK_SUMMARY_COLUMNS + " FROM tracks WHERE " + VISIBLE_TRACK_FILTER +
+            " AND " + TRACK_SEARCH_FILTER + " ORDER BY sortKey COLLATE NOCASE"
     )
-    fun observeVisibleTracks(query: String): Flow<List<TrackSummaryProjection>>
+    fun observeVisibleTracks(escapedQuery: String): Flow<List<TrackSummaryProjection>>
 
     @Query(
         "SELECT fileId, trackFingerprint, semanticKey, contentUri, relativePath, fileName, " +

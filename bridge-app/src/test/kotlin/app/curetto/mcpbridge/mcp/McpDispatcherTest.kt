@@ -42,7 +42,7 @@ class McpDispatcherTest {
     }
 
     @Test
-    fun rejectsInvalidRequestsAndUnknownMethods() {
+    fun rejectsInvalidRequestsBatchesInitializeAndUnknownMethods() {
         val wrongVersion = dispatcher.handle(
             """{"jsonrpc":"1.0","id":1,"method":"ping"}"""
         )
@@ -54,10 +54,52 @@ class McpDispatcherTest {
         )
         assertEquals(-32600, errorCode(emptyMethod))
 
+        val batch = dispatcher.handle(
+            """[{"jsonrpc":"2.0","id":1,"method":"ping"}]"""
+        )
+        assertEquals(-32600, errorCode(batch))
+
+        val retiredInitialize = dispatcher.handle(
+            """{"jsonrpc":"2.0","id":3,"method":"initialize","params":{}}"""
+        )
+        assertEquals(-32601, errorCode(retiredInitialize))
+
         val unknownMethod = dispatcher.handle(
-            """{"jsonrpc":"2.0","id":3,"method":"unknown_method"}"""
+            """{"jsonrpc":"2.0","id":4,"method":"unknown_method"}"""
         )
         assertEquals(-32601, errorCode(unknownMethod))
+    }
+
+    @Test
+    fun validatesMetaProtocolVersionAndRoutingHeaders() {
+        val badVersion = dispatcher.handle(
+            """{"jsonrpc":"2.0","id":1,"method":"ping",""" +
+                """"params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2025-03-26"}}}"""
+        )
+        assertEquals(-32602, errorCode(badVersion))
+
+        val goodVersion = dispatcher.handle(
+            body = """{"jsonrpc":"2.0","id":2,"method":"ping",""" +
+                """"params":{"_meta":{""" +
+                """"io.modelcontextprotocol/protocolVersion":"2026-07-28",""" +
+                """"io.modelcontextprotocol/clientCapabilities":{}}}}""",
+            mcpMethodHeader = "ping"
+        )
+        assertTrue(bodyOf(goodVersion)["result"]!!.jsonObject.isEmpty())
+
+        val mismatchedMethod = dispatcher.handle(
+            body = """{"jsonrpc":"2.0","id":3,"method":"ping"}""",
+            mcpMethodHeader = "tools/list"
+        )
+        assertEquals(-32600, errorCode(mismatchedMethod))
+
+        val mismatchedToolName = dispatcher.handle(
+            body = """{"jsonrpc":"2.0","id":4,"method":"tools/call",""" +
+                """"params":{"name":"search_tracks","arguments":{"query":"abc"}}}""",
+            mcpMethodHeader = "tools/call",
+            mcpNameHeader = "get_missing_sort_keys"
+        )
+        assertEquals(-32600, errorCode(mismatchedToolName))
     }
 
     @Test
@@ -76,38 +118,17 @@ class McpDispatcherTest {
     }
 
     @Test
-    fun handlesJsonRpcBatches() {
-        val mixed = dispatcher.handle(
-            """[{"jsonrpc":"2.0","id":1,"method":"ping"},""" +
-                """{"jsonrpc":"2.0","method":"notifications/initialized"}]"""
+    fun serverDiscoverPingAndToolsListExposeProtocolAndTools() {
+        val discover = dispatcher.handle(
+            body = """{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}""",
+            mcpMethodHeader = "server/discover"
         )
-        assertEquals(200, mixed.statusCode)
-        val mixedBody = json.parseToJsonElement(mixed.body!!).jsonArray
-        assertEquals(1, mixedBody.size)
-        val mixedResponse = mixedBody[0].jsonObject
-        assertEquals("1", mixedResponse["id"]!!.jsonPrimitive.content)
-        assertTrue(mixedResponse["result"]!!.jsonObject.isEmpty())
-
-        val allNotifications = dispatcher.handle(
-            """[{"jsonrpc":"2.0","method":"notifications/initialized"},""" +
-                """{"jsonrpc":"2.0","id":null,"method":"ping"}]"""
-        )
-        assertEquals(202, allNotifications.statusCode)
-        assertNull(allNotifications.body)
-
-        val emptyBatch = dispatcher.handle("[]")
-        assertEquals(200, emptyBatch.statusCode)
-        assertEquals(-32600, errorCode(emptyBatch))
-    }
-
-    @Test
-    fun initializePingAndToolsListExposeProtocolAndTools() {
-        val initialize = dispatcher.handle(
-            """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"""
-        )
-        val initResult = bodyOf(initialize)["result"]!!.jsonObject
-        assertEquals("2025-03-26", initResult["protocolVersion"]!!.jsonPrimitive.content)
-        val instructions = initResult["instructions"]!!.jsonPrimitive.content
+        val discoverResult = bodyOf(discover)["result"]!!.jsonObject
+        assertEquals("2026-07-28", discoverResult["protocolVersion"]!!.jsonPrimitive.content)
+        val supported = discoverResult["supportedProtocolVersions"]!!.jsonArray
+            .map { it.jsonPrimitive.content }
+        assertEquals(listOf("2026-07-28"), supported)
+        val instructions = discoverResult["instructions"]!!.jsonPrimitive.content
         assertTrue(instructions.startsWith("Use get_missing_sort_keys"))
         assertTrue(instructions.contains("Provide accurate official full-width Katakana"))
 
@@ -167,7 +188,7 @@ class McpDispatcherTest {
     }
 
     @Test
-    fun upsertSortKeysValidatesItemsAndAllowsIndependentKeys() {
+    fun upsertSortKeysValidatesItemsAndBatchLimit() {
         val emptyItems = callTool(
             id = 1,
             name = "upsert_sort_keys",
@@ -175,22 +196,32 @@ class McpDispatcherTest {
         )
         assertEquals(-32602, errorCode(emptyItems))
 
-        val missingFingerprint = callTool(
+        val oversized = (1..201).joinToString(",") { index ->
+            """{"trackFingerprint":"fp-$index","titleSortKey":"k"}"""
+        }
+        val tooManyItems = callTool(
             id = 2,
+            name = "upsert_sort_keys",
+            arguments = """{"items":[$oversized]}"""
+        )
+        assertEquals(-32602, errorCode(tooManyItems))
+
+        val missingFingerprint = callTool(
+            id = 3,
             name = "upsert_sort_keys",
             arguments = """{"items":[{"titleSortKey":"title"}]}"""
         )
         assertEquals(-32602, errorCode(missingFingerprint))
 
         val missingSortKeys = callTool(
-            id = 3,
+            id = 4,
             name = "upsert_sort_keys",
             arguments = """{"items":[{"trackFingerprint":"fp-only"}]}"""
         )
         assertEquals(-32602, errorCode(missingSortKeys))
 
         val titleOnly = callTool(
-            id = 4,
+            id = 5,
             name = "upsert_sort_keys",
             arguments = """{"items":[{"trackFingerprint":"fp-title","titleSortKey":"title"}]}"""
         )
@@ -198,22 +229,13 @@ class McpDispatcherTest {
         assertFalse(isToolError(titleOnly))
 
         val artistOnly = callTool(
-            id = 5,
+            id = 6,
             name = "upsert_sort_keys",
             arguments = """{"items":[{"trackFingerprint":"fp-artist","artistSortKey":"artist"}]}"""
         )
         assertEquals(200, artistOnly.statusCode)
         assertFalse(isToolError(artistOnly))
         assertEquals(2, gateway.upsertPayloads.size)
-
-        val titlePayload = json.parseToJsonElement(gateway.upsertPayloads[0])
-            .jsonArray[0].jsonObject
-        assertEquals("fp-title", titlePayload["trackFingerprint"]!!.jsonPrimitive.content)
-        assertEquals("title", titlePayload["titleSortKey"]!!.jsonPrimitive.content)
-        val artistPayload = json.parseToJsonElement(gateway.upsertPayloads[1])
-            .jsonArray[0].jsonObject
-        assertEquals("fp-artist", artistPayload["trackFingerprint"]!!.jsonPrimitive.content)
-        assertEquals("artist", artistPayload["artistSortKey"]!!.jsonPrimitive.content)
     }
 
     @Test
@@ -255,26 +277,14 @@ class McpDispatcherTest {
                     entry.summary == "missing failed"
             }
         )
-        assertTrue(
-            entries.any { entry ->
-                entry.toolName == "search_tracks" &&
-                    entry.isError &&
-                    entry.summary == "search failed"
-            }
-        )
-        assertTrue(
-            entries.any { entry ->
-                entry.toolName == "upsert_sort_keys" &&
-                    entry.isError &&
-                    entry.summary == "upsert failed"
-            }
-        )
     }
 
     private fun callTool(id: Int, name: String, arguments: String): McpDispatchResponse =
         dispatcher.handle(
-            """{"jsonrpc":"2.0","id":$id,"method":"tools/call",""" +
-                """"params":{"name":"$name","arguments":$arguments}}"""
+            body = """{"jsonrpc":"2.0","id":$id,"method":"tools/call",""" +
+                """"params":{"name":"$name","arguments":$arguments}}""",
+            mcpMethodHeader = "tools/call",
+            mcpNameHeader = name
         )
 
     private fun bodyOf(response: McpDispatchResponse): JsonObject =

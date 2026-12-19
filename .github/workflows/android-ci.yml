@@ -62,7 +62,7 @@ jobs:
               exit 1
             fi
           done
-          KEYSTORE_PATH="$RUNNER_TEMP/maplestory-intl.jks"
+          KEYSTORE_PATH="$RUNNER_TEMP/curetto-release.jks"
           printf '%s' "$APK_SIGN_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_PATH"
           chmod 600 "$KEYSTORE_PATH"
           echo "APK_SIGN_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
@@ -75,7 +75,7 @@ jobs:
       - name: Install Android platform
         run: |
           yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
+          sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6.5.0

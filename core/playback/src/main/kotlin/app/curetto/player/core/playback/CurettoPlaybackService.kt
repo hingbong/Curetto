@@ -63,6 +63,7 @@ class CurettoPlaybackService : MediaLibraryService() {
 
     private lateinit var exoPlayer: ExoPlayer
     private lateinit var playEventTracker: PlayEventTracker
+    private lateinit var artworkBitmapLoader: ArtworkBitmapLoader
     private var mediaSession: MediaLibrarySession? = null
     private var pendingManualSelection = false
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -128,8 +129,9 @@ class CurettoPlaybackService : MediaLibraryService() {
         )
         exoPlayer.addListener(playerListener)
         applyAudioOffloadPreference(enabled = true)
+        artworkBitmapLoader = ArtworkBitmapLoader(this)
         mediaSession = MediaLibrarySession.Builder(this, exoPlayer, sessionCallback)
-            .setBitmapLoader(ArtworkBitmapLoader(this))
+            .setBitmapLoader(artworkBitmapLoader)
             .setSessionActivity(sessionActivityIntentFactory.createNowPlayingPendingIntent())
             .build()
         setMediaNotificationProvider(createNotificationProvider())
@@ -147,6 +149,7 @@ class CurettoPlaybackService : MediaLibraryService() {
         exoPlayer.removeListener(playerListener)
         mediaSession?.release()
         mediaSession = null
+        artworkBitmapLoader.release()
         exoPlayer.release()
         finishEventWrites()
         super.onDestroy()

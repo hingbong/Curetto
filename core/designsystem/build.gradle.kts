@@ -14,11 +14,9 @@ dependencies {
     api(libs.androidx.compose.foundation)
     api(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui.tooling.preview)
-    implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.lifecycle.runtime.compose)
 
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.palette)
     implementation(libs.material.color.utilities)
     // CurettoImageLoader and the Hilt ImageLoader provider are part of this module's API.
     api(libs.coil3.compose)

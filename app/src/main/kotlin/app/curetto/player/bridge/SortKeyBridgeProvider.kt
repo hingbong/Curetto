@@ -2,11 +2,10 @@ package app.curetto.player.bridge
 
 import android.content.ContentProvider
 import android.content.ContentValues
-import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
+import app.curetto.player.BuildConfig
 import app.curetto.player.core.database.dao.TrackDao
 import app.curetto.player.core.database.dao.TrackSortKeyDao
 import app.curetto.player.core.database.entity.TrackEntity
@@ -18,6 +17,7 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -48,7 +48,7 @@ class SortKeyBridgeProvider : ContentProvider() {
             METHOD_PING -> runBlocking(Dispatchers.IO) {
                 Bundle().apply {
                     putBoolean(KEY_OK, true)
-                    putString(KEY_APP_VERSION, readAppVersion(appContext))
+                    putString(KEY_APP_VERSION, BuildConfig.VERSION_NAME)
                     putInt(
                         KEY_MISSING_COUNT,
                         entryPoint.trackDao().countMissingVisibleSortKeys()
@@ -111,7 +111,17 @@ class SortKeyBridgeProvider : ContentProvider() {
         val parsed = if (arg.isNullOrBlank()) {
             JsonArray(emptyList())
         } else {
-            Json.parseToJsonElement(arg) as? JsonArray ?: JsonArray(emptyList())
+            try {
+                Json.parseToJsonElement(arg) as? JsonArray
+                    ?: return errorJson("Expected JSON array payload")
+            } catch (e: SerializationException) {
+                return errorJson("Malformed JSON payload")
+            } catch (e: IllegalArgumentException) {
+                return errorJson("Invalid JSON payload")
+            }
+        }
+        if (parsed.size > MAX_LIMIT) {
+            return errorJson("Payload exceeds maximum batch size of $MAX_LIMIT")
         }
         val now = System.currentTimeMillis()
         val entries = parsed.mapNotNull { element ->
@@ -137,6 +147,12 @@ class SortKeyBridgeProvider : ContentProvider() {
         }.toString()
     }
 
+    private fun errorJson(message: String): String = buildJsonObject {
+        put("updatedCount", 0)
+        put("notFoundCount", 0)
+        put("error", message)
+    }.toString()
+
     private fun trackItemJson(track: TrackEntity): JsonObject = buildJsonObject {
         put("trackFingerprint", track.trackFingerprint)
         put("semanticKey", track.semanticKey)
@@ -152,24 +168,6 @@ class SortKeyBridgeProvider : ContentProvider() {
     private fun resultBundle(json: String): Bundle = Bundle().apply {
         putString(RESULT_KEY, json)
     }
-
-    private fun readAppVersion(appContext: android.content.Context): String = try {
-        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            appContext.packageManager.getPackageInfo(
-                appContext.packageName,
-                PackageManager.PackageInfoFlags.of(0L)
-            )
-        } else {
-            getLegacyPackageInfo(appContext.packageManager, appContext.packageName)
-        }
-        info.versionName ?: "unknown"
-    } catch (e: Exception) {
-        "unknown"
-    }
-
-    @Suppress("DEPRECATION")
-    private fun getLegacyPackageInfo(packageManager: PackageManager, packageName: String) =
-        packageManager.getPackageInfo(packageName, 0)
 
     private fun JsonObject.optionalString(key: String): String? {
         val element = this[key] ?: return null

@@ -8,10 +8,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -23,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -30,6 +27,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.format.formatArtistsLocalized
 import app.curetto.player.core.designsystem.image.CurettoArtwork
 import app.curetto.player.core.model.PlaybackState
@@ -115,11 +113,13 @@ fun MiniPlayer(onExpand: () -> Unit, modifier: Modifier = Modifier) {
                 }
                 IconButton(onClick = { viewModel.togglePlayPause() }) {
                     Icon(
-                        imageVector = if (state.isPlaying) {
-                            Icons.Filled.Pause
-                        } else {
-                            Icons.Filled.PlayArrow
-                        },
+                        painter = painterResource(
+                            if (state.isPlaying) {
+                                DesignR.drawable.ic_pause
+                            } else {
+                                DesignR.drawable.ic_play_arrow
+                            }
+                        ),
                         contentDescription = if (state.isPlaying) {
                             stringResource(R.string.action_pause)
                         } else {
@@ -130,7 +130,7 @@ fun MiniPlayer(onExpand: () -> Unit, modifier: Modifier = Modifier) {
                 }
                 IconButton(onClick = { viewModel.skipNext() }) {
                     Icon(
-                        imageVector = Icons.Filled.SkipNext,
+                        painter = painterResource(DesignR.drawable.ic_skip_next),
                         contentDescription = stringResource(R.string.action_next),
                         modifier = Modifier.size(28.dp)
                     )

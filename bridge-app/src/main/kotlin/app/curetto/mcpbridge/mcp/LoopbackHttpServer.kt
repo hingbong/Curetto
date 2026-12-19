@@ -9,22 +9,29 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URI
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * Minimal Streamable HTTP MCP endpoint bound strictly to the loopback interface.
+ * Stateless Streamable HTTP MCP (2026-07-28) endpoint bound strictly to the IPv4 loopback
+ * interface.
  *
- * `GET /health` is unauthenticated; `GET /mcp` returns 405 (stateless JSON responses only);
- * `DELETE /mcp` requires `Authorization: Bearer <token>` and returns 204 No Content;
- * `POST /mcp` requires `Authorization: Bearer <token>` and a UTF-8 body of at most 2 MB
- * delimited by either `Content-Length` or `Transfer-Encoding: chunked`. Notifications without
- * an `id` are answered with `202 Accepted` and no body.
+ * - `GET /health` is unauthenticated.
+ * - `GET /mcp` and `DELETE /mcp` return `405 Method Not Allowed` (MCP 2026-07-28 is sessionless).
+ * - `POST /mcp` enforces:
+ *   - Loopback-only `Host` and (if present) `Origin` headers for DNS rebinding protection.
+ *   - Constant-time `Authorization: Bearer <token>` validation.
+ *   - Required `Mcp-Method` header (and `Mcp-Name` for `tools/call`).
+ *   - UTF-8 body up to 2 MB framed with `Content-Length` or `Transfer-Encoding: chunked`.
  */
 class LoopbackHttpServer(
     private val port: Int,
@@ -44,9 +51,19 @@ class LoopbackHttpServer(
 
     private var serverSocket: ServerSocket? = null
     private var acceptThread: Thread? = null
-    private val workers: ExecutorService = Executors.newCachedThreadPool { runnable ->
-        Thread(runnable, "curetto-bridge-http-worker").apply { isDaemon = true }
-    }
+    private val expectedAuthBytes =
+        "Bearer $bearerToken".toByteArray(StandardCharsets.UTF_8)
+    private val workers: ExecutorService = ThreadPoolExecutor(
+        WORKER_CORE_THREADS,
+        WORKER_MAX_THREADS,
+        WORKER_KEEP_ALIVE_SEC,
+        TimeUnit.SECONDS,
+        ArrayBlockingQueue(WORKER_QUEUE_CAPACITY),
+        { runnable ->
+            Thread(runnable, "curetto-bridge-http-worker").apply { isDaemon = true }
+        },
+        ThreadPoolExecutor.AbortPolicy()
+    )
 
     @Throws(IOException::class)
     fun start() {
@@ -84,6 +101,11 @@ class LoopbackHttpServer(
             try {
                 workers.execute { handleConnection(client) }
             } catch (e: RejectedExecutionException) {
+                runCatching {
+                    client.getOutputStream().let { output ->
+                        writeResponse(output, 503, errorJson("server_busy"))
+                    }
+                }
                 runCatching { client.close() }
             }
         }
@@ -111,17 +133,17 @@ class LoopbackHttpServer(
                 writeResponse(output, 400, errorJson("bad_request"))
                 return
             }
+            if (!isAllowedHostAndOrigin(headers)) {
+                writeResponse(output, 403, errorJson("forbidden_origin"))
+                return
+            }
             when {
                 path == PATH_HEALTH && method == "GET" ->
                     writeResponse(output, 200, "{\"ok\":true}")
                 path == PATH_HEALTH ->
                     writeResponse(output, 405, errorJson("method_not_allowed"))
-                path == PATH_MCP && method == "GET" ->
-                    writeResponse(output, 405, errorJson("method_not_allowed"))
                 path == PATH_MCP && method == "POST" ->
                     handleMcpPost(input, output, headers)
-                path == PATH_MCP && method == "DELETE" ->
-                    handleMcpDelete(output, headers)
                 path == PATH_MCP ->
                     writeResponse(output, 405, errorJson("method_not_allowed"))
                 else -> writeResponse(output, 404, errorJson("not_found"))
@@ -139,13 +161,23 @@ class LoopbackHttpServer(
         headers: Map<String, String>
     ) {
         val authorization = headers[HEADER_AUTHORIZATION]
-        if (authorization != "Bearer $bearerToken") {
+        if (!isAuthorized(authorization)) {
             writeResponse(
                 output = output,
                 status = 401,
                 body = errorJson("unauthorized"),
                 extraHeaders = mapOf("WWW-Authenticate" to "Bearer")
             )
+            return
+        }
+        val mcpMethod = headers[HEADER_MCP_METHOD]?.trim().orEmpty()
+        if (mcpMethod.isEmpty()) {
+            writeResponse(output, 400, errorJson("missing_mcp_method_header"))
+            return
+        }
+        val mcpName = headers[HEADER_MCP_NAME]?.trim()?.takeIf { it.isNotEmpty() }
+        if (mcpMethod == McpDispatcher.METHOD_TOOLS_CALL && mcpName == null) {
+            writeResponse(output, 400, errorJson("missing_mcp_name_header"))
             return
         }
         val bodyBytes = when (val readResult = readRequestBody(input, headers)) {
@@ -166,7 +198,11 @@ class LoopbackHttpServer(
         onValidMcpRequest()
         val body = String(bodyBytes, StandardCharsets.UTF_8)
         val response = try {
-            dispatcher.handle(body)
+            dispatcher.handle(
+                body = body,
+                mcpMethodHeader = mcpMethod,
+                mcpNameHeader = mcpName
+            )
         } catch (e: Exception) {
             McpDispatchResponse(statusCode = 500, body = errorJson("internal_error"))
         }
@@ -178,18 +214,31 @@ class LoopbackHttpServer(
         )
     }
 
-    private fun handleMcpDelete(output: OutputStream, headers: Map<String, String>) {
-        val authorization = headers[HEADER_AUTHORIZATION]
-        if (authorization != "Bearer $bearerToken") {
-            writeResponse(
-                output = output,
-                status = 401,
-                body = errorJson("unauthorized"),
-                extraHeaders = mapOf("WWW-Authenticate" to "Bearer")
-            )
-            return
+    private fun isAuthorized(headerValue: String?): Boolean {
+        if (headerValue == null) return false
+        val actual = headerValue.toByteArray(StandardCharsets.UTF_8)
+        return MessageDigest.isEqual(expectedAuthBytes, actual)
+    }
+
+    private fun isAllowedHostAndOrigin(headers: Map<String, String>): Boolean {
+        val host = headers[HEADER_HOST]?.trim()?.lowercase(Locale.ROOT)
+        if (host != null && !isLoopbackHost(host)) return false
+        val origin = headers[HEADER_ORIGIN]?.trim()
+        if (!origin.isNullOrEmpty()) {
+            val originHost = runCatching { URI(origin).host?.lowercase(Locale.ROOT) }
+                .getOrNull() ?: return false
+            if (originHost !in ALLOWED_LOOPBACK_HOSTS) return false
         }
-        writeResponse(output, 204, null, contentType = null)
+        return true
+    }
+
+    private fun isLoopbackHost(rawHost: String): Boolean {
+        val hostOnly = if (rawHost.startsWith("[")) {
+            rawHost.substringBefore("]") + "]"
+        } else {
+            rawHost.substringBefore(":")
+        }
+        return hostOnly in ALLOWED_LOOPBACK_HOSTS
     }
 
     private fun readRequestBody(input: InputStream, headers: Map<String, String>): BodyReadResult {
@@ -262,7 +311,7 @@ class LoopbackHttpServer(
     }
 
     private fun readLine(input: InputStream, maxBytes: Int = MAX_REQUEST_LINE_BYTES): String? {
-        val out = ByteArrayOutputStream()
+        val out = ByteArrayOutputStream(LINE_INITIAL_CAPACITY)
         while (true) {
             val value = input.read()
             if (value == -1) {
@@ -329,11 +378,13 @@ class LoopbackHttpServer(
         204 -> "No Content"
         400 -> "Bad Request"
         401 -> "Unauthorized"
+        403 -> "Forbidden"
         404 -> "Not Found"
         405 -> "Method Not Allowed"
         411 -> "Length Required"
         413 -> "Payload Too Large"
         500 -> "Internal Server Error"
+        503 -> "Service Unavailable"
         else -> "Error"
     }
 
@@ -355,15 +406,25 @@ class LoopbackHttpServer(
         // Android's InetAddress.getLoopbackAddress() returns IPv6 ::1, while clients connect to
         // 127.0.0.1, so bind explicitly to the IPv4 loopback address.
         private val LOOPBACK_BIND_ADDRESS = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
+        private val ALLOWED_LOOPBACK_HOSTS = setOf("127.0.0.1", "localhost", "[::1]", "::1")
         const val PATH_HEALTH = "/health"
         const val PATH_MCP = "/mcp"
         const val HEADER_AUTHORIZATION = "authorization"
+        const val HEADER_HOST = "host"
+        const val HEADER_ORIGIN = "origin"
+        const val HEADER_MCP_METHOD = "mcp-method"
+        const val HEADER_MCP_NAME = "mcp-name"
         const val HEADER_CONTENT_LENGTH = "content-length"
         const val HEADER_TRANSFER_ENCODING = "transfer-encoding"
         const val MAX_BODY_BYTES = 2L * 1024L * 1024L
         const val MAX_REQUEST_LINE_BYTES = 8 * 1024
         const val MAX_HEADER_LINE_BYTES = 16 * 1024
         const val MAX_HEADER_BYTES = 64 * 1024
+        const val LINE_INITIAL_CAPACITY = 128
         const val READ_TIMEOUT_MS = 10_000
+        const val WORKER_CORE_THREADS = 2
+        const val WORKER_MAX_THREADS = 8
+        const val WORKER_KEEP_ALIVE_SEC = 60L
+        const val WORKER_QUEUE_CAPACITY = 32
     }
 }

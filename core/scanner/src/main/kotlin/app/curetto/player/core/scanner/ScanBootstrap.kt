@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -98,10 +99,13 @@ class ScanBootstrap @Inject constructor(
 
     private fun schedulePeriodicScan() {
         try {
+            val constraints = Constraints.Builder()
+                .setRequiresBatteryNotLow(true)
+                .build()
             val request = PeriodicWorkRequestBuilder<ScanWorker>(
                 PERIODIC_INTERVAL_HOURS,
                 TimeUnit.HOURS
-            ).build()
+            ).setConstraints(constraints).build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 ScanWorker.PERIODIC_WORK_NAME,
                 ExistingPeriodicWorkPolicy.KEEP,

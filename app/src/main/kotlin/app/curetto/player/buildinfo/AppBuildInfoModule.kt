@@ -14,6 +14,7 @@ object AppBuildInfoModule {
     @Provides
     @Singleton
     fun provideAppBuildInfo(): AppBuildInfo = AppBuildInfo(
+        appVersion = BuildConfig.VERSION_NAME,
         gitShortHash = BuildConfig.GIT_SHORT_HASH,
         commitTime = BuildConfig.GIT_COMMIT_TIME,
         buildTime = BuildConfig.BUILD_TIME
