@@ -2,7 +2,9 @@ package app.curetto.player.core.scanner
 
 import app.curetto.player.core.database.dao.FilterRuleDao
 import app.curetto.player.core.database.dao.TrackDao
+import app.curetto.player.core.database.dao.TrackFilterRow
 import app.curetto.player.core.database.dao.TrackOverrideDao
+import app.curetto.player.core.database.dao.TrackScanRow
 import app.curetto.player.core.database.dao.TrackSortKeyDao
 import app.curetto.player.core.database.entity.TrackEntity
 import app.curetto.player.core.database.entity.TrackSortKeyEntity
@@ -27,7 +29,7 @@ import kotlinx.coroutines.withContext
 /**
  * Incremental MediaStore scanner.
  *
- * A scan compares MediaStore rows against [TrackDao.getScanStates]: unchanged files (same
+ * A scan compares MediaStore rows against [TrackDao.getScanRows]: unchanged files (same
  * dateModifiedSec + sizeBytes) are never opened; filter rules and overrides are still re-applied.
  * Deleted files are removed, new/changed files are tag-parsed and fingerprinted. Only one scan
  * can run at a time (a [Mutex] serialises UI, WorkManager and ContentObserver callers).
@@ -76,48 +78,70 @@ class LibraryScanner @Inject constructor(
                 val compiledRules = FilterEngine.compile(rules)
                 val overrides = trackOverrideDao.getOverrides()
                     .associate { it.trackFingerprint to it.isForceIncluded }
-                val scanStates = trackDao.getScanStates().associateBy { it.fileId }
-                val existingEntities = trackDao.getAllEntities().associateBy { it.fileId }
+                val existingRows = trackDao.getScanRows().associateBy { it.fileId }
                 val storedSortKeys = StoredSortKeyIndex(trackSortKeyDao.getAll())
                 val lrcFiles = mediaStoreScanner.queryLrcFiles(whitelist)
                 val currentIds = HashSet<Long>()
                 val pendingUpserts = ArrayList<TrackEntity>()
+                val pendingUnchangedUpdates = ArrayList<PendingUnchangedUpdate>()
                 var scannedCount = 0
                 for (row in rows) {
                     currentIds.add(row.fileId)
-                    val existing = existingEntities[row.fileId]
-                    val state = scanStates[row.fileId]
+                    val existing = existingRows[row.fileId]
                     val lrcUri = if (lrcFiles != null) {
                         lrcFiles[mediaStoreScanner.lrcKey(row.relativePath, row.displayName)]
                     } else {
                         existing?.externalLrcUri
                     }
-                    val unchanged = !fullScan && existing != null && state != null &&
-                        state.dateModifiedSec == row.dateModifiedSec &&
-                        state.sizeBytes == row.sizeBytes &&
+                    val unchanged = !fullScan && existing != null &&
+                        existing.dateModifiedSec == row.dateModifiedSec &&
+                        existing.sizeBytes == row.sizeBytes &&
                         !FingerprintGenerator.isFallback(existing.trackFingerprint)
-                    val baseEntity = if (unchanged && existing != null) {
+                    if (unchanged && existing != null) {
                         val stored = storedSortKeys.find(
                             existing.trackFingerprint,
                             existing.semanticKey
                         )
                         val storedTitleKey = JapaneseSortText.normalizeKey(stored?.titleSortKey)
                         val storedArtistKey = JapaneseSortText.normalizeKey(stored?.artistSortKey)
-                        existing.copy(
-                            externalLrcUri = lrcUri,
-                            sortKey = storedTitleKey ?: existing.sortKey,
-                            artistSortKey = storedArtistKey ?: existing.artistSortKey,
-                            needsSortKey = if (storedTitleKey != null) {
-                                false
-                            } else {
-                                existing.needsSortKey
-                            }
-                        )
+                        val newSortKey = storedTitleKey ?: existing.sortKey
+                        val newArtistSortKey = storedArtistKey ?: existing.artistSortKey
+                        val newNeedsSortKey = if (storedTitleKey != null) {
+                            false
+                        } else {
+                            existing.needsSortKey
+                        }
+                        val matched = compiledRules.firstMatch(existing.toFilterTrack())
+                        val isExcluded = matched != null
+                        val excludedByRuleId = matched?.id
+                        val isForceIncluded = overrides[existing.trackFingerprint] ?: false
+                        if (newSortKey != existing.sortKey ||
+                            newArtistSortKey != existing.artistSortKey ||
+                            newNeedsSortKey != existing.needsSortKey ||
+                            lrcUri != existing.externalLrcUri ||
+                            isExcluded != existing.isExcluded ||
+                            excludedByRuleId != existing.excludedByRuleId ||
+                            isForceIncluded != existing.isForceIncluded
+                        ) {
+                            pendingUnchangedUpdates.add(
+                                PendingUnchangedUpdate(
+                                    fileId = existing.fileId,
+                                    externalLrcUri = lrcUri,
+                                    sortKey = newSortKey,
+                                    artistSortKey = newArtistSortKey,
+                                    needsSortKey = newNeedsSortKey,
+                                    isExcluded = isExcluded,
+                                    excludedByRuleId = excludedByRuleId,
+                                    isForceIncluded = isForceIncluded
+                                )
+                            )
+                        }
                     } else {
-                        buildEntity(row, lrcUri, storedSortKeys)
+                        val baseEntity = buildEntity(row, lrcUri, storedSortKeys)
+                        pendingUpserts.add(
+                            applyFilterState(baseEntity, compiledRules, overrides)
+                        )
                     }
-                    val updated = applyFilterState(baseEntity, compiledRules, overrides)
-                    if (!unchanged || updated != existing) pendingUpserts.add(updated)
                     scannedCount++
                     if (scannedCount % PROGRESS_STEP == 0) {
                         mutableProgress.value = mutableProgress.value.copy(
@@ -125,7 +149,19 @@ class LibraryScanner @Inject constructor(
                         )
                     }
                 }
-                val deletedIds = existingEntities.keys.filter { it !in currentIds }
+                for (update in pendingUnchangedUpdates) {
+                    trackDao.updateUnchangedTrackState(
+                        fileId = update.fileId,
+                        externalLrcUri = update.externalLrcUri,
+                        sortKey = update.sortKey,
+                        artistSortKey = update.artistSortKey,
+                        needsSortKey = update.needsSortKey,
+                        isExcluded = update.isExcluded,
+                        excludedByRuleId = update.excludedByRuleId,
+                        isForceIncluded = update.isForceIncluded
+                    )
+                }
+                val deletedIds = existingRows.keys.filter { it !in currentIds }
                 if (deletedIds.isNotEmpty()) trackDao.deleteByIds(deletedIds)
                 upsertInBatches(pendingUpserts)
                 localDeviceStateStore.setLastScanMs(System.currentTimeMillis())
@@ -156,11 +192,24 @@ class LibraryScanner @Inject constructor(
                 val compiledRules = FilterEngine.compile(rules)
                 val overrides = trackOverrideDao.getOverrides()
                     .associate { it.trackFingerprint to it.isForceIncluded }
-                val updates = trackDao.getAllEntities().mapNotNull { entity ->
-                    val updated = applyFilterState(entity, compiledRules, overrides)
-                    if (updated != entity) updated else null
+                for (row in trackDao.getFilterRows()) {
+                    val matched = compiledRules.firstMatch(row.toFilterTrack())
+                    val isExcluded = matched != null
+                    val excludedByRuleId = matched?.id
+                    val isForceIncluded = overrides[row.trackFingerprint] ?: false
+                    if (isExcluded == row.isExcluded &&
+                        excludedByRuleId == row.excludedByRuleId &&
+                        isForceIncluded == row.isForceIncluded
+                    ) {
+                        continue
+                    }
+                    trackDao.updateFilterState(
+                        fileId = row.fileId,
+                        isExcluded = isExcluded,
+                        ruleId = excludedByRuleId,
+                        isForceIncluded = isForceIncluded
+                    )
                 }
-                upsertInBatches(updates)
                 true
             } catch (e: CancellationException) {
                 throw e
@@ -329,6 +378,22 @@ class LibraryScanner @Inject constructor(
         durationMs = durationMs
     )
 
+    private fun TrackScanRow.toFilterTrack(): FilterTrack = FilterTrack(
+        title = title,
+        fileName = fileName,
+        relativePath = relativePath,
+        artists = artists,
+        durationMs = durationMs
+    )
+
+    private fun TrackFilterRow.toFilterTrack(): FilterTrack = FilterTrack(
+        title = title,
+        fileName = fileName,
+        relativePath = relativePath,
+        artists = artists,
+        durationMs = durationMs
+    )
+
     companion object {
         private const val PROGRESS_STEP = 25
         private const val UPSERT_BATCH_SIZE = 200
@@ -336,6 +401,18 @@ class LibraryScanner @Inject constructor(
         private const val HI_RES_BIT_DEPTH = 24
     }
 }
+
+/** Fields changed by a scan for an unchanged track; only applied when at least one differs. */
+private data class PendingUnchangedUpdate(
+    val fileId: Long,
+    val externalLrcUri: String?,
+    val sortKey: String?,
+    val artistSortKey: String?,
+    val needsSortKey: Boolean,
+    val isExcluded: Boolean,
+    val excludedByRuleId: Long?,
+    val isForceIncluded: Boolean
+)
 
 private class StoredSortKeyIndex(entries: List<TrackSortKeyEntity>) {
     private val byFingerprint = entries.associateBy { it.trackFingerprint }

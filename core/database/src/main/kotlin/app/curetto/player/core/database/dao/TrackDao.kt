@@ -95,6 +95,43 @@ data class TrackSectionRow(
 @ColumnTypeConverters(StringListConverter::class)
 data class TrackGenresRow(val genres: List<String>)
 
+/** Minimal row needed by a scan to skip unchanged files without loading full entities. */
+@ColumnTypeConverters(StringListConverter::class)
+data class TrackScanRow(
+    val fileId: Long,
+    val trackFingerprint: String,
+    val semanticKey: String,
+    val relativePath: String,
+    val fileName: String,
+    val title: String,
+    val sortKey: String?,
+    val needsSortKey: Boolean,
+    val artistSortKey: String?,
+    val artists: List<String>,
+    val durationMs: Long,
+    val isExcluded: Boolean,
+    val isForceIncluded: Boolean,
+    val externalLrcUri: String?,
+    val excludedByRuleId: Long?,
+    val dateModifiedSec: Long,
+    val sizeBytes: Long
+)
+
+/** Minimal row needed to re-apply filter rules without loading full entities. */
+@ColumnTypeConverters(StringListConverter::class)
+data class TrackFilterRow(
+    val fileId: Long,
+    val trackFingerprint: String,
+    val title: String,
+    val fileName: String,
+    val relativePath: String,
+    val artists: List<String>,
+    val durationMs: Long,
+    val isExcluded: Boolean,
+    val excludedByRuleId: Long?,
+    val isForceIncluded: Boolean
+)
+
 @Dao
 @DaoReturnTypeConverters(PagingSourceDaoReturnTypeConverter::class)
 interface TrackDao {
@@ -106,6 +143,20 @@ interface TrackDao {
 
     @Query("SELECT fileId, dateModifiedSec, sizeBytes FROM tracks")
     suspend fun getScanStates(): List<TrackScanState>
+
+    @Query(
+        "SELECT fileId, trackFingerprint, semanticKey, relativePath, fileName, title, " +
+            "sortKey, needsSortKey, artistSortKey, artists, durationMs, isExcluded, " +
+            "isForceIncluded, externalLrcUri, excludedByRuleId, dateModifiedSec, sizeBytes " +
+            "FROM tracks"
+    )
+    suspend fun getScanRows(): List<TrackScanRow>
+
+    @Query(
+        "SELECT fileId, trackFingerprint, title, fileName, relativePath, artists, " +
+            "durationMs, isExcluded, excludedByRuleId, isForceIncluded FROM tracks"
+    )
+    suspend fun getFilterRows(): List<TrackFilterRow>
 
     @Query("SELECT * FROM tracks WHERE trackFingerprint = :fingerprint LIMIT 1")
     suspend fun findByFingerprint(fingerprint: String): TrackEntity?
@@ -174,6 +225,34 @@ interface TrackDao {
             "WHERE fileId = :fileId"
     )
     suspend fun updateExclusionState(fileId: Long, isExcluded: Boolean, ruleId: Long?)
+
+    @Query(
+        "UPDATE tracks SET isExcluded = :isExcluded, excludedByRuleId = :ruleId, " +
+            "isForceIncluded = :isForceIncluded WHERE fileId = :fileId"
+    )
+    suspend fun updateFilterState(
+        fileId: Long,
+        isExcluded: Boolean,
+        ruleId: Long?,
+        isForceIncluded: Boolean
+    )
+
+    @Query(
+        "UPDATE tracks SET externalLrcUri = :externalLrcUri, sortKey = :sortKey, " +
+            "artistSortKey = :artistSortKey, needsSortKey = :needsSortKey, " +
+            "isExcluded = :isExcluded, excludedByRuleId = :excludedByRuleId, " +
+            "isForceIncluded = :isForceIncluded WHERE fileId = :fileId"
+    )
+    suspend fun updateUnchangedTrackState(
+        fileId: Long,
+        externalLrcUri: String?,
+        sortKey: String?,
+        artistSortKey: String?,
+        needsSortKey: Boolean,
+        isExcluded: Boolean,
+        excludedByRuleId: Long?,
+        isForceIncluded: Boolean
+    )
 
     @Query(
         "UPDATE tracks SET isForceIncluded = :forceIncluded " +
