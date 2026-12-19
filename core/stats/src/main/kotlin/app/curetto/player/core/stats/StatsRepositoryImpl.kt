@@ -12,7 +12,9 @@ import app.curetto.player.core.model.StatsRepository
 import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
 /**
@@ -59,7 +61,7 @@ class StatsRepositoryImpl @Inject constructor(
             period = period,
             nowMs = { System.currentTimeMillis() },
             zoneId = zoneId
-        )
+        ).flowOn(Dispatchers.Default)
     }
 
     override suspend fun recordPlayEvent(event: PlayEventRecord) {
