@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.ImageDecoder
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.BaseColumns
 import android.provider.MediaStore
 import coil3.Image
@@ -17,6 +18,7 @@ import coil3.fetch.ImageFetchResult
 import coil3.request.Options
 import coil3.size.Dimension
 import java.nio.ByteBuffer
+import java.util.LinkedHashMap
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -39,11 +41,18 @@ class AudioArtworkFetcher private constructor(
     override suspend fun fetch(): FetchResult? = withContext(Dispatchers.IO) {
         val target = TargetSize.from(options)
         val audioUri = data.contentUri?.trim()?.takeIf { it.isNotEmpty() }
+        val directFallback = fallbackUri?.takeIf { it.isNotBlank() }
+        val useNegativeCache = audioUri != null && directFallback == null
+
+        if (useNegativeCache && audioUri != null && isNegativeCached(audioUri)) {
+            return@withContext null
+        }
 
         if (audioUri != null) {
             val embedded = runCatching { readEmbeddedPicture(context, audioUri) }.getOrNull()
             val image = embedded?.let { decodeBytes(it, target) }
             if (image != null) {
+                if (useNegativeCache) clearNegativeArtwork(audioUri)
                 return@withContext ImageFetchResult(
                     image,
                     isSampled = true,
@@ -52,7 +61,6 @@ class AudioArtworkFetcher private constructor(
             }
         }
 
-        val directFallback = fallbackUri?.takeIf { it.isNotBlank() }
         if (directFallback != null) {
             val image = decodeUri(directFallback, target)
             if (image != null) {
@@ -69,6 +77,7 @@ class AudioArtworkFetcher private constructor(
             if (sibling != null) {
                 val image = decodeUri(sibling.toString(), target)
                 if (image != null) {
+                    if (useNegativeCache) clearNegativeArtwork(audioUri)
                     return@withContext ImageFetchResult(
                         image,
                         isSampled = true,
@@ -76,6 +85,10 @@ class AudioArtworkFetcher private constructor(
                     )
                 }
             }
+        }
+
+        if (useNegativeCache && audioUri != null) {
+            cacheNegativeArtwork(audioUri)
         }
 
         null
@@ -126,6 +139,15 @@ class AudioArtworkFetcher private constructor(
         /** Hard cap used when the request does not pin a dimension; keeps memory bounded. */
         const val MAX_ARTWORK_SIZE = 1024
 
+        /** Upper bound for the negative artwork cache so missing lookups cannot grow unbounded. */
+        const val MAX_NEGATIVE_CACHE_ENTRIES = 256
+
+        /** How long a missing artwork lookup stays cached before it is retried. */
+        const val NEGATIVE_CACHE_TTL_MS = 5 * 60_000L
+
+        /** Access-order LRU map of audio URI to the elapsedRealtime() of the failed lookup. */
+        private val negativeArtworkCache = LinkedHashMap<String, Long>(64, 0.75f, true)
+
         val SIBLING_ART_NAMES = listOf(
             "cover.jpg",
             "cover.jpeg",
@@ -143,6 +165,33 @@ class AudioArtworkFetcher private constructor(
             "album.png"
         )
 
+        /** Returns true only while a recorded miss for [uriString] is still within its TTL. */
+        @Synchronized
+        fun isNegativeCached(uriString: String): Boolean {
+            val recordedAt = negativeArtworkCache[uriString] ?: return false
+            if (SystemClock.elapsedRealtime() - recordedAt < NEGATIVE_CACHE_TTL_MS) return true
+            negativeArtworkCache.remove(uriString)
+            return false
+        }
+
+        /** Records [uriString] as missing artwork, evicting the least recently used entry. */
+        @Synchronized
+        fun cacheNegativeArtwork(uriString: String) {
+            if (uriString !in negativeArtworkCache &&
+                negativeArtworkCache.size >= MAX_NEGATIVE_CACHE_ENTRIES
+            ) {
+                val eldest = negativeArtworkCache.keys.firstOrNull() ?: return
+                negativeArtworkCache.remove(eldest)
+            }
+            negativeArtworkCache[uriString] = SystemClock.elapsedRealtime()
+        }
+
+        /** Drops [uriString] from the negative cache so real artwork is not shadowed by a miss. */
+        @Synchronized
+        fun clearNegativeArtwork(uriString: String) {
+            negativeArtworkCache.remove(uriString)
+        }
+
         fun readEmbeddedPicture(context: Context, uriString: String): ByteArray? {
             val retriever = MediaMetadataRetriever()
             return try {
@@ -153,7 +202,9 @@ class AudioArtworkFetcher private constructor(
             }
         }
 
-        /** Returns a target size only when the source is larger than the request (never upscale). */
+        /**
+         * Returns a target size only when the source is larger than the request (never upscale).
+         */
         fun fitWithin(sourceWidth: Int, sourceHeight: Int, target: TargetSize): Pair<Int, Int>? {
             if (sourceWidth <= 0 || sourceHeight <= 0) return null
             val maxWidth = target.width ?: MAX_ARTWORK_SIZE
