@@ -450,14 +450,21 @@ class PlayerGatewayImpl @Inject constructor(
                 val afterItems = after.map { track -> track.toMediaItem() }
                 beforeItems to afterItems
             }
-            if (currentIdx + 1 < count) controller.removeMediaItems(currentIdx + 1, count)
-            if (currentIdx > 0) controller.removeMediaItems(0, currentIdx)
+            if (currentController !== controller) return
+            val liveCount = controller.mediaItemCount
+            if (liveCount <= 0) return
+            val liveIdx = controller.currentMediaItemIndex.coerceIn(0, liveCount - 1)
+            if (controller.getMediaItemAt(liveIdx).mediaId != currentFileId.toString()) {
+                return
+            }
+            if (liveIdx + 1 < liveCount) controller.removeMediaItems(liveIdx + 1, liveCount)
+            if (liveIdx > 0) controller.removeMediaItems(0, liveIdx)
             val beforeItems = items.first
             val afterItems = items.second
-            if (before.isNotEmpty()) {
+            if (beforeItems.isNotEmpty()) {
                 controller.addMediaItems(0, beforeItems)
             }
-            if (after.isNotEmpty()) {
+            if (afterItems.isNotEmpty()) {
                 controller.addMediaItems(afterItems)
             }
             return

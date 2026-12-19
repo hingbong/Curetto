@@ -12,6 +12,7 @@ import androidx.media3.common.util.UnstableApi
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.ListeningExecutorService
 import com.google.common.util.concurrent.MoreExecutors
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
@@ -48,8 +49,13 @@ internal class ArtworkBitmapLoader(context: Context) : BitmapLoader {
 
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> = executor.submit(
         Callable {
-            decodeEmbeddedArtwork(uri)
-                ?: decodeImage(ImageDecoder.createSource(resolver, uri))
+            decodeEmbeddedArtwork(uri)?.let { return@Callable it }
+            val mimeType = resolver.getType(uri)
+            if (mimeType != null && supportsMimeType(mimeType)) {
+                decodeImage(ImageDecoder.createSource(resolver, uri))
+            } else {
+                throw IOException("No embedded artwork for non-image URI: $uri")
+            }
         }
     )
 
