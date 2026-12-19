@@ -462,20 +462,19 @@ private fun ExpandedNowPlayingLayout(
             horizontalArrangement = Arrangement.spacedBy(28.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight(),
                 contentAlignment = Alignment.Center
             ) {
+                val artworkSize = minOf(maxWidth, maxHeight, artworkMaxSize).coerceAtLeast(0.dp)
                 CurettoArtwork(
                     contentUri = track.contentUri,
                     albumKey = track.albumKey,
                     contentDescription = track.title,
                     modifier = Modifier
-                        .widthIn(max = artworkMaxSize)
-                        .fillMaxWidth()
-                        .aspectRatio(1f)
+                        .size(artworkSize)
                         .then(collapseDrag.artworkModifier),
                     shape = RoundedCornerShape(28.dp)
                 )
