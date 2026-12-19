@@ -46,6 +46,36 @@ class TagExtractorTest {
     }
 
     @Test
+    fun parsesMpeg1Layer3At48kHzFrameLength() {
+        val bytes = id3WithTwoMpegFrames(
+            header = byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 0x94.toByte(), 0x00),
+            frameLength = 384
+        )
+        val tags = extract(bytes, "song.mp3")
+
+        assertEquals("MP3", tags.format)
+        assertEquals(48000, tags.sampleRate)
+        assertEquals(128_000, tags.bitRate)
+        assertEquals(10L, tags.audioStartOffset)
+        assertEquals(bytes.size.toLong(), tags.audioEndOffset)
+    }
+
+    @Test
+    fun parsesMpeg1Layer3At32kHzFrameLength() {
+        val bytes = id3WithTwoMpegFrames(
+            header = byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 0x98.toByte(), 0x00),
+            frameLength = 576
+        )
+        val tags = extract(bytes, "song.mp3")
+
+        assertEquals("MP3", tags.format)
+        assertEquals(32000, tags.sampleRate)
+        assertEquals(128_000, tags.bitRate)
+        assertEquals(10L, tags.audioStartOffset)
+        assertEquals(bytes.size.toLong(), tags.audioEndOffset)
+    }
+
+    @Test
     fun computesMp4MdatAudioRange() {
         val bytes = mp4Bytes(mdatPayloadSize = 32)
         val tags = extract(bytes, "song.m4a")
@@ -127,6 +157,21 @@ class TagExtractorTest {
         header[9] = 0
         out.write(header)
         out.write(byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 0x90.toByte(), 0x00))
+        return out.toByteArray()
+    }
+
+    private fun id3WithTwoMpegFrames(header: ByteArray, frameLength: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val id3 = ByteArray(10)
+        id3[0] = 'I'.code.toByte()
+        id3[1] = 'D'.code.toByte()
+        id3[2] = '3'.code.toByte()
+        id3[3] = 3
+        out.write(id3)
+        repeat(2) {
+            out.write(header)
+            repeat(frameLength - header.size) { out.write(0) }
+        }
         return out.toByteArray()
     }
 

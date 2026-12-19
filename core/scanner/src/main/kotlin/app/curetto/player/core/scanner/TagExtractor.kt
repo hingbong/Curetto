@@ -163,17 +163,7 @@ object TagExtractor {
         val table = bitrateTable(version, layer) ?: return null
         val kbps = table[bitrateIndex]
         if (kbps <= 0) return null
-        val baseRate = when (version) {
-            1 -> 44100
-            2 -> 22050
-            else -> 11025
-        }
-        val divisor = when (sampleRateIndex) {
-            0 -> 1
-            1 -> 2
-            else -> 4
-        }
-        val sampleRate = baseRate / divisor
+        val sampleRate = sampleRateTable(version)[sampleRateIndex]
         val padding = (byte2 ushr 1) and 0x01
         val frameLength = when {
             layer == 1 -> ((12 * kbps * 1000 / sampleRate) + padding) * 4
@@ -203,6 +193,12 @@ object TagExtractor {
             1 -> intArrayOf(0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256)
             else -> intArrayOf(0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160)
         }
+    }
+
+    private fun sampleRateTable(version: Int): IntArray = when (version) {
+        1 -> intArrayOf(44100, 48000, 32000)
+        2 -> intArrayOf(22050, 24000, 16000)
+        else -> intArrayOf(11025, 12000, 8000)
     }
 
     private fun findMp4AudioRange(input: InputStream): Pair<Long, Long>? {
