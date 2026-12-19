@@ -76,10 +76,14 @@ abstract class TrackSortKeyDao {
                 notFoundCount++
                 continue
             }
+            val existing = findByFingerprint(entry.trackFingerprint)
+            val mergedSemanticKey = semanticKey.ifEmpty { existing?.semanticKey.orEmpty() }
+            val mergedTitleKey = titleKey ?: existing?.titleSortKey
+            val mergedArtistKey = artistKey ?: existing?.artistSortKey
             val stored = entry.copy(
-                semanticKey = semanticKey,
-                titleSortKey = titleKey,
-                artistSortKey = artistKey,
+                semanticKey = mergedSemanticKey,
+                titleSortKey = mergedTitleKey,
+                artistSortKey = mergedArtistKey,
                 updatedAtMs = if (entry.updatedAtMs > 0L) entry.updatedAtMs else now
             )
             upsert(stored)
@@ -88,9 +92,9 @@ abstract class TrackSortKeyDao {
                 titleSortKey = titleKey,
                 artistSortKey = artistKey
             )
-            if (affected == 0 && semanticKey.isNotEmpty()) {
+            if (affected == 0 && mergedSemanticKey.isNotEmpty()) {
                 affected = applySortKeyBySemanticKey(
-                    semanticKey = semanticKey,
+                    semanticKey = mergedSemanticKey,
                     titleSortKey = titleKey,
                     artistSortKey = artistKey
                 )
