@@ -33,7 +33,10 @@ object StatsCalculator {
         period: StatsPeriod,
         events: List<PlayEventRecord>,
         currentTracks: List<TrackSummary>,
-        generatedAtMs: Long
+        generatedAtMs: Long,
+        topTracksLimit: Int = TOP_TRACKS_LIMIT,
+        topArtistsLimit: Int = TOP_ARTISTS_LIMIT,
+        topAlbumsLimit: Int = TOP_ALBUMS_LIMIT
     ): RecapReport {
         val validEvents = events.filter { it.isValidPlay }
         val resolution = TrackResolution(currentTracks)
@@ -51,9 +54,9 @@ object StatsCalculator {
             distinctTracksPlayed = validEvents.mapTo(HashSet()) { trackKey(it) }.size,
             hiResPlayRatio = hiResPlayRatio,
             peakHourRangeLabel = peakHourLabel(validEvents),
-            topTracks = buildTopTracks(validEvents, resolution),
-            topArtists = buildTopArtists(validEvents, resolution),
-            topAlbums = buildTopAlbums(validEvents, currentTracks, resolution)
+            topTracks = buildTopTracks(validEvents, resolution, topTracksLimit),
+            topArtists = buildTopArtists(validEvents, resolution, topArtistsLimit),
+            topAlbums = buildTopAlbums(validEvents, currentTracks, resolution, topAlbumsLimit)
         )
     }
 
@@ -102,7 +105,8 @@ object StatsCalculator {
 
     private fun buildTopTracks(
         validEvents: List<PlayEventRecord>,
-        resolution: TrackResolution
+        resolution: TrackResolution,
+        limit: Int
     ): List<RankedTrackStat> {
         val aggregates = LinkedHashMap<String, TrackAggregate>()
         for (event in validEvents) {
@@ -144,12 +148,13 @@ object StatsCalculator {
                     .thenBy { it.trackFingerprint }
                     .thenBy { it.semanticKey }
             )
-            .take(TOP_TRACKS_LIMIT)
+            .take(limit.coerceAtLeast(0))
     }
 
     private fun buildTopArtists(
         validEvents: List<PlayEventRecord>,
-        resolution: TrackResolution
+        resolution: TrackResolution,
+        limit: Int
     ): List<RankedArtistStat> {
         val aggregates = LinkedHashMap<String, ArtistAggregate>()
         for (event in validEvents) {
@@ -185,13 +190,14 @@ object StatsCalculator {
             compareByDescending<RankedArtistStat> { it.validPlayCount }
                 .thenByDescending { it.totalListenedMs }
                 .thenBy { it.artistName }
-        ).take(TOP_ARTISTS_LIMIT)
+        ).take(limit.coerceAtLeast(0))
     }
 
     private fun buildTopAlbums(
         validEvents: List<PlayEventRecord>,
         currentTracks: List<TrackSummary>,
-        resolution: TrackResolution
+        resolution: TrackResolution,
+        limit: Int
     ): List<RankedAlbumStat> {
         val libraryAlbumTrackCounts = currentTracks.groupingBy { it.albumKey }.eachCount()
         val aggregates = LinkedHashMap<String, AlbumAggregate>()
@@ -241,7 +247,7 @@ object StatsCalculator {
                 .thenByDescending { it.validPlayCount }
                 .thenBy { it.albumName }
                 .thenBy { it.albumKey }
-        ).take(TOP_ALBUMS_LIMIT)
+        ).take(limit.coerceAtLeast(0))
     }
 
     private fun peakHourLabel(validEvents: List<PlayEventRecord>): String {
