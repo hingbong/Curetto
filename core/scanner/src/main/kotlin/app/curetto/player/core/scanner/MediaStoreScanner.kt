@@ -33,6 +33,20 @@ data class MediaStoreTrack(
 )
 
 /**
+ * Splits MediaStore's `track` encoding (`disc * 1000 + track`, e.g. `2001` -> disc 2,
+ * track 1) while preferring an explicit `disc_number` column when present (API 30+).
+ */
+internal fun parseMediaStoreTrackAndDisc(rawTrack: Int?, rawDisc: Int?): Pair<Int?, Int?> {
+    val positiveTrack = rawTrack?.takeIf { it > 0 }
+    val explicitDisc = rawDisc?.takeIf { it > 0 }
+    val discFromTrack = positiveTrack?.takeIf { it >= 1000 }?.div(1000)?.takeIf { it > 0 }
+    val trackNumber = positiveTrack
+        ?.let { if (it >= 1000) it % 1000 else it }
+        ?.takeIf { it > 0 }
+    return trackNumber to (explicitDisc ?: discFromTrack)
+}
+
+/**
  * Queries MediaStore for the whitelisted audio files.
  *
  * The mandatory projection only uses columns available on API 29 (`_id`, `_display_name`,
@@ -77,6 +91,10 @@ class MediaStoreScanner @Inject constructor(@ApplicationContext private val cont
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(idIndex)
                 val displayName = cursor.getStringOrNull(displayIndex) ?: "track_$id"
+                val (trackNumber, discNumber) = parseMediaStoreTrackAndDisc(
+                    rawTrack = cursor.getIntOrNull(trackIndex),
+                    rawDisc = cursor.getIntOrNull(discIndex)
+                )
                 rows.add(
                     MediaStoreTrack(
                         fileId = id,
@@ -87,8 +105,8 @@ class MediaStoreScanner @Inject constructor(@ApplicationContext private val cont
                         albumArtist = cursor.getStringOrNull(albumArtistIndex),
                         genre = cursor.getStringOrNull(genreIndex),
                         year = cursor.getIntOrNull(yearIndex)?.takeIf { it > 0 },
-                        trackNumber = cursor.getIntOrNull(trackIndex)?.takeIf { it > 0 },
-                        discNumber = cursor.getIntOrNull(discIndex)?.takeIf { it > 0 },
+                        trackNumber = trackNumber,
+                        discNumber = discNumber,
                         durationMs = cursor.getLongOrNull(durationIndex) ?: 0L,
                         bitRate = cursor.getIntOrNull(bitrateIndex)?.takeIf { it > 0 },
                         relativePath = cursor.getStringOrNull(relativeIndex) ?: "",
