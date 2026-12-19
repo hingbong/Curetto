@@ -44,17 +44,53 @@ private const val FIRST_ARTIST_SQL =
 private const val TRACK_ARTIST_SORT_EXPR =
     "COALESCE(NULLIF(artistSortKey, ''), " + FIRST_ARTIST_SQL + ", '')"
 
+private const val TITLE_FIRST_CP = "unicode(trim(COALESCE(NULLIF(sortKey, ''), '')))"
+private const val ARTIST_FIRST_CP = "unicode(trim(" + TRACK_ARTIST_SORT_EXPR + "))"
+
+private const val TITLE_SORT_CATEGORY_SQL =
+    "CASE " +
+        "WHEN $TITLE_FIRST_CP IS NULL THEN 3 " +
+        "WHEN ($TITLE_FIRST_CP BETWEEN 65 AND 90) " +
+        "OR ($TITLE_FIRST_CP BETWEEN 97 AND 122) THEN 0 " +
+        "WHEN ($TITLE_FIRST_CP BETWEEN 12353 AND 12438) " +
+        "OR ($TITLE_FIRST_CP BETWEEN 12449 AND 12534) THEN 1 " +
+        "WHEN ($TITLE_FIRST_CP BETWEEN 44032 AND 55203) " +
+        "OR ($TITLE_FIRST_CP BETWEEN 4352 AND 4607) " +
+        "OR ($TITLE_FIRST_CP BETWEEN 12592 AND 12687) THEN 2 " +
+        "WHEN ($TITLE_FIRST_CP BETWEEN 19968 AND 40959) " +
+        "OR ($TITLE_FIRST_CP BETWEEN 13312 AND 19903) " +
+        "OR ($TITLE_FIRST_CP BETWEEN 63744 AND 64255) THEN 3 " +
+        "ELSE 4 END"
+
+private const val ARTIST_SORT_CATEGORY_SQL =
+    "CASE " +
+        "WHEN $ARTIST_FIRST_CP IS NULL THEN 3 " +
+        "WHEN ($ARTIST_FIRST_CP BETWEEN 65 AND 90) " +
+        "OR ($ARTIST_FIRST_CP BETWEEN 97 AND 122) THEN 0 " +
+        "WHEN ($ARTIST_FIRST_CP BETWEEN 12353 AND 12438) " +
+        "OR ($ARTIST_FIRST_CP BETWEEN 12449 AND 12534) THEN 1 " +
+        "WHEN ($ARTIST_FIRST_CP BETWEEN 44032 AND 55203) " +
+        "OR ($ARTIST_FIRST_CP BETWEEN 4352 AND 4607) " +
+        "OR ($ARTIST_FIRST_CP BETWEEN 12592 AND 12687) THEN 2 " +
+        "WHEN ($ARTIST_FIRST_CP BETWEEN 19968 AND 40959) " +
+        "OR ($ARTIST_FIRST_CP BETWEEN 13312 AND 19903) " +
+        "OR ($ARTIST_FIRST_CP BETWEEN 63744 AND 64255) THEN 3 " +
+        "ELSE 4 END"
+
 /**
  * A single ORDER BY covers all five sort fields and both directions so the paged list, its
  * playback queue and the locate query can never disagree about ordering.
  */
 private const val TRACK_SORT_ORDER_BY =
     " ORDER BY " +
-        "CASE WHEN :sortField = 'TITLE' THEN " +
-        "CASE WHEN sortKey IS NULL OR sortKey = '' THEN 1 ELSE 0 END " +
-        "WHEN :sortField = 'ARTIST' THEN " +
-        "CASE WHEN artistSortKey IS NULL OR artistSortKey = '' THEN 1 ELSE 0 END " +
+        "CASE " +
+        "WHEN :sortField = 'TITLE' AND :ascending = 1 THEN " + TITLE_SORT_CATEGORY_SQL + " " +
+        "WHEN :sortField = 'ARTIST' AND :ascending = 1 THEN " + ARTIST_SORT_CATEGORY_SQL + " " +
         "ELSE 0 END ASC, " +
+        "CASE " +
+        "WHEN :sortField = 'TITLE' AND :ascending = 0 THEN " + TITLE_SORT_CATEGORY_SQL + " " +
+        "WHEN :sortField = 'ARTIST' AND :ascending = 0 THEN " + ARTIST_SORT_CATEGORY_SQL + " " +
+        "ELSE 0 END DESC, " +
         "CASE WHEN :sortField = 'TITLE' AND :ascending = 1 " +
         "THEN COALESCE(NULLIF(sortKey, ''), title) END COLLATE NOCASE ASC, " +
         "CASE WHEN :sortField = 'TITLE' AND :ascending = 0 " +
