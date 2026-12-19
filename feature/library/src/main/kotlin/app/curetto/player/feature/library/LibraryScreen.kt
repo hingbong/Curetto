@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
@@ -37,6 +39,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,6 +59,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.window.core.layout.WindowSizeClass
 import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.text.resolve
 import app.curetto.player.core.model.ScanProgress
@@ -97,6 +101,10 @@ fun LibraryScreen(
         }
     }
     val gridMinSize = preferences.gridDensity.gridCellMinSize()
+    val windowSizeClass = currentWindowAdaptiveInfoV2().windowSizeClass
+    val isCompactHeight = !windowSizeClass.isHeightAtLeastBreakpoint(
+        WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND
+    )
 
     Scaffold(
         modifier = modifier,
@@ -107,66 +115,88 @@ fun LibraryScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.library_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.weight(1f)
-                )
-                if (currentPlayingFileId != null) {
-                    FilledTonalButton(
-                        onClick = {
-                            selectedTab = LibraryTab.SONGS
-                            viewModel.requestLocateCurrentTrack()
-                        },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(DesignR.drawable.ic_my_location_rounded),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.library_locate_current_playing),
-                            modifier = Modifier.padding(start = 6.dp)
-                        )
-                    }
-                }
-            }
-            OutlinedTextField(
-                value = query,
-                onValueChange = viewModel::onQueryChange,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                singleLine = true,
-                placeholder = { Text(stringResource(R.string.library_search_placeholder)) },
-                leadingIcon = {
-                    Icon(
-                        painter = painterResource(DesignR.drawable.ic_search),
-                        contentDescription = null
+            if (isCompactHeight) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.library_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground
                     )
-                },
-                trailingIcon = if (query.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { viewModel.onQueryChange("") }) {
+                    LibrarySearchField(
+                        query = query,
+                        onQueryChange = viewModel::onQueryChange,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (currentPlayingFileId != null) {
+                        IconButton(
+                            onClick = {
+                                selectedTab = LibraryTab.SONGS
+                                viewModel.requestLocateCurrentTrack()
+                            }
+                        ) {
                             Icon(
-                                painter = painterResource(DesignR.drawable.ic_close),
-                                contentDescription = stringResource(R.string.library_clear_search)
+                                painter = painterResource(DesignR.drawable.ic_my_location_rounded),
+                                contentDescription = stringResource(
+                                    R.string.library_locate_current_playing
+                                )
                             )
                         }
                     }
-                } else {
-                    null
                 }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.library_title),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (currentPlayingFileId != null) {
+                        FilledTonalButton(
+                            onClick = {
+                                selectedTab = LibraryTab.SONGS
+                                viewModel.requestLocateCurrentTrack()
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    DesignR.drawable.ic_my_location_rounded
+                                ),
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.library_locate_current_playing),
+                                modifier = Modifier.padding(start = 6.dp)
+                            )
+                        }
+                    }
+                }
+                LibrarySearchField(
+                    query = query,
+                    onQueryChange = viewModel::onQueryChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+            }
+            LibraryTabChips(
+                selected = selectedTab,
+                onSelect = { selectedTab = it },
+                compactHeight = isCompactHeight
             )
-            LibraryTabChips(selected = selectedTab, onSelect = { selectedTab = it })
             Box(modifier = Modifier.fillMaxSize()) {
                 if (libraryEmpty) {
                     EmptyLibraryCard(
@@ -209,7 +239,8 @@ fun LibraryScreen(
                                     sortDirection = preferences.trackSortDirection,
                                     onSortSelect = viewModel::setTrackSort,
                                     onEnqueueNext = viewModel::enqueueNext,
-                                    onAddToPlaylist = { track -> addToPlaylistTarget = track }
+                                    onAddToPlaylist = { track -> addToPlaylistTarget = track },
+                                    isCompactHeight = isCompactHeight
                                 )
                             }
                             LibraryTab.ALBUMS -> tabStateHolder.SaveableStateProvider(
@@ -323,9 +354,51 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun LibraryTabChips(selected: LibraryTab, onSelect: (LibraryTab) -> Unit) {
+private fun LibrarySearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = modifier,
+        singleLine = true,
+        placeholder = { Text(stringResource(R.string.library_search_placeholder)) },
+        leadingIcon = {
+            Icon(
+                painter = painterResource(DesignR.drawable.ic_search),
+                contentDescription = null
+            )
+        },
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(
+                        painter = painterResource(DesignR.drawable.ic_close),
+                        contentDescription = stringResource(R.string.library_clear_search)
+                    )
+                }
+            }
+        } else {
+            null
+        }
+    )
+}
+
+@Composable
+private fun LibraryTabChips(
+    selected: LibraryTab,
+    onSelect: (LibraryTab) -> Unit,
+    compactHeight: Boolean = false
+) {
     LazyRow(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = if (compactHeight) 0.dp else 4.dp,
+            bottom = if (compactHeight) 0.dp else 4.dp
+        ),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(items = LibraryTab.entries.toList(), key = { it.name }) { tab ->
@@ -360,7 +433,9 @@ private fun EmptyLibraryCard(
     }
     Card(modifier = modifier) {
         Column(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier
+                .padding(20.dp)
+                .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Icon(

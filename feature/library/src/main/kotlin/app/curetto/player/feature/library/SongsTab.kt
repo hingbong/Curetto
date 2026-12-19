@@ -63,7 +63,8 @@ internal fun SongsTab(
     sortDirection: SortDirection,
     onSortSelect: (TrackSortField) -> Unit,
     onEnqueueNext: (TrackSummary) -> Unit,
-    onAddToPlaylist: (TrackSummary) -> Unit
+    onAddToPlaylist: (TrackSummary) -> Unit,
+    isCompactHeight: Boolean = false
 ) {
     val listState = rememberLazyListState()
     val actionsScrollState = rememberScrollState()
@@ -136,7 +137,10 @@ internal fun SongsTab(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(
+                    horizontal = 16.dp,
+                    vertical = if (isCompactHeight) 0.dp else 4.dp
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -199,7 +203,8 @@ internal fun SongsTab(
                     when (val item = pagingItems[index]) {
                         null -> SongPlaceholderRow()
                         is SongListItem.Header -> SectionTitle(
-                            text = item.sectionKey.ifBlank { albumFallback }
+                            text = item.sectionKey.ifBlank { albumFallback },
+                            compactHeight = isCompactHeight
                         )
                         is SongListItem.Track -> {
                             val track = item.summary
@@ -236,14 +241,19 @@ internal fun SongsTab(
 }
 
 @Composable
-private fun SectionTitle(text: String) {
+private fun SectionTitle(text: String, compactHeight: Boolean = false) {
     Text(
         text = text,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = if (compactHeight) 6.dp else 12.dp,
+                bottom = if (compactHeight) 2.dp else 4.dp
+            )
     )
 }
 
