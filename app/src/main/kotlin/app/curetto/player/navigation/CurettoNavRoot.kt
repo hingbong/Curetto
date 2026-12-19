@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
@@ -62,6 +64,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SinglePaneSceneStrategy
 import androidx.navigation3.ui.NavDisplay
+import androidx.window.core.layout.WindowSizeClass
 import app.curetto.player.R
 import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.image.AudioArtwork
@@ -122,6 +125,24 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
         artwork = artwork,
         artworkColorMode = preferences.artworkColorMode
     ) {
+        val windowAdaptiveInfo = currentWindowAdaptiveInfoV2()
+        val listDetailDirective = remember(windowAdaptiveInfo) {
+            val defaultDirective = calculatePaneScaffoldDirective(windowAdaptiveInfo)
+            val hasMediumHeight = windowAdaptiveInfo.windowSizeClass.isHeightAtLeastBreakpoint(
+                WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND
+            )
+            if (hasMediumHeight) {
+                defaultDirective
+            } else {
+                defaultDirective.copy(
+                    maxHorizontalPartitions = 1,
+                    horizontalPartitionSpacerSize = 0.dp
+                )
+            }
+        }
+        val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>(
+            directive = listDetailDirective
+        )
         val libraryBackStack = rememberNavBackStack(LibraryHomeKey)
         val statsBackStack = rememberNavBackStack(StatsHomeKey)
         val settingsBackStack = rememberNavBackStack(SettingsHomeKey)
@@ -367,7 +388,7 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
                         entries = activeEntries,
                         onBack = handleBack,
                         sceneStrategies = listOf(
-                            rememberListDetailSceneStrategy<NavKey>(),
+                            listDetailStrategy,
                             SinglePaneSceneStrategy<NavKey>()
                         ),
                         transitionSpec = {
