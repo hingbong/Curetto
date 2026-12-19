@@ -6,56 +6,56 @@ import app.curetto.player.core.model.LibraryRepository
 import app.curetto.player.core.model.LrcLine
 import app.curetto.player.core.model.PlaybackState
 import app.curetto.player.core.model.PlayerGateway
-import app.curetto.player.core.model.PreferencesRepository
 import app.curetto.player.core.model.TrackDetail
-import app.curetto.player.core.model.UserPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 @HiltViewModel
 class NowPlayingViewModel @Inject constructor(
     private val playerGateway: PlayerGateway,
-    private val libraryRepository: LibraryRepository,
-    preferencesRepository: PreferencesRepository
+    private val libraryRepository: LibraryRepository
 ) : ViewModel() {
 
     val playbackState: StateFlow<PlaybackState> = playerGateway.playbackState
 
-    val preferences: StateFlow<UserPreferences> = preferencesRepository.observePreferences()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserPreferences())
-
-    private val _lyrics = MutableStateFlow<List<LrcLine>>(emptyList())
-    val lyrics: StateFlow<List<LrcLine>> = _lyrics.asStateFlow()
-
     private val _trackDetail = MutableStateFlow<TrackDetail?>(null)
-    val trackDetail: StateFlow<TrackDetail?> = _trackDetail.asStateFlow()
 
-    init {
-        // Reload lyrics whenever the current track changes; lyrics are only fetched when needed.
-        viewModelScope.launch {
-            playerGateway.playbackState
-                .map { it.currentTrack?.fileId }
-                .distinctUntilChanged()
-                .collectLatest { fileId ->
-                    _trackDetail.value = null
-                    _lyrics.value = if (fileId == null) {
-                        emptyList()
-                    } else {
-                        runCatching { libraryRepository.getTrackLyrics(fileId) }
-                            .getOrDefault(emptyList())
-                    }
-                }
+    private val currentFileId = playerGateway.playbackState.map { it.currentTrack?.fileId }
+        .distinctUntilChanged()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val lyrics: StateFlow<List<LrcLine>> = currentFileId
+        .onEach { fileId ->
+            val detail = _trackDetail.value
+            if (detail != null && detail.summary.fileId != fileId) {
+                _trackDetail.value = null
+            }
         }
-    }
+        .mapLatest { fileId ->
+            if (fileId == null) {
+                emptyList()
+            } else {
+                runCatching { libraryRepository.getTrackLyrics(fileId) }
+                    .getOrDefault(emptyList())
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val trackDetail: StateFlow<TrackDetail?> =
+        combine(_trackDetail, currentFileId) { detail, fileId ->
+            detail?.takeIf { it.summary.fileId == fileId }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun openTrackDetail() {
         val track = playbackState.value.currentTrack ?: return

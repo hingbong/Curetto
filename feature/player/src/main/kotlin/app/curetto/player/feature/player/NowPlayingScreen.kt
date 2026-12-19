@@ -59,9 +59,7 @@ import app.curetto.player.core.designsystem.component.TwoLineLyricsView
 import app.curetto.player.core.designsystem.format.formatArtistsLocalized
 import app.curetto.player.core.designsystem.format.formatAudioSpec
 import app.curetto.player.core.designsystem.format.formatDurationMs
-import app.curetto.player.core.designsystem.image.AudioArtwork
 import app.curetto.player.core.designsystem.image.CurettoArtwork
-import app.curetto.player.core.designsystem.theme.CurettoTheme
 import app.curetto.player.core.model.LrcLine
 import app.curetto.player.core.model.PlaybackState
 import app.curetto.player.core.model.RepeatMode
@@ -69,9 +67,9 @@ import app.curetto.player.core.model.TrackDetail
 import app.curetto.player.core.model.TrackSummary
 
 /**
- * Full-screen now playing destination. It owns [NowPlayingViewModel], derives cover colors through
- * [CurettoTheme] and only talks to `PlayerGateway` (never to ExoPlayer / MediaController).
- * Predictive back and system back are handled by the app's Nav3 back stack, which pops
+ * Full-screen now playing destination. It owns [NowPlayingViewModel] and only talks to
+ * `PlayerGateway` (never to ExoPlayer / MediaController); the app-level theme derives the cover
+ * colors. Predictive back and system back are handled by the app's Nav3 back stack, which pops
  * NowPlayingKey; the collapse button calls [onCollapse].
  */
 @Composable
@@ -82,35 +80,29 @@ fun NowPlayingScreen(
 ) {
     val viewModel: NowPlayingViewModel = hiltViewModel()
     val state by viewModel.playbackState.collectAsStateWithLifecycle()
-    val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val lyrics by viewModel.lyrics.collectAsStateWithLifecycle()
     val trackDetail by viewModel.trackDetail.collectAsStateWithLifecycle()
-    val artwork = state.currentTrack?.let { track ->
-        AudioArtwork(contentUri = track.contentUri, albumKey = track.albumKey)
-    }
-    CurettoTheme(artwork = artwork, artworkColorMode = preferences.artworkColorMode) {
-        NowPlayingContent(
-            state = state,
-            lyrics = lyrics,
-            isPresented = isPresented,
-            onCollapse = onCollapse,
-            trackDetail = trackDetail,
-            onOpenTrackDetail = viewModel::openTrackDetail,
-            onDismissTrackDetail = viewModel::dismissTrackDetail,
-            onTogglePlayPause = viewModel::togglePlayPause,
-            onSeek = viewModel::seekTo,
-            onSkipNext = viewModel::skipNext,
-            onSkipPrevious = viewModel::skipPrevious,
-            onCyclePlayOrderMode = viewModel::cyclePlayOrderMode,
-            onCycleRepeatMode = viewModel::cycleRepeatMode,
-            onSkipToQueueIndex = viewModel::skipToQueueIndex,
-            onRemoveFromQueue = viewModel::removeFromQueue,
-            onSetSleepMinutes = viewModel::setSleepTimerMinutes,
-            onSleepAfterCurrentTrack = viewModel::setSleepAfterCurrentTrack,
-            onCancelSleepTimer = viewModel::cancelSleepTimer,
-            modifier = modifier
-        )
-    }
+    NowPlayingContent(
+        state = state,
+        lyrics = lyrics,
+        isPresented = isPresented,
+        onCollapse = onCollapse,
+        trackDetail = trackDetail,
+        onOpenTrackDetail = viewModel::openTrackDetail,
+        onDismissTrackDetail = viewModel::dismissTrackDetail,
+        onTogglePlayPause = viewModel::togglePlayPause,
+        onSeek = viewModel::seekTo,
+        onSkipNext = viewModel::skipNext,
+        onSkipPrevious = viewModel::skipPrevious,
+        onCyclePlayOrderMode = viewModel::cyclePlayOrderMode,
+        onCycleRepeatMode = viewModel::cycleRepeatMode,
+        onSkipToQueueIndex = viewModel::skipToQueueIndex,
+        onRemoveFromQueue = viewModel::removeFromQueue,
+        onSetSleepMinutes = viewModel::setSleepTimerMinutes,
+        onSleepAfterCurrentTrack = viewModel::setSleepAfterCurrentTrack,
+        onCancelSleepTimer = viewModel::cancelSleepTimer,
+        modifier = modifier
+    )
 }
 
 @Composable
