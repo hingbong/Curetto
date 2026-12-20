@@ -77,12 +77,12 @@ class PlayerGatewayImpl @Inject constructor(
     private var originalQueue: List<TrackSummary> = emptyList()
     private var currentOrderMode: PlayOrderMode = PlayOrderMode.SEQUENTIAL
     private var pendingRestoredQueue: Boolean = false
-    private var restoredRepeatMode: RepeatMode = RepeatMode.OFF
     private var hasLocalQueueInteraction: Boolean = false
     private var lastPersistedQueueIds: List<Long> = emptyList()
     private var lastPersistedCurrentFileId: Long? = null
     private var lastPersistedOrderMode: PlayOrderMode? = null
     private var lastPersistedRepeatMode: RepeatMode? = null
+    private var lastPersistedQueue: List<TrackSummary>? = null
 
     private val hasPlaybackSubscribers = MutableStateFlow(false)
 
@@ -199,12 +199,12 @@ class PlayerGatewayImpl @Inject constructor(
         }
         originalQueue = restoredQueue
         currentOrderMode = orderMode
-        restoredRepeatMode = repeatMode
         pendingRestoredQueue = true
         lastPersistedQueueIds = restoredQueue.map { it.fileId }
         lastPersistedCurrentFileId = currentTrack.fileId
         lastPersistedOrderMode = orderMode
         lastPersistedRepeatMode = repeatMode
+        lastPersistedQueue = restoredQueue
         mutablePlayerState.value = PlaybackState(
             currentTrack = currentTrack,
             queue = restoredQueue,
@@ -485,7 +485,7 @@ class PlayerGatewayImpl @Inject constructor(
             if (!controller.isConnected) return@withLock null
             currentController = controller
             controller.addListener(playerListener)
-            refreshState(controller, rebuildQueue = true)
+            refreshState(controller, rebuildQueue = true, persist = hydrateRestored)
             controller
         }
     }
@@ -537,7 +537,11 @@ class PlayerGatewayImpl @Inject constructor(
         }
     }
 
-    private fun refreshState(controller: MediaController, rebuildQueue: Boolean) {
+    private fun refreshState(
+        controller: MediaController,
+        rebuildQueue: Boolean,
+        persist: Boolean = true
+    ) {
         val count = controller.mediaItemCount
         val previousQueue = mutablePlayerState.value.queue
         val queue = if (rebuildQueue || previousQueue.size != count) {
@@ -568,18 +572,25 @@ class PlayerGatewayImpl @Inject constructor(
             repeatMode = controller.repeatMode.toDomainRepeatMode()
         )
         mutablePlayerState.value = state
-        if (currentController != null) {
+        if (persist && currentController != null) {
             persistSnapshot(state)
         }
     }
 
     private fun persistSnapshot(state: PlaybackState) {
         if (!hasLocalQueueInteraction && currentController == null) return
-        val ids = state.queue.map { track -> track.fileId }
         val currentId = state.currentTrack?.fileId
         val orderMode = state.playOrderMode
         val repeatMode = state.repeatMode
+        if (state.queue === lastPersistedQueue) {
+            if (lastPersistedQueueIds.isNotEmpty()) {
+                persistCurrentAndModes(currentId, orderMode, repeatMode)
+            }
+            return
+        }
+        val ids = state.queue.map { track -> track.fileId }
         if (ids.isEmpty()) {
+            lastPersistedQueue = state.queue
             if (lastPersistedQueueIds.isNotEmpty()) {
                 lastPersistedQueueIds = emptyList()
                 lastPersistedCurrentFileId = null
@@ -594,6 +605,7 @@ class PlayerGatewayImpl @Inject constructor(
             return
         }
         if (ids != lastPersistedQueueIds) {
+            lastPersistedQueue = state.queue
             lastPersistedQueueIds = ids
             lastPersistedCurrentFileId = currentId
             lastPersistedOrderMode = orderMode
@@ -611,6 +623,15 @@ class PlayerGatewayImpl @Inject constructor(
             }
             return
         }
+        lastPersistedQueue = state.queue
+        persistCurrentAndModes(currentId, orderMode, repeatMode)
+    }
+
+    private fun persistCurrentAndModes(
+        currentId: Long?,
+        orderMode: PlayOrderMode,
+        repeatMode: RepeatMode
+    ) {
         val persistedCurrentId = currentId
         if (persistedCurrentId != null && persistedCurrentId != lastPersistedCurrentFileId) {
             lastPersistedCurrentFileId = persistedCurrentId
