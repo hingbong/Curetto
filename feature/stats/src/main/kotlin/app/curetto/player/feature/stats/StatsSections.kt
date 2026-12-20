@@ -49,6 +49,7 @@ import app.curetto.player.core.model.RankedArtistStat
 import app.curetto.player.core.model.RankedTrackStat
 import app.curetto.player.core.model.RecapReport
 import app.curetto.player.core.model.StatsPeriod
+import java.time.ZoneOffset
 
 @Composable
 internal fun PeriodSelector(
@@ -131,9 +132,54 @@ internal fun CustomRangeDialog(
     ) {
         DateRangePicker(
             state = pickerState,
+            headline = {
+                CustomRangeHeadline(
+                    startUtcMillis = pickerState.selectedStartDateMillis,
+                    endUtcMillis = pickerState.selectedEndDateMillis,
+                    modifier = Modifier.padding(start = 24.dp, end = 12.dp, bottom = 12.dp)
+                )
+            },
             modifier = Modifier.heightIn(max = 500.dp)
         )
     }
+}
+
+@Composable
+private fun CustomRangeHeadline(
+    startUtcMillis: Long?,
+    endUtcMillis: Long?,
+    modifier: Modifier = Modifier
+) {
+    val placeholder = stringResource(R.string.empty_value)
+    val label = when {
+        startUtcMillis != null && endUtcMillis != null -> {
+            val start = minOf(startUtcMillis, endUtcMillis)
+            val end = maxOf(startUtcMillis, endUtcMillis)
+            customRangeLabel(StatsPeriod.Custom(start, end), ZoneOffset.UTC)
+        }
+        startUtcMillis != null -> {
+            val startLabel = customRangeLabel(
+                StatsPeriod.Custom(startUtcMillis, startUtcMillis),
+                ZoneOffset.UTC
+            )
+            "$startLabel - $placeholder"
+        }
+        endUtcMillis != null -> {
+            val endLabel = customRangeLabel(
+                StatsPeriod.Custom(endUtcMillis, endUtcMillis),
+                ZoneOffset.UTC
+            )
+            "$placeholder - $endLabel"
+        }
+        else -> stringResource(R.string.period_custom)
+    }
+    Text(
+        text = label,
+        style = MaterialTheme.typography.titleMedium,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+    )
 }
 
 @Composable
