@@ -365,16 +365,17 @@ private fun NowPlayingTopBar(
     onExpandLyrics: () -> Unit,
     onOpenTrackDetail: () -> Unit
 ) {
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 4.dp)
-            .then(topBarModifier),
-        verticalAlignment = Alignment.CenterVertically
+            .then(topBarModifier)
     ) {
         IconButton(
             onClick = onCollapse,
-            modifier = Modifier.testTag("player_collapse_button")
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .testTag("player_collapse_button")
         ) {
             Icon(
                 painter = painterResource(DesignR.drawable.ic_keyboard_arrow_down),
@@ -385,27 +386,36 @@ private fun NowPlayingTopBar(
             text = stringResource(R.string.now_playing_title),
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
-            modifier = Modifier.weight(1f)
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 96.dp)
         )
-        IconButton(
-            onClick = onExpandLyrics,
-            enabled = hasTrack,
-            modifier = Modifier.testTag("player_lyrics_button")
+        Row(
+            modifier = Modifier.align(Alignment.CenterEnd),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                painter = painterResource(DesignR.drawable.ic_lyrics),
-                contentDescription = stringResource(R.string.lyrics_expand)
-            )
-        }
-        IconButton(
-            onClick = onOpenTrackDetail,
-            enabled = hasTrack,
-            modifier = Modifier.testTag("player_track_detail_button")
-        ) {
-            Icon(
-                painter = painterResource(DesignR.drawable.ic_info_outlined),
-                contentDescription = stringResource(R.string.track_detail_title)
-            )
+            IconButton(
+                onClick = onExpandLyrics,
+                enabled = hasTrack,
+                modifier = Modifier.testTag("player_lyrics_button")
+            ) {
+                Icon(
+                    painter = painterResource(DesignR.drawable.ic_lyrics),
+                    contentDescription = stringResource(R.string.lyrics_expand)
+                )
+            }
+            IconButton(
+                onClick = onOpenTrackDetail,
+                enabled = hasTrack,
+                modifier = Modifier.testTag("player_track_detail_button")
+            ) {
+                Icon(
+                    painter = painterResource(DesignR.drawable.ic_info_outlined),
+                    contentDescription = stringResource(R.string.track_detail_title)
+                )
+            }
         }
     }
 }

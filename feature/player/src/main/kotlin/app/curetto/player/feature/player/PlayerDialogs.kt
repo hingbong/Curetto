@@ -108,7 +108,14 @@ internal fun QueueBottomSheet(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
             )
         } else {
+            val initialIndex = if (currentIndex in queue.indices) {
+                (currentIndex - 1).coerceAtLeast(0)
+            } else {
+                0
+            }
+            val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 420.dp)
