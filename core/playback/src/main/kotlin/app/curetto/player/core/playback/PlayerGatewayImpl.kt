@@ -9,6 +9,10 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import app.curetto.player.core.database.dao.PlayEventDao
+import app.curetto.player.core.database.dao.TrackDao
+import app.curetto.player.core.database.toSummary
+import app.curetto.player.core.datastore.LocalDeviceStateStore
+import app.curetto.player.core.datastore.SavedPlaybackQueue
 import app.curetto.player.core.model.PlayOrderMode
 import app.curetto.player.core.model.PlaybackState
 import app.curetto.player.core.model.PlayerGateway
@@ -59,16 +63,26 @@ import kotlinx.coroutines.withContext
 class PlayerGatewayImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val sleepTimerCoordinator: SleepTimerCoordinator,
-    private val playEventDao: PlayEventDao
+    private val playEventDao: PlayEventDao,
+    private val trackDao: TrackDao,
+    private val localDeviceStateStore: LocalDeviceStateStore
 ) : PlayerGateway {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val connectMutex = Mutex()
+    private val persistMutex = Mutex()
     private val knownTracks = HashMap<String, TrackSummary>()
     private var currentController: MediaController? = null
     private val mutablePlayerState = MutableStateFlow(PlaybackState())
     private val smartQueueRanker = SmartQueueRanker()
     private var originalQueue: List<TrackSummary> = emptyList()
     private var currentOrderMode: PlayOrderMode = PlayOrderMode.SEQUENTIAL
+    private var pendingRestoredQueue: Boolean = false
+    private var restoredRepeatMode: RepeatMode = RepeatMode.OFF
+    private var hasLocalQueueInteraction: Boolean = false
+    private var lastPersistedQueueIds: List<Long> = emptyList()
+    private var lastPersistedCurrentFileId: Long? = null
+    private var lastPersistedOrderMode: PlayOrderMode? = null
+    private var lastPersistedRepeatMode: RepeatMode? = null
 
     private val hasPlaybackSubscribers = MutableStateFlow(false)
 
@@ -100,6 +114,7 @@ class PlayerGatewayImpl @Inject constructor(
         override fun onDisconnected(controller: MediaController) {
             if (currentController === controller) {
                 currentController = null
+                pendingRestoredQueue = false
                 knownTracks.clear()
                 originalQueue = emptyList()
                 currentOrderMode = PlayOrderMode.SEQUENTIAL
@@ -125,6 +140,9 @@ class PlayerGatewayImpl @Inject constructor(
                     }
                 }
         }
+        scope.launch {
+            restoreLastQueue()
+        }
     }
 
     private fun positionTicker(): Flow<Unit> = flow {
@@ -132,6 +150,72 @@ class PlayerGatewayImpl @Inject constructor(
             emit(Unit)
             delay(POSITION_POLL_INTERVAL_MS)
         }
+    }
+
+    private suspend fun restoreLastQueue() {
+        val saved = withContext(Dispatchers.IO) {
+            localDeviceStateStore.getLastPlaybackQueue()
+        } ?: return
+        if (hasLocalQueueInteraction ||
+            currentController != null ||
+            mutablePlayerState.value.queue.isNotEmpty()
+        ) {
+            return
+        }
+        val restoredQueue = withContext(Dispatchers.IO) {
+            val byId = trackDao.getAllTrackProjections()
+                .associateBy { projection -> projection.fileId }
+            saved.fileIds.mapNotNull { fileId -> byId[fileId]?.toSummary() }
+        }
+        if (restoredQueue.isEmpty()) {
+            if (!hasLocalQueueInteraction &&
+                currentController == null &&
+                mutablePlayerState.value.queue.isEmpty()
+            ) {
+                withContext(Dispatchers.IO) {
+                    localDeviceStateStore.saveLastPlaybackQueue(null)
+                }
+            }
+            return
+        }
+        if (hasLocalQueueInteraction ||
+            currentController != null ||
+            mutablePlayerState.value.queue.isNotEmpty()
+        ) {
+            return
+        }
+        val orderMode = PlayOrderMode.entries.firstOrNull { it.name == saved.playOrderMode }
+            ?: PlayOrderMode.SEQUENTIAL
+        val repeatMode = RepeatMode.entries.firstOrNull { it.name == saved.repeatMode }
+            ?: RepeatMode.OFF
+        val resolvedIndex = restoredQueue
+            .indexOfFirst { it.fileId == saved.currentFileId }
+            .takeIf { it >= 0 }
+            ?: 0
+        val currentTrack = restoredQueue[resolvedIndex]
+        knownTracks.clear()
+        restoredQueue.forEach { track ->
+            knownTracks[track.fileId.toString()] = track
+        }
+        originalQueue = restoredQueue
+        currentOrderMode = orderMode
+        restoredRepeatMode = repeatMode
+        pendingRestoredQueue = true
+        lastPersistedQueueIds = restoredQueue.map { it.fileId }
+        lastPersistedCurrentFileId = currentTrack.fileId
+        lastPersistedOrderMode = orderMode
+        lastPersistedRepeatMode = repeatMode
+        mutablePlayerState.value = PlaybackState(
+            currentTrack = currentTrack,
+            queue = restoredQueue,
+            currentIndex = resolvedIndex,
+            isPlaying = false,
+            positionMs = 0L,
+            durationMs = currentTrack.durationMs,
+            repeatMode = repeatMode,
+            playOrderMode = orderMode,
+            shuffleEnabled = orderMode != PlayOrderMode.SEQUENTIAL
+        )
     }
 
     override suspend fun playTracks(
@@ -143,7 +227,10 @@ class PlayerGatewayImpl @Inject constructor(
         if (tracks.isEmpty()) return
         val snapshotTracks = tracks.toList()
         withContext(Dispatchers.Main.immediate) {
-            val controller = connectedController() ?: return@withContext
+            hasLocalQueueInteraction = true
+            pendingRestoredQueue = false
+            val controller = connectedController(hydrateRestored = false)
+                ?: return@withContext
             val mode = orderMode ?: currentOrderMode
             val safeStartIndex = startIndex.coerceIn(0, snapshotTracks.lastIndex)
             val prepared = withContext(Dispatchers.Default) {
@@ -182,6 +269,7 @@ class PlayerGatewayImpl @Inject constructor(
             controller.prepare()
             controller.play()
             refreshState(controller, rebuildQueue = true)
+            persistSnapshot(mutablePlayerState.value)
         }
     }
 
@@ -209,6 +297,7 @@ class PlayerGatewayImpl @Inject constructor(
 
     override suspend fun togglePlayPause() {
         withContext(Dispatchers.Main.immediate) {
+            hasLocalQueueInteraction = true
             val controller = connectedController() ?: return@withContext
             val activelyPlaying = controller.playWhenReady &&
                 controller.playbackState != Player.STATE_ENDED &&
@@ -231,6 +320,7 @@ class PlayerGatewayImpl @Inject constructor(
 
     override suspend fun seekTo(positionMs: Long) {
         withContext(Dispatchers.Main.immediate) {
+            hasLocalQueueInteraction = true
             val controller = connectedController() ?: return@withContext
             controller.seekTo(positionMs.coerceAtLeast(0L))
             refreshState(controller, rebuildQueue = false)
@@ -239,6 +329,7 @@ class PlayerGatewayImpl @Inject constructor(
 
     override suspend fun skipNext() {
         withContext(Dispatchers.Main.immediate) {
+            hasLocalQueueInteraction = true
             val controller = connectedController() ?: return@withContext
             controller.seekToNext()
             refreshState(controller, rebuildQueue = false)
@@ -247,6 +338,7 @@ class PlayerGatewayImpl @Inject constructor(
 
     override suspend fun skipPrevious() {
         withContext(Dispatchers.Main.immediate) {
+            hasLocalQueueInteraction = true
             val controller = connectedController() ?: return@withContext
             controller.seekToPrevious()
             refreshState(controller, rebuildQueue = false)
@@ -255,6 +347,7 @@ class PlayerGatewayImpl @Inject constructor(
 
     override suspend fun skipToQueueIndex(index: Int) {
         withContext(Dispatchers.Main.immediate) {
+            hasLocalQueueInteraction = true
             val controller = connectedController() ?: return@withContext
             if (index in 0 until controller.mediaItemCount) {
                 controller.markManualSelection()
@@ -273,6 +366,7 @@ class PlayerGatewayImpl @Inject constructor(
 
     override suspend fun setPlayOrderMode(mode: PlayOrderMode) {
         withContext(Dispatchers.Main.immediate) {
+            hasLocalQueueInteraction = true
             val controller = connectedController() ?: return@withContext
             if (mode == currentOrderMode) {
                 refreshState(controller, rebuildQueue = false)
@@ -284,6 +378,7 @@ class PlayerGatewayImpl @Inject constructor(
             }
             controller.shuffleModeEnabled = false
             refreshState(controller, rebuildQueue = true)
+            persistSnapshot(mutablePlayerState.value)
         }
     }
 
@@ -300,6 +395,7 @@ class PlayerGatewayImpl @Inject constructor(
 
     override suspend fun cycleRepeatMode() {
         withContext(Dispatchers.Main.immediate) {
+            hasLocalQueueInteraction = true
             val controller = connectedController() ?: return@withContext
             val nextMode = when (controller.repeatMode) {
                 Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
@@ -308,11 +404,13 @@ class PlayerGatewayImpl @Inject constructor(
             }
             controller.repeatMode = nextMode
             refreshState(controller, rebuildQueue = false)
+            persistSnapshot(mutablePlayerState.value)
         }
     }
 
     override suspend fun enqueueNext(track: TrackSummary) {
         withContext(Dispatchers.Main.immediate) {
+            hasLocalQueueInteraction = true
             val controller = connectedController() ?: return@withContext
             val count = controller.mediaItemCount
             val insertIndex = if (count == 0) {
@@ -333,17 +431,20 @@ class PlayerGatewayImpl @Inject constructor(
             }
             controller.addMediaItem(insertIndex, track.toMediaItem())
             refreshState(controller, rebuildQueue = true)
+            persistSnapshot(mutablePlayerState.value)
         }
     }
 
     override suspend fun removeFromQueue(index: Int) {
         withContext(Dispatchers.Main.immediate) {
+            hasLocalQueueInteraction = true
             val controller = connectedController() ?: return@withContext
             if (index in 0 until controller.mediaItemCount) {
                 val removedMediaId = controller.getMediaItemAt(index).mediaId
                 controller.removeMediaItem(index)
                 originalQueue = originalQueue.filterNot { it.fileId.toString() == removedMediaId }
                 refreshState(controller, rebuildQueue = true)
+                persistSnapshot(mutablePlayerState.value)
             }
         }
     }
@@ -370,14 +471,52 @@ class PlayerGatewayImpl @Inject constructor(
      * Must be called on the main thread. Returns the connected controller, connecting (and
      * thereby starting/binding the playback service) on first use.
      */
-    private suspend fun connectedController(): MediaController? {
+    private suspend fun connectedController(hydrateRestored: Boolean = true): MediaController? {
         currentController?.let { return it }
         return connectMutex.withLock {
-            currentController ?: connectController()?.also { controller ->
-                currentController = controller
-                refreshState(controller, rebuildQueue = true)
+            val existing = currentController
+            if (existing != null) return@withLock existing
+            val controller = connectController() ?: return@withLock null
+            if (hydrateRestored) {
+                hydrateRestoredQueue(controller)
+            } else {
+                pendingRestoredQueue = false
             }
+            if (!controller.isConnected) return@withLock null
+            currentController = controller
+            controller.addListener(playerListener)
+            refreshState(controller, rebuildQueue = true)
+            controller
         }
+    }
+
+    private suspend fun hydrateRestoredQueue(controller: MediaController) {
+        if (!pendingRestoredQueue) return
+        if (controller.mediaItemCount > 0) {
+            pendingRestoredQueue = false
+            return
+        }
+        val restoredState = mutablePlayerState.value
+        val restoredQueue = restoredState.queue
+        if (restoredQueue.isEmpty()) {
+            pendingRestoredQueue = false
+            return
+        }
+        val restoreIndex = restoredState.currentIndex
+        val restoreRepeatMode = restoredState.repeatMode
+        val mediaItems = withContext(Dispatchers.Default) {
+            restoredQueue.map { track -> track.toMediaItem() }
+        }
+        if (!pendingRestoredQueue || controller.mediaItemCount > 0) {
+            pendingRestoredQueue = false
+            return
+        }
+        val safeIndex = restoreIndex.coerceIn(0, mediaItems.lastIndex)
+        controller.shuffleModeEnabled = false
+        controller.repeatMode = restoreRepeatMode.toMedia3RepeatMode()
+        controller.setMediaItems(mediaItems, safeIndex, 0L)
+        controller.prepare()
+        pendingRestoredQueue = false
     }
 
     private suspend fun connectController(): MediaController? {
@@ -386,12 +525,10 @@ class PlayerGatewayImpl @Inject constructor(
             ComponentName(context, CurettoPlaybackService::class.java)
         )
         return try {
-            val controller = MediaController.Builder(context, token)
+            MediaController.Builder(context, token)
                 .setListener(controllerListener)
                 .buildAsync()
                 .await()
-            controller.addListener(playerListener)
-            controller
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
@@ -419,7 +556,7 @@ class PlayerGatewayImpl @Inject constructor(
         } else {
             0L
         }
-        mutablePlayerState.value = PlaybackState(
+        val state = PlaybackState(
             currentTrack = currentTrack,
             queue = queue,
             currentIndex = currentIndex,
@@ -430,6 +567,68 @@ class PlayerGatewayImpl @Inject constructor(
             shuffleEnabled = currentOrderMode != PlayOrderMode.SEQUENTIAL,
             repeatMode = controller.repeatMode.toDomainRepeatMode()
         )
+        mutablePlayerState.value = state
+        if (currentController != null) {
+            persistSnapshot(state)
+        }
+    }
+
+    private fun persistSnapshot(state: PlaybackState) {
+        if (!hasLocalQueueInteraction && currentController == null) return
+        val ids = state.queue.map { track -> track.fileId }
+        val currentId = state.currentTrack?.fileId
+        val orderMode = state.playOrderMode
+        val repeatMode = state.repeatMode
+        if (ids.isEmpty()) {
+            if (lastPersistedQueueIds.isNotEmpty()) {
+                lastPersistedQueueIds = emptyList()
+                lastPersistedCurrentFileId = null
+                lastPersistedOrderMode = null
+                lastPersistedRepeatMode = null
+                scope.launch(Dispatchers.IO) {
+                    persistMutex.withLock {
+                        localDeviceStateStore.saveLastPlaybackQueue(null)
+                    }
+                }
+            }
+            return
+        }
+        if (ids != lastPersistedQueueIds) {
+            lastPersistedQueueIds = ids
+            lastPersistedCurrentFileId = currentId
+            lastPersistedOrderMode = orderMode
+            lastPersistedRepeatMode = repeatMode
+            val savedQueue = SavedPlaybackQueue(
+                fileIds = ids,
+                currentFileId = currentId ?: ids.first(),
+                playOrderMode = orderMode.name,
+                repeatMode = repeatMode.name
+            )
+            scope.launch(Dispatchers.IO) {
+                persistMutex.withLock {
+                    localDeviceStateStore.saveLastPlaybackQueue(savedQueue)
+                }
+            }
+            return
+        }
+        val persistedCurrentId = currentId
+        if (persistedCurrentId != null && persistedCurrentId != lastPersistedCurrentFileId) {
+            lastPersistedCurrentFileId = persistedCurrentId
+            scope.launch(Dispatchers.IO) {
+                persistMutex.withLock {
+                    localDeviceStateStore.updateLastQueueCurrentFileId(persistedCurrentId)
+                }
+            }
+        }
+        if (orderMode != lastPersistedOrderMode || repeatMode != lastPersistedRepeatMode) {
+            lastPersistedOrderMode = orderMode
+            lastPersistedRepeatMode = repeatMode
+            scope.launch(Dispatchers.IO) {
+                persistMutex.withLock {
+                    localDeviceStateStore.updateLastQueueModes(orderMode.name, repeatMode.name)
+                }
+            }
+        }
     }
 
     private suspend fun reorderLiveQueue(controller: MediaController, mode: PlayOrderMode) {
@@ -515,6 +714,12 @@ class PlayerGatewayImpl @Inject constructor(
         Player.REPEAT_MODE_ALL -> RepeatMode.ALL
         Player.REPEAT_MODE_ONE -> RepeatMode.ONE
         else -> RepeatMode.OFF
+    }
+
+    private fun RepeatMode.toMedia3RepeatMode(): Int = when (this) {
+        RepeatMode.ALL -> Player.REPEAT_MODE_ALL
+        RepeatMode.ONE -> Player.REPEAT_MODE_ONE
+        RepeatMode.OFF -> Player.REPEAT_MODE_OFF
     }
 
     private companion object {
