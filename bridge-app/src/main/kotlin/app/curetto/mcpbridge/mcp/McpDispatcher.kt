@@ -161,13 +161,15 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
         )
         put(
             "instructions",
-            "Use get_missing_sort_keys to page through tracks that need sort keys. " +
-                "Provide accurate official full-width Katakana readings for Japanese " +
-                "titles containing Kanji (including anime/game ateji, e.g. " +
-                "「涙×」->「ナミダジャナイ」). Skip pure English or already-kana titles. " +
-                "Batch updates via upsert_sort_keys using trackFingerprint and " +
-                "titleSortKey and/or artistSortKey. Query playback statistics for " +
-                "a time range with get_playback_stats."
+            """
+                Use get_missing_sort_keys to page through tracks missing a title sort
+                key; upsert each with trackFingerprint and a non-blank titleSortKey
+                (artistSortKey is optional and does not clear missing state). Provide
+                accurate official full-width Katakana readings for Japanese Kanji/ateji
+                (e.g. 「涙×」->「ナミダジャナイ」); skip pure English or already-kana
+                titles. Query playback statistics for a time range with
+                get_playback_stats.
+            """.trimIndent().replace("\n", " ")
         )
         put("ttlMs", JsonPrimitive(CACHE_TTL_MS))
         put("cacheScope", CACHE_SCOPE_PUBLIC)
@@ -182,10 +184,16 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
                         put("name", TOOL_GET_MISSING_SORT_KEYS)
                         put(
                             "description",
-                            "List tracks missing sort keys with pagination (includes title, " +
-                                "artists, album, fileName, currentSortKey, and " +
-                                "currentArtistSortKey). Set includeAlreadySorted=true to " +
-                                "inspect the full library."
+                            """
+                                List tracks missing a title sort key with pagination:
+                                visible tracks (unless includeExcluded=true) where
+                                needsSortKey=true or currentSortKey is null/empty,
+                                usually Kanji titles without a reading. Items include
+                                trackFingerprint, currentSortKey, and
+                                currentArtistSortKey. Upsert a non-blank titleSortKey to
+                                clear missing state; artistSortKey alone does not. Set
+                                includeAlreadySorted=true to list all tracks.
+                            """.trimIndent().replace("\n", " ")
                         )
                         put(
                             "inputSchema",
@@ -235,8 +243,10 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
                         put("name", TOOL_SEARCH_TRACKS)
                         put(
                             "description",
-                            "Search visible library tracks by title, album, fileName, or " +
-                                "artist (returns up to 30 tracks with current sort keys)."
+                            """
+                                Search visible tracks by title, album, fileName, or artist;
+                                returns up to 30 matches with their current sort keys.
+                            """.trimIndent().replace("\n", " ")
                         )
                         put(
                             "inputSchema",
@@ -254,11 +264,15 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
                         put("name", TOOL_UPSERT_SORT_KEYS)
                         put(
                             "description",
-                            "Persist track sort keys and sync them to the Curetto library " +
-                                "(matches trackFingerprint first, falling back to " +
-                                "semanticKey). Use official full-width Katakana for " +
-                                "Japanese Kanji/ateji (e.g. 「涙×」->「ナミダジャナイ」); do " +
-                                "not transliterate pure English titles."
+                            """
+                                Persist sort keys and sync them to the library (matches
+                                trackFingerprint first, then semanticKey). Provide a
+                                non-blank titleSortKey to clear missing state;
+                                artistSortKey is optional. Use official full-width
+                                Katakana for Japanese Kanji/ateji
+                                (e.g. 「涙×」->「ナミダジャナイ」); do not transliterate
+                                pure English titles.
+                            """.trimIndent().replace("\n", " ")
                         )
                         put(
                             "inputSchema",
@@ -270,7 +284,14 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
                                             put("type", "array")
                                             put("minItems", 1)
                                             put("maxItems", MAX_UPSERT_ITEMS)
-                                            put("description", "Sort-key entries to upsert")
+                                            put(
+                                                "description",
+                                                """
+                                                    Each item requires trackFingerprint and
+                                                    a non-blank titleSortKey and/or
+                                                    artistSortKey
+                                                """.trimIndent().replace("\n", " ")
+                                            )
                                             put("items", upsertItemSchema())
                                         }
                                     )
@@ -285,10 +306,13 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
                         put("name", TOOL_GET_PLAYBACK_STATS)
                         put(
                             "description",
-                            "Query playback statistics for a time range (local date range " +
-                                "or Unix epoch millisecond range). Returns totals, top " +
-                                "tracks, top artists, top albums, and optionally a daily " +
-                                "breakdown."
+                            """
+                                Query playback stats for a local date range
+                                (startDate/endDate) or Unix epoch-ms range
+                                (startMs/endMs); provide exactly one pair. Returns
+                                totals, top tracks, top artists, top albums, and an
+                                optional daily breakdown.
+                            """.trimIndent().replace("\n", " ")
                         )
                         put(
                             "inputSchema",
@@ -359,15 +383,14 @@ class McpDispatcher(private val ipcClient: SortKeyIpcGateway) {
             put(
                 "titleSortKey",
                 stringProperty(
-                    "Title sort key, e.g. full-width Katakana reading; updates " +
-                        "independently of artistSortKey, at least one required"
+                    "Title sort key (e.g. full-width Katakana reading); non-blank " +
+                        "clears missing state"
                 )
             )
             put(
                 "artistSortKey",
                 stringProperty(
-                    "Artist sort key, optional; updates independently of titleSortKey, " +
-                        "at least one required"
+                    "Artist sort key (optional); does not clear missing state"
                 )
             )
         },
