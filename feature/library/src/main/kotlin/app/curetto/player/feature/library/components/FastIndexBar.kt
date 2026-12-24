@@ -42,6 +42,7 @@ private val BUBBLE_GAP = 4.dp
 private val SLOT_HEIGHT = 15.dp
 private val RAIL_OVERLAY_WIDTH = BUBBLE_SIZE + BUBBLE_GAP + RAIL_WIDTH
 private const val SKIPPED_LABEL = "·"
+private const val UNSET_SECTION = -1
 
 /**
  * Draggable fast index rail with a floating section bubble.
@@ -170,29 +171,32 @@ internal fun DraggableFastIndexBar(
 /**
  * Compresses [sections] into [slots] display rows, keeping the first, last and each script
  * boundary label, plus evenly spaced anchors. Slots that represent skipped sections show
- * [SKIPPED_LABEL].
+ * [SKIPPED_LABEL]. Every section appears at most once and the labels always stay in list order,
+ * so the rail never shows the same label twice.
  */
 internal fun thinnedSections(sections: List<String>, slots: Int): List<String> {
     if (sections.isEmpty()) return emptyList()
     if (slots >= sections.size) return sections
     val slotCount = slots.coerceAtLeast(1)
-    val display = MutableList(slotCount) { SKIPPED_LABEL }
+    val lastSection = sections.lastIndex
+    // Tracks the section index shown in each slot; keeping indices instead of labels lets the
+    // anchor pass tell which sections are already on the rail.
+    val layout = IntArray(slotCount) { UNSET_SECTION }
     fun slotForSection(sectionIndex: Int): Int = if (sections.size <= 1) {
         0
     } else {
         (
-            (sectionIndex.toLong() * (slotCount - 1) + sections.lastIndex / 2) /
-                sections.lastIndex
+            (sectionIndex.toLong() * (slotCount - 1) + lastSection / 2) / lastSection
             ).toInt().coerceIn(0, slotCount - 1)
     }
-    display[0] = sections.first()
-    if (slotCount > 1) display[slotCount - 1] = sections.last()
+    layout[0] = 0
+    if (slotCount > 1) layout[slotCount - 1] = lastSection
     var lastCategory = -1
     sections.forEachIndexed { index, label ->
         val category = sectionCategory(label)
         if (category != lastCategory) {
             val slot = slotForSection(index)
-            if (display[slot] == SKIPPED_LABEL) display[slot] = label
+            if (layout[slot] == UNSET_SECTION) layout[slot] = index
             lastCategory = category
         }
     }
@@ -203,15 +207,28 @@ internal fun thinnedSections(sections: List<String>, slots: Int): List<String> {
         } else {
             ((anchor.toLong() * (slotCount - 1)) / (anchorCount - 1)).toInt()
         }
-        if (display[slot] != SKIPPED_LABEL) continue
-        val sectionIndex = if (slotCount <= 1) {
+        if (layout[slot] != UNSET_SECTION) continue
+        // Stay strictly between the nearest filled slots on either side: that keeps the labels
+        // ordered and skips sections that are already shown elsewhere on the rail.
+        val lower = (slot - 1 downTo 0)
+            .firstOrNull { layout[it] != UNSET_SECTION }
+            ?.let { layout[it] }
+            ?: -1
+        val upper = (slot + 1 until slotCount)
+            .firstOrNull { layout[it] != UNSET_SECTION }
+            ?.let { layout[it] }
+            ?: sections.size
+        if (lower + 1 >= upper) continue
+        val preferred = if (slotCount <= 1) {
             0
         } else {
-            ((slot.toLong() * sections.lastIndex) / (slotCount - 1)).toInt()
+            ((slot.toLong() * lastSection) / (slotCount - 1)).toInt()
         }
-        display[slot] = sections[sectionIndex.coerceIn(0, sections.lastIndex)]
+        layout[slot] = preferred.coerceIn(lower + 1, upper - 1)
     }
-    return display
+    return layout.map { index ->
+        if (index == UNSET_SECTION) SKIPPED_LABEL else sections[index]
+    }
 }
 
 private fun sectionCategory(label: String): Int = when {
