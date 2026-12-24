@@ -392,20 +392,12 @@ private fun NowPlayingTopBar(
                 .align(Alignment.Center)
                 .padding(horizontal = 96.dp)
         )
+        // Detail sits to the left of the lyrics toggle so the toggle keeps the same top-end slot
+        // in both the artwork layout and the expanded lyrics page.
         Row(
             modifier = Modifier.align(Alignment.CenterEnd),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
-                onClick = onExpandLyrics,
-                enabled = hasTrack,
-                modifier = Modifier.testTag("player_lyrics_button")
-            ) {
-                Icon(
-                    painter = painterResource(DesignR.drawable.ic_lyrics),
-                    contentDescription = stringResource(R.string.lyrics_expand)
-                )
-            }
             IconButton(
                 onClick = onOpenTrackDetail,
                 enabled = hasTrack,
@@ -414,6 +406,16 @@ private fun NowPlayingTopBar(
                 Icon(
                     painter = painterResource(DesignR.drawable.ic_info_outlined),
                     contentDescription = stringResource(R.string.track_detail_title)
+                )
+            }
+            IconButton(
+                onClick = onExpandLyrics,
+                enabled = hasTrack,
+                modifier = Modifier.testTag("player_lyrics_button")
+            ) {
+                Icon(
+                    painter = painterResource(DesignR.drawable.ic_lyrics),
+                    contentDescription = stringResource(R.string.lyrics_expand)
                 )
             }
         }
