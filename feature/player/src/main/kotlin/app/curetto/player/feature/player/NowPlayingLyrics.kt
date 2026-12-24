@@ -34,7 +34,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.format.formatArtistsLocalized
@@ -89,18 +88,14 @@ internal fun ExpandedLyricsContent(
                 modifier = Modifier.weight(1f),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
+                MarqueeText(
                     text = track.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    style = MaterialTheme.typography.titleMedium
                 )
-                Text(
+                MarqueeText(
                     text = formatArtistsLocalized(track),
                     style = MaterialTheme.typography.bodySmall,
-                    color = scheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = scheme.primary
                 )
             }
             IconButton(onClick = onCollapseLyrics) {

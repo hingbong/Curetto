@@ -536,24 +536,15 @@ private fun TrackMetadataAndControls(
     onOpenSleepTimer: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    Text(
+    MarqueeText(
         text = track.title,
-        style = MaterialTheme.typography.headlineSmall,
-        textAlign = TextAlign.Center,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.fillMaxWidth()
+        style = MaterialTheme.typography.headlineSmall
     )
-    Text(
+    MarqueeText(
         text = formatArtistsLocalized(track),
         style = MaterialTheme.typography.titleMedium,
         color = scheme.primary,
-        textAlign = TextAlign.Center,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp)
+        modifier = Modifier.padding(top = 4.dp)
     )
     val audioSpec = formatAudioSpec(track)
     if (track.isHiRes || audioSpec.isNotEmpty()) {
