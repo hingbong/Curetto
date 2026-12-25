@@ -173,7 +173,7 @@ internal fun DraggableFastIndexBar(
 internal data class IndexRailRow(
     /** Text drawn on the rail, either a section label or [SKIPPED_LABEL]. */
     val label: String,
-    /** Index into the full, untinned section list that this row scrolls to. */
+    /** Index into the full, unthinned section list that this row scrolls to. */
     val sectionIndex: Int,
     /** Section label shown in the floating bubble while the row is pressed. */
     val bubbleLabel: String
@@ -207,24 +207,7 @@ internal fun indexRailRows(sections: List<String>, slots: Int): List<IndexRailRo
         } else {
             // A skipped row stands for the sections its two neighbours leave out, so it targets
             // the one sitting under the row's own position.
-            val lower = (slot - 1 downTo 0)
-                .firstOrNull { layout[it] != UNSET_SECTION }
-                ?.let { layout[it] }
-                ?: 0
-            val upper = (slot + 1 until slotCount)
-                .firstOrNull { layout[it] != UNSET_SECTION }
-                ?.let { layout[it] }
-                ?: lastSection
-            val target = if (lower + 1 <= upper - 1) {
-                val preferred = if (slotCount <= 1) {
-                    0
-                } else {
-                    ((slot.toLong() * lastSection) / (slotCount - 1)).toInt()
-                }
-                preferred.coerceIn(lower + 1, upper - 1)
-            } else {
-                lower
-            }
+            val target = targetSection(layout, slot, lastSection)
             IndexRailRow(
                 label = SKIPPED_LABEL,
                 sectionIndex = target,
@@ -269,25 +252,29 @@ private fun railLayout(sections: List<String>, slotCount: Int): IntArray {
             ((anchor.toLong() * (slotCount - 1)) / (anchorCount - 1)).toInt()
         }
         if (layout[slot] != UNSET_SECTION) continue
-        // Stay strictly between the nearest filled slots on either side: that keeps the labels
-        // ordered and skips sections that are already shown elsewhere on the rail.
-        val lower = (slot - 1 downTo 0)
-            .firstOrNull { layout[it] != UNSET_SECTION }
-            ?.let { layout[it] }
-            ?: -1
-        val upper = (slot + 1 until slotCount)
-            .firstOrNull { layout[it] != UNSET_SECTION }
-            ?.let { layout[it] }
-            ?: sections.size
-        if (lower + 1 >= upper) continue
-        val preferred = if (slotCount <= 1) {
-            0
-        } else {
-            ((slot.toLong() * lastSection) / (slotCount - 1)).toInt()
-        }
-        layout[slot] = preferred.coerceIn(lower + 1, upper - 1)
+        layout[slot] = targetSection(layout, slot, lastSection)
     }
     return layout
+}
+
+/**
+ * Picks the section index for an empty [slot] while leaving at least one unused section for
+ * every remaining empty slot between [slot] and the nearest filled slots on either side.
+ *
+ * Callers only invoke this for [UNSET_SECTION] slots after [layout]'s ends are pinned (0 and
+ * [lastSection]) with `layout.size < sections.size`, so both neighbours exist and
+ * `minSection <= maxSection` always holds.
+ */
+private fun targetSection(layout: IntArray, slot: Int, lastSection: Int): Int {
+    val slotCount = layout.size
+    val prevSlot = (slot - 1 downTo 0).first { layout[it] != UNSET_SECTION }
+    val nextSlot = (slot + 1 until slotCount).first { layout[it] != UNSET_SECTION }
+    // Leave room for every skipped slot on either side, so no skipped row is ever squeezed
+    // between adjacent sections and forced to reuse a shown label.
+    val minSection = layout[prevSlot] + (slot - prevSlot)
+    val maxSection = layout[nextSlot] - (nextSlot - slot)
+    val preferred = ((slot.toLong() * lastSection) / (slotCount - 1)).toInt()
+    return preferred.coerceIn(minSection, maxSection)
 }
 
 private fun sectionCategory(label: String): Int = when {

@@ -73,7 +73,7 @@ class FastIndexBarTest {
     fun everyRowScrollsToASectionInsideTheListInListOrder() {
         val sections = latinAndKanaSections()
 
-        for (slots in listOf(1, 2, 5, 12, 27, 28, sections.lastIndex)) {
+        for (slots in 1 until sections.size) {
             val rows = indexRailRows(sections, slots)
             val targets = rows.map { it.sectionIndex }
 
@@ -84,8 +84,8 @@ class FastIndexBarTest {
                 targets.all { it <= sections.lastIndex }
             )
             assertTrue(
-                "targets not ascending for $slots slots: $targets",
-                targets.zipWithNext().all { (left, right) -> left <= right }
+                "targets not strictly ascending for $slots slots: $targets",
+                targets.zipWithNext().all { (left, right) -> left < right }
             )
             rows.forEach { row ->
                 // The bubble always names the section the press will jump to, so the rail can
@@ -99,16 +99,21 @@ class FastIndexBarTest {
     @Test
     fun skippedRowsTargetASectionThatHasNoRowOfItsOwn() {
         val sections = latinAndKanaSections()
-        val rows = indexRailRows(sections, 28)
-        val shownLabels = rows.map { it.label }.toSet()
+        var sawSkippedRow = false
 
-        assertTrue("expected skipped rows", rows.any { it.label == SKIPPED_LABEL })
-        rows.filter { it.label == SKIPPED_LABEL }.forEach { row ->
-            assertTrue(
-                "skipped row jumped to the shown label ${row.bubbleLabel}",
-                row.bubbleLabel !in shownLabels
-            )
+        for (slots in 1 until sections.size) {
+            val rows = indexRailRows(sections, slots)
+            val shownLabels = rows.map { it.label }.toSet()
+            val skippedRows = rows.filter { it.label == SKIPPED_LABEL }
+            sawSkippedRow = sawSkippedRow || skippedRows.isNotEmpty()
+            skippedRows.forEach { row ->
+                assertTrue(
+                    "skipped row for $slots slots jumped to shown label ${row.bubbleLabel}",
+                    row.bubbleLabel !in shownLabels
+                )
+            }
         }
+        assertTrue("expected skipped rows", sawSkippedRow)
     }
 
     /** The 32-section shape that produced a duplicate あ on a 28-row rail. */
