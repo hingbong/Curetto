@@ -140,11 +140,14 @@ class MediaStoreScanner @Inject constructor(@ApplicationContext private val cont
         if (prefixes.isEmpty()) return emptyMap()
         return try {
             val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            @Suppress("DEPRECATION")
+            val dataColumn = MediaStore.MediaColumns.DATA
             val projection = arrayOf(
                 "_id",
                 "_display_name",
                 "relative_path",
-                MediaStore.MediaColumns.IS_PENDING
+                MediaStore.MediaColumns.IS_PENDING,
+                dataColumn
             )
             val allMatch = prefixes.any { it.isEmpty() }
             val pathClause: String
@@ -166,16 +169,16 @@ class MediaStoreScanner @Inject constructor(@ApplicationContext private val cont
                 val nameIndex = cursor.getColumnIndexOrThrow("_display_name")
                 val pathIndex = cursor.getColumnIndexOrThrow("relative_path")
                 val pendingIndex = cursor.getColumnIndex(MediaStore.MediaColumns.IS_PENDING)
+                val dataIndex = cursor.getColumnIndex(dataColumn)
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idIndex)
                     val name = cursor.getStringOrNull(nameIndex) ?: continue
                     val path = cursor.getStringOrNull(pathIndex) ?: continue
                     val isPending = (cursor.getIntOrNull(pendingIndex) ?: 0) != 0
-                    // Skip in-progress MediaStore-API pending rows (`.pending-<ts>-<name>`) while
-                    // keeping FUSE-created pending rows whose display name is unchanged.
-                    if (isPending &&
-                        name.startsWith(MEDIASTORE_PENDING_PREFIX, ignoreCase = true)
-                    ) {
+                    val dataPath = cursor.getStringOrNull(dataIndex)
+                    // Skip in-progress MediaStore-API pending rows while keeping FUSE-created
+                    // pending rows whose on-disk basename is unchanged.
+                    if (isPending && isMediaStoreApiPending(dataPath, name)) {
                         continue
                     }
                     val uri = ContentUris.withAppendedId(collection, id).toString()
@@ -196,6 +199,17 @@ class MediaStoreScanner @Inject constructor(@ApplicationContext private val cont
         } catch (e: IllegalArgumentException) {
             null
         }
+    }
+
+    /**
+     * MediaProvider strips the `.pending-<ts>-` prefix from `_display_name` in
+     * `computeValuesFromData`, leaving it only on `_data`; check `_data`'s basename first and
+     * also fall back to `_display_name`.
+     */
+    private fun isMediaStoreApiPending(dataPath: String?, displayName: String): Boolean {
+        val diskName = dataPath?.takeIf { it.isNotBlank() }?.substringAfterLast('/')
+        return (diskName != null && MEDIASTORE_PENDING_PATTERN.containsMatchIn(diskName)) ||
+            MEDIASTORE_PENDING_PATTERN.containsMatchIn(displayName)
     }
 
     private fun queryLrcCursor(
@@ -272,6 +286,9 @@ class MediaStoreScanner @Inject constructor(@ApplicationContext private val cont
         if (index < 0 || isNull(index)) null else getInt(index)
 
     companion object {
-        private const val MEDIASTORE_PENDING_PREFIX = ".pending-"
+        private val MEDIASTORE_PENDING_PATTERN = Regex(
+            "^\\.pending-\\d+-",
+            RegexOption.IGNORE_CASE
+        )
     }
 }
