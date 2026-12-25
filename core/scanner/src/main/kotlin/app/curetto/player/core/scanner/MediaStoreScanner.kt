@@ -1,9 +1,12 @@
 package app.curetto.player.core.scanner
 
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
 import android.database.Cursor
+import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.provider.MediaStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.Locale
@@ -137,7 +140,12 @@ class MediaStoreScanner @Inject constructor(@ApplicationContext private val cont
         if (prefixes.isEmpty()) return emptyMap()
         return try {
             val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
-            val projection = arrayOf("_id", "_display_name", "relative_path")
+            val projection = arrayOf(
+                "_id",
+                "_display_name",
+                "relative_path",
+                MediaStore.MediaColumns.IS_PENDING
+            )
             val allMatch = prefixes.any { it.isEmpty() }
             val pathClause: String
             val args: Array<String>
@@ -152,23 +160,34 @@ class MediaStoreScanner @Inject constructor(@ApplicationContext private val cont
             }
             val selection = "_display_name LIKE '%.lrc' AND ($pathClause)"
             val result = HashMap<String, String>()
-            context.contentResolver.query(
-                collection,
-                projection,
-                selection,
-                args,
-                null
-            )?.use { cursor ->
+            val pendingKeys = HashSet<String>()
+            queryLrcCursor(collection, projection, selection, args)?.use { cursor ->
                 val idIndex = cursor.getColumnIndexOrThrow("_id")
                 val nameIndex = cursor.getColumnIndexOrThrow("_display_name")
                 val pathIndex = cursor.getColumnIndexOrThrow("relative_path")
+                val pendingIndex = cursor.getColumnIndex(MediaStore.MediaColumns.IS_PENDING)
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idIndex)
                     val name = cursor.getStringOrNull(nameIndex) ?: continue
                     val path = cursor.getStringOrNull(pathIndex) ?: continue
+                    val isPending = (cursor.getIntOrNull(pendingIndex) ?: 0) != 0
+                    // Skip in-progress MediaStore-API pending rows (`.pending-<ts>-<name>`) while
+                    // keeping FUSE-created pending rows whose display name is unchanged.
+                    if (isPending &&
+                        name.startsWith(MEDIASTORE_PENDING_PREFIX, ignoreCase = true)
+                    ) {
+                        continue
+                    }
                     val uri = ContentUris.withAppendedId(collection, id).toString()
                     val key = lrcKey(path, name)
-                    if (!result.containsKey(key)) result[key] = uri
+                    if (!result.containsKey(key) || (!isPending && key in pendingKeys)) {
+                        result[key] = uri
+                        if (isPending) {
+                            pendingKeys.add(key)
+                        } else {
+                            pendingKeys.remove(key)
+                        }
+                    }
                 }
             }
             result
@@ -177,6 +196,26 @@ class MediaStoreScanner @Inject constructor(@ApplicationContext private val cont
         } catch (e: IllegalArgumentException) {
             null
         }
+    }
+
+    private fun queryLrcCursor(
+        collection: Uri,
+        projection: Array<String>,
+        selection: String,
+        args: Array<String>
+    ): Cursor? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val queryArgs = Bundle().apply {
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+            if (args.isNotEmpty()) {
+                putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args)
+            }
+            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+        }
+        context.contentResolver.query(collection, projection, queryArgs, null)
+    } else {
+        @Suppress("DEPRECATION")
+        val queryUri = MediaStore.setIncludePending(collection)
+        context.contentResolver.query(queryUri, projection, selection, args, null)
     }
 
     fun lrcKey(relativePath: String, displayName: String): String {
@@ -231,4 +270,8 @@ class MediaStoreScanner @Inject constructor(@ApplicationContext private val cont
 
     private fun Cursor.getIntOrNull(index: Int): Int? =
         if (index < 0 || isNull(index)) null else getInt(index)
+
+    companion object {
+        private const val MEDIASTORE_PENDING_PREFIX = ".pending-"
+    }
 }

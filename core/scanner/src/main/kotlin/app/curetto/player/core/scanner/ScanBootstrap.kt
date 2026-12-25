@@ -70,14 +70,16 @@ class ScanBootstrap @Inject constructor(
                 scheduleDebouncedScan()
             }
         }
-        try {
-            context.contentResolver.registerContentObserver(
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                true,
-                observer
-            )
-        } catch (e: SecurityException) {
-            // Missing media permission: scans triggered later will surface the error.
+        val uris = listOf(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        )
+        for (uri in uris) {
+            try {
+                context.contentResolver.registerContentObserver(uri, true, observer)
+            } catch (e: SecurityException) {
+                // Missing media permission: scans triggered later will surface the error.
+            }
         }
     }
 
