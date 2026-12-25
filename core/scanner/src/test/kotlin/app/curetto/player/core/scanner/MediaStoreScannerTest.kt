@@ -31,4 +31,20 @@ class MediaStoreScannerTest {
         assertEquals(null to 2, parseMediaStoreTrackAndDisc(rawTrack = null, rawDisc = 2))
         assertEquals(null to null, parseMediaStoreTrackAndDisc(rawTrack = null, rawDisc = null))
     }
+
+    @Test
+    fun keepsFusePendingLrcRowsWithoutDateExpires() {
+        assertEquals(false, shouldSkipPendingLrc(isPending = true, dateExpiresSec = null))
+    }
+
+    @Test
+    fun skipsMediaStoreApiPendingLrcRowsWithDateExpires() {
+        assertEquals(true, shouldSkipPendingLrc(isPending = true, dateExpiresSec = 1_700_000_000L))
+    }
+
+    @Test
+    fun keepsPublishedLrcRowsEvenWithDateExpires() {
+        assertEquals(false, shouldSkipPendingLrc(isPending = false, dateExpiresSec = null))
+        assertEquals(false, shouldSkipPendingLrc(isPending = false, dateExpiresSec = 1L))
+    }
 }
