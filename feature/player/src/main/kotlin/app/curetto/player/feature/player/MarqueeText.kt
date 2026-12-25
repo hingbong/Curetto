@@ -6,11 +6,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * One-line text for player metadata that changes with the current track. Text that fits the
- * available width stays still; text that does not fit scrolls horizontally instead of wrapping or
+ * available width stays still; text that does not fit scrolls continuously instead of wrapping or
  * being cut to an ellipsis, so the surrounding controls keep their position.
  *
  * The marquee measures its content with an unbounded width and then shrinks the node to the text
@@ -32,7 +31,6 @@ internal fun MarqueeText(
         color = color,
         maxLines = 1,
         softWrap = false,
-        overflow = TextOverflow.Ellipsis,
-        modifier = modifier.basicMarquee()
+        modifier = modifier.basicMarquee(iterations = Int.MAX_VALUE)
     )
 }
