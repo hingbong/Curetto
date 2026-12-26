@@ -83,12 +83,23 @@ import app.curetto.player.feature.library.navigation.PlaylistDetailKey
 import app.curetto.player.feature.player.MiniPlayer
 import app.curetto.player.feature.player.NowPlayingScreen
 import app.curetto.player.feature.player.navigation.NowPlayingKey
+import app.curetto.player.feature.settings.AddonDetailScreen
+import app.curetto.player.feature.settings.AddonsScreen
 import app.curetto.player.feature.settings.FilterAuditScreen
 import app.curetto.player.feature.settings.SettingsScreen
+import app.curetto.player.feature.settings.navigation.AddonDetailKey
+import app.curetto.player.feature.settings.navigation.AddonsKey
 import app.curetto.player.feature.settings.navigation.FilterAuditKey
 import app.curetto.player.feature.stats.StatsScreen
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
+
+/** One-shot request to open a specific add-on in Settings, produced by an external intent. */
+data class OpenAddonEvent(
+    val token: Long,
+    val packageName: String,
+    val addonId: String
+)
 
 @Serializable
 data object LibraryHomeKey : NavKey
@@ -107,7 +118,10 @@ data object SettingsHomeKey : NavKey
  */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
+fun CurettoNavRoot(
+    openNowPlayingEvents: StateFlow<Long>,
+    openAddonEvents: StateFlow<OpenAddonEvent?>
+) {
     val rootViewModel: RootViewModel = hiltViewModel()
     // Hoist the library state to the activity so tab switches and returning from Now Playing
     // reuse warm lists instead of rebuilding the library data on every visit.
@@ -116,6 +130,7 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
     val isPlaying by rootViewModel.isPlaying.collectAsStateWithLifecycle()
     val preferences by rootViewModel.preferences.collectAsStateWithLifecycle()
     val openNowPlayingSignal by openNowPlayingEvents.collectAsStateWithLifecycle()
+    val openAddonSignal by openAddonEvents.collectAsStateWithLifecycle()
 
     val artwork = currentTrack?.let { track ->
         AudioArtwork(contentUri = track.contentUri, albumKey = track.albumKey)
@@ -157,6 +172,7 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
         val navigationState = rememberNavigationSuiteScaffoldState()
         val nowPlaying = activeBackStack.lastOrNull() is NowPlayingKey
         var handledOpenNowPlayingSignal by rememberSaveable { mutableLongStateOf(0L) }
+        var handledOpenAddonToken by rememberSaveable { mutableLongStateOf(0L) }
         var notificationPrompted by rememberSaveable { mutableStateOf(false) }
         val notificationPermissionLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission()
@@ -205,6 +221,18 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
                     openNowPlaying()
                 }
             }
+        }
+
+        LaunchedEffect(openAddonSignal) {
+            val signal = openAddonSignal ?: return@LaunchedEffect
+            if (signal.token <= handledOpenAddonToken) return@LaunchedEffect
+            handledOpenAddonToken = signal.token
+            while (settingsBackStack.size > 1) {
+                settingsBackStack.removeLastOrNull()
+            }
+            activeDestination = RootDestination.SETTINGS
+            settingsBackStack.openAddons()
+            settingsBackStack.openAddonDetail(signal.packageName, signal.addonId)
         }
 
         LaunchedEffect(nowPlaying) {
@@ -307,6 +335,9 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
                         SettingsScreen(
                             onOpenFilterAudit = {
                                 settingsBackStack.openDetail(FilterAuditKey)
+                            },
+                            onOpenAddons = {
+                                settingsBackStack.openAddons()
                             }
                         )
                     }
@@ -347,6 +378,21 @@ fun CurettoNavRoot(openNowPlayingEvents: StateFlow<Long>) {
                     }
                     entry<FilterAuditKey> {
                         FilterAuditScreen(
+                            onBack = { settingsBackStack.removeLastOrNull() }
+                        )
+                    }
+                    entry(key = AddonsKey) {
+                        AddonsScreen(
+                            onBack = { settingsBackStack.removeLastOrNull() },
+                            onOpenAddon = { packageName, addonId ->
+                                settingsBackStack.openAddonDetail(packageName, addonId)
+                            }
+                        )
+                    }
+                    entry<AddonDetailKey> { key ->
+                        AddonDetailScreen(
+                            packageName = key.packageName,
+                            addonId = key.addonId,
                             onBack = { settingsBackStack.removeLastOrNull() }
                         )
                     }
@@ -482,11 +528,33 @@ private fun NavBackStack<NavKey>.openDetail(key: NavKey) {
     add(key)
 }
 
+private fun NavBackStack<NavKey>.openAddons() {
+    while (lastOrNull()?.isDetailKey() == true) {
+        removeAt(lastIndex)
+    }
+    if (lastOrNull() !is AddonsKey) {
+        add(AddonsKey)
+    }
+}
+
+private fun NavBackStack<NavKey>.openAddonDetail(packageName: String, addonId: String) {
+    openAddons()
+    val current = lastOrNull()
+    if (current is AddonDetailKey &&
+        current.packageName == packageName &&
+        current.addonId == addonId
+    ) {
+        return
+    }
+    add(AddonDetailKey(packageName, addonId))
+}
+
 private fun NavKey.isDetailKey(): Boolean = this is AlbumDetailKey ||
     this is ArtistDetailKey ||
     this is FolderDetailKey ||
     this is PlaylistDetailKey ||
-    this is FilterAuditKey
+    this is FilterAuditKey ||
+    this is AddonDetailKey
 
 private fun Scene<NavKey>.endsAtRootDestination(): Boolean {
     val contentKey = entries.lastOrNull()?.contentKey ?: return false
