@@ -1,4 +1,4 @@
-package app.curetto.player.feature.player
+package app.curetto.player.core.designsystem.component
 
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.material3.Text
@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 
 /**
- * One-line text for player metadata that changes with the current track. Text that fits the
+ * One-line text for player surfaces that changes with the current track. Text that fits the
  * available width stays still; text that does not fit scrolls continuously instead of wrapping or
  * being cut to an ellipsis, so the surrounding controls keep their position.
  *
@@ -19,7 +19,7 @@ import androidx.compose.ui.text.TextStyle
  * longer be centered.
  */
 @Composable
-internal fun MarqueeText(
+fun MarqueeText(
     text: String,
     style: TextStyle,
     modifier: Modifier = Modifier,

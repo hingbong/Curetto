@@ -55,6 +55,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.component.HiResBadge
+import app.curetto.player.core.designsystem.component.MarqueeText
 import app.curetto.player.core.designsystem.component.TwoLineLyricsView
 import app.curetto.player.core.designsystem.format.formatArtistsLocalized
 import app.curetto.player.core.designsystem.format.formatAudioSpec
@@ -667,6 +668,8 @@ private fun TrackMetadataAndControls(
             text = stringResource(R.string.lyrics_tap_to_expand),
             style = MaterialTheme.typography.labelSmall,
             color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 6.dp)
         )
     }

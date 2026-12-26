@@ -36,6 +36,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.curetto.player.core.designsystem.R as DesignR
+import app.curetto.player.core.designsystem.component.MarqueeText
 import app.curetto.player.core.designsystem.format.formatArtistsLocalized
 import app.curetto.player.core.model.LrcLine
 import app.curetto.player.core.model.PlaybackState
