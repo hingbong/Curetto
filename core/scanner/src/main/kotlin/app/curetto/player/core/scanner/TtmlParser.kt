@@ -126,8 +126,6 @@ object TtmlParser {
         runCatching {
             factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
         }
-        runCatching { factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "") }
-        runCatching { factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "") }
         val builder = factory.newDocumentBuilder()
         builder.setErrorHandler(ERROR_HANDLER)
         return builder
