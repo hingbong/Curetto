@@ -223,6 +223,7 @@ internal fun TrackDetailBottomSheet(detail: TrackDetail, onDismiss: () -> Unit) 
     val embeddedFormat = embeddedLyricsFormatLabel(track.format)
     val lyricsSourceValue = when (lyricsInfo.source) {
         LyricsSource.EXTERNAL_LRC -> stringResource(R.string.track_detail_lyrics_external)
+        LyricsSource.EXTERNAL_TTML -> stringResource(R.string.track_detail_lyrics_external_ttml)
         LyricsSource.EMBEDDED -> if (embeddedFormat != null) {
             stringResource(R.string.track_detail_lyrics_embedded_format, embeddedFormat)
         } else {
@@ -230,8 +231,10 @@ internal fun TrackDetailBottomSheet(detail: TrackDetail, onDismiss: () -> Unit) 
         }
         LyricsSource.NONE -> stringResource(R.string.track_detail_lyrics_none)
     }
+    val isExternalLyrics = lyricsInfo.source == LyricsSource.EXTERNAL_LRC ||
+        lyricsInfo.source == LyricsSource.EXTERNAL_TTML
     val lyricsHint = when {
-        lyricsInfo.source == LyricsSource.EXTERNAL_LRC && lyricsInfo.hasEmbeddedLyrics ->
+        isExternalLyrics && lyricsInfo.hasEmbeddedLyrics ->
             stringResource(R.string.track_detail_lyrics_external_priority_hint)
         lyricsInfo.source == LyricsSource.EMBEDDED && lyricsInfo.hasExternalLrc ->
             stringResource(R.string.track_detail_lyrics_external_fallback_hint)

@@ -48,6 +48,7 @@
     <string name="track_detail_path">Path</string>
     <string name="track_detail_lyrics_source">Lyrics source</string>
     <string name="track_detail_lyrics_external">External .lrc</string>
+    <string name="track_detail_lyrics_external_ttml">External TTML</string>
     <string name="track_detail_lyrics_embedded">Embedded</string>
     <string name="track_detail_lyrics_embedded_format">Embedded (%1$s)</string>
     <string name="track_detail_lyrics_none">None</string>

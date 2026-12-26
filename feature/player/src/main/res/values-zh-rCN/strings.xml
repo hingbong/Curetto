@@ -48,6 +48,7 @@
     <string name="track_detail_path">路径</string>
     <string name="track_detail_lyrics_source">歌词来源</string>
     <string name="track_detail_lyrics_external">外挂 .lrc</string>
+    <string name="track_detail_lyrics_external_ttml">外挂 TTML</string>
     <string name="track_detail_lyrics_embedded">内嵌歌词</string>
     <string name="track_detail_lyrics_embedded_format">内嵌歌词（%1$s）</string>
     <string name="track_detail_lyrics_none">无</string>

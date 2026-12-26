@@ -266,6 +266,15 @@ private fun FullLyricLine(
         animationSpec = tween(220),
         label = "lyricSecondaryColor"
     )
+    val transliterationColor by animateColorAsState(
+        targetValue = if (isActive) {
+            scheme.onSurfaceVariant.copy(alpha = 0.72f)
+        } else {
+            scheme.onSurfaceVariant.copy(alpha = 0.38f)
+        },
+        animationSpec = tween(220),
+        label = "lyricTransliterationColor"
+    )
     val activeScale by animateFloatAsState(
         targetValue = if (isActive) 1.06f else 1f,
         animationSpec = spring(
@@ -274,6 +283,7 @@ private fun FullLyricLine(
         ),
         label = "lyricScale"
     )
+    val transliteration = line.transliterationText?.takeIf { it.isNotBlank() }
     val secondary = line.secondaryText?.takeIf { it.isNotBlank() }
     Column(
         modifier = modifier
@@ -295,6 +305,17 @@ private fun FullLyricLine(
                     scaleY = activeScale
                 }
         )
+        if (transliteration != null) {
+            Text(
+                text = transliteration,
+                style = MaterialTheme.typography.bodySmall,
+                color = transliterationColor,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp)
+            )
+        }
         if (secondary != null) {
             Text(
                 text = secondary,
