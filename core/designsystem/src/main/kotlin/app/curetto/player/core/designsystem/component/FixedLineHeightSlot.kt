@@ -7,7 +7,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.isSp
+import androidx.compose.ui.unit.TextUnit
 
 /**
  * Reserves a vertical slot exactly as tall as [style]'s line height.
@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.isSp
 fun Modifier.fixedLineHeightSlot(style: TextStyle): Modifier {
     val density = LocalDensity.current
     val lineHeight = style.lineHeight
-    if (!lineHeight.isSp) return this
+    if (lineHeight == TextUnit.Unspecified) return this
     val slotHeight = with(density) { lineHeight.toDp() }
     return height(slotHeight)
         .wrapContentHeight(Alignment.CenterVertically, unbounded = true)
