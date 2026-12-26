@@ -13,9 +13,7 @@ import kotlinx.serialization.Serializable
  * `ClipDescription.EXTRA_IS_SENSITIVE` on API 33+.
  */
 @Serializable
-data class AddonUiSchema(
-    val sections: List<AddonUiElement> = emptyList()
-)
+data class AddonUiSchema(val sections: List<AddonUiElement> = emptyList())
 
 /** Base type for host-rendered UI elements. */
 @Serializable
@@ -79,11 +77,7 @@ data class ActionButton(
 
 /** One selectable option inside [ChoiceChips]. */
 @Serializable
-data class ChoiceChipOption(
-    val id: String,
-    val label: String,
-    val testTag: String? = null
-)
+data class ChoiceChipOption(val id: String, val label: String, val testTag: String? = null)
 
 /**
  * A single-select chip group. Choosing an option sends [actionId] with the input encoded as
@@ -166,7 +160,5 @@ data class LogList(
 /** Static lines rendered at the bottom of the add-on screen. */
 @Serializable
 @SerialName("footer_lines")
-data class FooterLines(
-    val lines: List<String> = emptyList(),
-    val testTag: String? = null
-) : AddonUiElement()
+data class FooterLines(val lines: List<String> = emptyList(), val testTag: String? = null) :
+    AddonUiElement()

@@ -29,16 +29,13 @@ import kotlinx.coroutines.launch
 sealed interface AddonDetailEvent {
     data class Effect(val effect: AddonEffect) : AddonDetailEvent
 
-    data class Message(
-        @StringRes val messageRes: Int,
-        val detail: String? = null
-    ) : AddonDetailEvent
+    data class Message(@StringRes val messageRes: Int, val detail: String? = null) :
+        AddonDetailEvent
 }
 
 @HiltViewModel
-class AddonDetailViewModel @Inject constructor(
-    private val addonGateway: AddonGateway
-) : ViewModel() {
+class AddonDetailViewModel @Inject constructor(private val addonGateway: AddonGateway) :
+    ViewModel() {
 
     private val _addon = MutableStateFlow<InstalledAddon?>(null)
     val addon: StateFlow<InstalledAddon?> = _addon.asStateFlow()

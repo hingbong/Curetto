@@ -11,9 +11,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 @HiltViewModel
-class AddonsViewModel @Inject constructor(
-    private val addonGateway: AddonGateway
-) : ViewModel() {
+class AddonsViewModel @Inject constructor(private val addonGateway: AddonGateway) : ViewModel() {
 
     val addons: StateFlow<List<InstalledAddon>> = addonGateway.addons
 

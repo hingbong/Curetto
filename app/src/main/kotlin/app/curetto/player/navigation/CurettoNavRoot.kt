@@ -95,11 +95,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 
 /** One-shot request to open a specific add-on in Settings, produced by an external intent. */
-data class OpenAddonEvent(
-    val token: Long,
-    val packageName: String,
-    val addonId: String
-)
+data class OpenAddonEvent(val token: Long, val packageName: String, val addonId: String)
 
 @Serializable
 data object LibraryHomeKey : NavKey

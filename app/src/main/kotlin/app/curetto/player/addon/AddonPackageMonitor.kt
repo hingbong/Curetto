@@ -11,9 +11,7 @@ import javax.inject.Singleton
 
 /** Observes package add/remove/replace broadcasts to trigger add-on rediscovery. */
 @Singleton
-class AddonPackageMonitor @Inject constructor(
-    @ApplicationContext private val context: Context
-) {
+class AddonPackageMonitor @Inject constructor(@ApplicationContext private val context: Context) {
     private val lock = Any()
 
     @Volatile

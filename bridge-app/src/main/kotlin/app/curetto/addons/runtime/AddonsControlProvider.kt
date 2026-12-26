@@ -81,8 +81,7 @@ class AddonsControlProvider : ContentProvider() {
         }
     }
 
-    private fun addonId(extras: Bundle?): String? =
-        extras?.getString(AddonContract.EXTRA_ADDON_ID)
+    private fun addonId(extras: Bundle?): String? = extras?.getString(AddonContract.EXTRA_ADDON_ID)
 
     private fun jsonBundle(json: String): Bundle = Bundle().apply {
         putString(AddonContract.RESULT_JSON, json)

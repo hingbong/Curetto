@@ -74,19 +74,17 @@ class AddonGatewayImpl @Inject constructor(
         }
     }
 
-    override suspend fun getStatus(
-        packageName: String,
-        addonId: String
-    ): Result<AddonStatus> = withContext(Dispatchers.IO) {
-        runProviderCall(packageName) { authority ->
-            val extras = Bundle().apply {
-                putString(AddonContract.EXTRA_ADDON_ID, addonId)
-                putString(AddonContract.EXTRA_LOCALE_TAG, resolveLocaleTag(null))
+    override suspend fun getStatus(packageName: String, addonId: String): Result<AddonStatus> =
+        withContext(Dispatchers.IO) {
+            runProviderCall(packageName) { authority ->
+                val extras = Bundle().apply {
+                    putString(AddonContract.EXTRA_ADDON_ID, addonId)
+                    putString(AddonContract.EXTRA_LOCALE_TAG, resolveLocaleTag(null))
+                }
+                val json = callForJson(authority, AddonContract.METHOD_STATUS, extras)
+                AddonCodec.decode<AddonStatus>(json)
             }
-            val json = callForJson(authority, AddonContract.METHOD_STATUS, extras)
-            AddonCodec.decode<AddonStatus>(json)
         }
-    }
 
     override suspend fun performAction(
         packageName: String,
@@ -108,22 +106,20 @@ class AddonGatewayImpl @Inject constructor(
         }
     }
 
-    override suspend fun stopAddon(
-        packageName: String,
-        addonId: String
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        runProviderCall(packageName) { authority ->
-            val extras = Bundle().apply {
-                putString(AddonContract.EXTRA_ADDON_ID, addonId)
-                putString(AddonContract.EXTRA_LOCALE_TAG, resolveLocaleTag(null))
+    override suspend fun stopAddon(packageName: String, addonId: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runProviderCall(packageName) { authority ->
+                val extras = Bundle().apply {
+                    putString(AddonContract.EXTRA_ADDON_ID, addonId)
+                    putString(AddonContract.EXTRA_LOCALE_TAG, resolveLocaleTag(null))
+                }
+                callProvider(authority, AddonContract.METHOD_STOP, extras)
+                    ?: throw IllegalStateException(
+                        nullResultMessage(AddonContract.METHOD_STOP, authority)
+                    )
+                Unit
             }
-            callProvider(authority, AddonContract.METHOD_STOP, extras)
-                ?: throw IllegalStateException(
-                    nullResultMessage(AddonContract.METHOD_STOP, authority)
-                )
-            Unit
         }
-    }
 
     override fun startAddonService(
         packageName: String,
@@ -311,10 +307,7 @@ class AddonGatewayImpl @Inject constructor(
     private fun resolveAuthority(packageName: String): String? =
         queryProviderEndpoints().firstOrNull { it.packageName == packageName }?.authority
 
-    private fun <T> runProviderCall(
-        packageName: String,
-        block: (String) -> T
-    ): Result<T> {
+    private fun <T> runProviderCall(packageName: String, block: (String) -> T): Result<T> {
         if (!signatureVerifier.isTrustedPackage(packageName)) {
             return Result.failure(
                 SecurityException(
@@ -418,10 +411,7 @@ class AddonGatewayImpl @Inject constructor(
         return AddonStartResult.Started
     }
 
-    private data class ProviderEndpoint(
-        val packageName: String,
-        val authority: String
-    )
+    private data class ProviderEndpoint(val packageName: String, val authority: String)
 
     private companion object {
         const val DISCOVERY_PREFERENCES_NAME = "curetto_addon_discovery"

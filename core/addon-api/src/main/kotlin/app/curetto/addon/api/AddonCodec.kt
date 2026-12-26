@@ -19,11 +19,9 @@ object AddonCodec {
         classDiscriminator = "type"
     }
 
-    inline fun <reified T> encode(value: T): String =
-        json.encodeToString(serializer<T>(), value)
+    inline fun <reified T> encode(value: T): String = json.encodeToString(serializer<T>(), value)
 
-    inline fun <reified T> decode(text: String): T =
-        json.decodeFromString(serializer<T>(), text)
+    inline fun <reified T> decode(text: String): T = json.decodeFromString(serializer<T>(), text)
 
     fun encodeDescriptorList(descriptors: List<AddonDescriptor>): String =
         json.encodeToString(ListSerializer(AddonDescriptor.serializer()), descriptors)

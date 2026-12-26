@@ -918,11 +918,10 @@ private suspend fun executeAddonEffect(
     }
 }
 
-private fun appDetailsIntent(packageName: String): Intent =
-    Intent(
-        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-        Uri.parse("package:$packageName")
-    )
+private fun appDetailsIntent(packageName: String): Intent = Intent(
+    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+    Uri.parse("package:$packageName")
+)
 
 private fun permissionActivityIntent(
     context: Context,

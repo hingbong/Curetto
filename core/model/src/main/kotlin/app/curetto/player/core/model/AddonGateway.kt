@@ -19,10 +19,8 @@ data class InstalledAddon(
 sealed interface AddonStartResult {
     data object Started : AddonStartResult
 
-    data class Failed(
-        val reason: AddonStartFailureReason,
-        val detail: String? = null
-    ) : AddonStartResult
+    data class Failed(val reason: AddonStartFailureReason, val detail: String? = null) :
+        AddonStartResult
 }
 
 /** Why the host refused to start an add-on's foreground service. */

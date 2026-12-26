@@ -18,9 +18,7 @@ import javax.inject.Singleton
  * deprecated `GET_SIGNATURES` flag.
  */
 @Singleton
-class AddonSignatureVerifier @Inject constructor(
-    @ApplicationContext private val context: Context
-) {
+class AddonSignatureVerifier @Inject constructor(@ApplicationContext private val context: Context) {
     fun isTrustedCaller(callerUid: Int): Boolean {
         val ownUid = Process.myUid()
         if (callerUid == ownUid) return true

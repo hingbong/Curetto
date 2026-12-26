@@ -30,10 +30,7 @@ data class AddonStatus(
 
 /** Request payload sent to the provider's `action` method. */
 @Serializable
-data class AddonActionRequest(
-    val actionId: String,
-    val input: String? = null
-)
+data class AddonActionRequest(val actionId: String, val input: String? = null)
 
 /** Result returned by the provider's `action` method. */
 @Serializable
@@ -64,18 +61,13 @@ sealed class AddonEffect
 /** Copies [text] to the clipboard; hosts must mark [sensitive] content appropriately. */
 @Serializable
 @SerialName("copy_to_clipboard")
-data class CopyToClipboard(
-    val label: String,
-    val text: String,
-    val sensitive: Boolean = false
-) : AddonEffect()
+data class CopyToClipboard(val label: String, val text: String, val sensitive: Boolean = false) :
+    AddonEffect()
 
 /** Asks the host to start a foreground service declared by the add-on. */
 @Serializable
 @SerialName("start_foreground_service")
-data class StartAddonForegroundService(
-    val serviceClassName: String
-) : AddonEffect()
+data class StartAddonForegroundService(val serviceClassName: String) : AddonEffect()
 
 /** Opens the system app-details screen for the current add-on package. */
 @Serializable
@@ -108,7 +100,4 @@ data class LaunchAddonPermissionActivity(
 /** Shows a host message; [isError] selects the error presentation. */
 @Serializable
 @SerialName("show_message")
-data class ShowMessage(
-    val message: String,
-    val isError: Boolean = false
-) : AddonEffect()
+data class ShowMessage(val message: String, val isError: Boolean = false) : AddonEffect()
