@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.component.HiResBadge
+import app.curetto.player.core.designsystem.component.fixedLineHeightSlot
 import app.curetto.player.core.designsystem.image.CurettoArtwork
 import app.curetto.player.core.designsystem.theme.LocalMiniPlayerPadding
 import app.curetto.player.core.model.AlbumSortField
@@ -127,6 +128,9 @@ internal fun AlbumsTab(
 
 @Composable
 private fun AlbumCard(album: AlbumSummary, contentPadding: PaddingValues, onClick: () -> Unit) {
+    val titleStyle = MaterialTheme.typography.titleSmall
+    val subtitleStyle = MaterialTheme.typography.bodySmall
+    val labelSmallStyle = MaterialTheme.typography.labelSmall
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -142,13 +146,18 @@ private fun AlbumCard(album: AlbumSummary, contentPadding: PaddingValues, onClic
                     .aspectRatio(1f)
             )
             Column(modifier = Modifier.padding(contentPadding)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fixedLineHeightSlot(titleStyle),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
                         text = album.albumName,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = titleStyle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fixedLineHeightSlot(titleStyle)
                     )
                     if (album.hasHiResTrack) {
                         HiResBadge(modifier = Modifier.padding(start = 6.dp))
@@ -158,20 +167,28 @@ private fun AlbumCard(album: AlbumSummary, contentPadding: PaddingValues, onClic
                     album.displayArtist.takeIf { it.isNotBlank() },
                     album.year?.toString()
                 ).joinToString(separator = " · ")
-                if (subtitle.isNotEmpty()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
+                // Always reserve the subtitle slot so card heights stay aligned even without one.
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp)
+                        .fixedLineHeightSlot(subtitleStyle)
+                ) {
+                    if (subtitle.isNotEmpty()) {
+                        Text(
+                            text = subtitle,
+                            style = subtitleStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 Text(
                     text = stringResource(R.string.track_count, album.trackCount),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = labelSmallStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fixedLineHeightSlot(labelSmallStyle)
                 )
             }
         }
@@ -239,6 +256,8 @@ internal fun ArtistsTab(
 
 @Composable
 private fun ArtistCard(artist: ArtistSummary, contentPadding: PaddingValues, onClick: () -> Unit) {
+    val titleStyle = MaterialTheme.typography.titleSmall
+    val summaryStyle = MaterialTheme.typography.labelSmall
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -260,11 +279,13 @@ private fun ArtistCard(artist: ArtistSummary, contentPadding: PaddingValues, onC
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = artist.name,
-                style = MaterialTheme.typography.titleSmall,
+                style = titleStyle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fixedLineHeightSlot(titleStyle)
             )
             Text(
                 text = stringResource(
@@ -272,10 +293,11 @@ private fun ArtistCard(artist: ArtistSummary, contentPadding: PaddingValues, onC
                     artist.trackCount,
                     artist.albumCount
                 ),
-                style = MaterialTheme.typography.labelSmall,
+                style = summaryStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fixedLineHeightSlot(summaryStyle)
             )
         }
     }
@@ -432,6 +454,8 @@ private fun PlaylistCard(
     contentPadding: PaddingValues,
     onClick: () -> Unit
 ) {
+    val titleStyle = MaterialTheme.typography.titleSmall
+    val labelSmallStyle = MaterialTheme.typography.labelSmall
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -447,7 +471,10 @@ private fun PlaylistCard(
                     .aspectRatio(1f)
             )
             Column(modifier = Modifier.padding(contentPadding)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.fixedLineHeightSlot(titleStyle),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(
                         painter = painterResource(DesignR.drawable.ic_queue_music),
                         contentDescription = null,
@@ -457,16 +484,19 @@ private fun PlaylistCard(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = playlist.name,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = titleStyle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fixedLineHeightSlot(titleStyle)
                     )
                 }
                 Text(
                     text = stringResource(R.string.track_count, playlist.trackCount),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = labelSmallStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fixedLineHeightSlot(labelSmallStyle)
                 )
             }
         }
