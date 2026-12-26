@@ -8,17 +8,22 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.IBinder
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
-import androidx.core.content.ContextCompat
+import app.curetto.addon.api.AddonContract
 import app.curetto.addons.R
+import app.curetto.addons.mcpbridge.McpBridgeAddonHandler
 import app.curetto.addons.mcpbridge.data.BridgePreferences
 import app.curetto.addons.mcpbridge.data.CurettoIpcClient
 import app.curetto.addons.mcpbridge.mcp.LoopbackHttpServer
 import app.curetto.addons.mcpbridge.mcp.McpDispatcher
-import app.curetto.addons.mcpbridge.ui.BridgeActivity
+import app.curetto.addons.runtime.AddonHostPreferences
+import app.curetto.addons.runtime.AddonLocaleHelper
+import app.curetto.addons.runtime.AddonRuntimeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +38,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
 data class BridgeServiceState(
@@ -42,7 +48,7 @@ data class BridgeServiceState(
     val error: String? = null
 )
 
-/** Process-wide service state observed by [app.curetto.addons.mcpbridge.ui.BridgeScreen]. */
+/** Process-wide service state exposed through the add-on status payload. */
 object BridgeRuntime {
     private val _state = MutableStateFlow(BridgeServiceState())
     val state: StateFlow<BridgeServiceState> = _state.asStateFlow()
@@ -103,6 +109,14 @@ class BridgeMcpService : Service() {
             stopSelf()
             return Service.START_NOT_STICKY
         }
+        val localeTag = intent?.getStringExtra(AddonContract.EXTRA_LOCALE_TAG)
+            ?.takeIf { it.isNotBlank() }
+        if (localeTag != null) {
+            runBlocking(Dispatchers.IO) {
+                AddonHostPreferences(applicationContext).setHostLocaleTag(localeTag)
+            }
+            createNotificationChannel(this)
+        }
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
@@ -116,8 +130,8 @@ class BridgeMcpService : Service() {
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        val message = ContextCompat.getContextForLanguage(this)
-            .getString(R.string.service_error_timeout)
+        val message = localizedContext().getString(R.string.service_error_timeout)
+        AddonRuntimeState.markQuotaExhausted(message)
         BridgeRuntime.onError(message)
         stopSelf()
     }
@@ -139,6 +153,7 @@ class BridgeMcpService : Service() {
                 ).also { it.start() }
             }
             server = newServer
+            AddonRuntimeState.clearQuotaExhausted()
             markActivity()
             getSystemService(NotificationManager::class.java)?.notify(
                 NOTIFICATION_ID,
@@ -149,8 +164,7 @@ class BridgeMcpService : Service() {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            val fallback = ContextCompat.getContextForLanguage(this)
-                .getString(R.string.service_error_start_failed)
+            val fallback = localizedContext().getString(R.string.service_error_start_failed)
             BridgeRuntime.onError(e.message ?: fallback)
             stopSelf()
         }
@@ -189,8 +203,15 @@ class BridgeMcpService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    private fun localizedContext(): Context {
+        val localeTag = runBlocking(Dispatchers.IO) {
+            AddonHostPreferences(applicationContext).currentHostLocaleTag()
+        }
+        return AddonLocaleHelper.localizedContext(this, localeTag)
+    }
+
     private fun buildNotification(port: Int): Notification {
-        val localizedContext = ContextCompat.getContextForLanguage(this)
+        val localized = localizedContext()
         val stopIntent = Intent(this, BridgeMcpService::class.java).setAction(ACTION_STOP)
         val stopPendingIntent = PendingIntent.getService(
             this,
@@ -198,8 +219,19 @@ class BridgeMcpService : Service() {
             stopIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val openIntent = Intent(this, BridgeActivity::class.java).apply {
+        val hostIntent = Intent().apply {
+            setClassName(HOST_PACKAGE_NAME, HOST_MAIN_ACTIVITY_NAME)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra(AddonContract.EXTRA_OPEN_ADDON_PACKAGE, packageName)
+            putExtra(AddonContract.EXTRA_OPEN_ADDON_ID, McpBridgeAddonHandler.ADDON_ID)
+        }
+        val openIntent = if (hostIntent.resolveActivity(packageManager) != null) {
+            hostIntent
+        } else {
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:$packageName")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         val openPendingIntent = PendingIntent.getActivity(
             this,
@@ -209,9 +241,9 @@ class BridgeMcpService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_bridge)
-            .setContentTitle(localizedContext.getString(R.string.notification_title))
+            .setContentTitle(localized.getString(R.string.notification_title))
             .setContentText(
-                localizedContext.getString(
+                localized.getString(
                     R.string.notification_text,
                     "http://127.0.0.1:$port/mcp"
                 )
@@ -223,7 +255,7 @@ class BridgeMcpService : Service() {
             .setContentIntent(openPendingIntent)
             .addAction(
                 0,
-                localizedContext.getString(R.string.notification_stop),
+                localized.getString(R.string.notification_stop),
                 stopPendingIntent
             )
             .build()
@@ -231,15 +263,12 @@ class BridgeMcpService : Service() {
 
     companion object {
         const val ACTION_STOP = "app.curetto.addons.mcpbridge.action.STOP"
+        const val HOST_PACKAGE_NAME = "app.curetto.player"
+        const val HOST_MAIN_ACTIVITY_NAME = "app.curetto.player.MainActivity"
         private const val NOTIFICATION_ID = 38420
         private const val CHANNEL_ID = "curetto_bridge_mcp"
         private const val STOP_REQUEST_CODE = 1
         private const val OPEN_REQUEST_CODE = 2
-
-        fun start(context: Context) {
-            val intent = Intent(context, BridgeMcpService::class.java)
-            ContextCompat.startForegroundService(context, intent)
-        }
 
         fun stop(context: Context) {
             context.stopService(Intent(context, BridgeMcpService::class.java))
@@ -247,7 +276,10 @@ class BridgeMcpService : Service() {
 
         fun createNotificationChannel(context: Context) {
             val manager = context.getSystemService(NotificationManager::class.java)
-            val localizedContext = ContextCompat.getContextForLanguage(context)
+            val localeTag = runBlocking(Dispatchers.IO) {
+                AddonHostPreferences(context.applicationContext).currentHostLocaleTag()
+            }
+            val localizedContext = AddonLocaleHelper.localizedContext(context, localeTag)
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 localizedContext.getString(R.string.notification_channel_name),

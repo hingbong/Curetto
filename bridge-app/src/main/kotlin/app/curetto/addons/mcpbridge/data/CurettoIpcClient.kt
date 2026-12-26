@@ -4,9 +4,12 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import app.curetto.addons.R
+import app.curetto.addons.runtime.AddonHostPreferences
+import app.curetto.addons.runtime.AddonLocaleHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 
 data class IpcPing(val ok: Boolean, val appVersion: String, val missingSortKeyCount: Int? = null)
 
@@ -38,11 +41,11 @@ class CurettoIpcClient(context: Context) : SortKeyIpcGateway {
     private val resolver = appContext.contentResolver
 
     fun ping(): Result<IpcPing> = runCatching {
-        val localizedContext = ContextCompat.getContextForLanguage(appContext)
+        val localized = localizedContext()
         val response = call(METHOD_PING, null, null)
-            ?: error(localizedContext.getString(R.string.ipc_error_no_response))
+            ?: error(localized.getString(R.string.ipc_error_no_response))
         val ok = response.getBoolean("ok", false)
-        if (!ok) error(localizedContext.getString(R.string.ipc_error_not_ready))
+        if (!ok) error(localized.getString(R.string.ipc_error_not_ready))
         val missingCount = response.getInt("missingCount", -1)
         IpcPing(
             ok = true,
@@ -95,17 +98,17 @@ class CurettoIpcClient(context: Context) : SortKeyIpcGateway {
     }
 
     private fun callJson(method: String, arg: String?, extras: Bundle?): String {
-        val localizedContext = ContextCompat.getContextForLanguage(appContext)
+        val localized = localizedContext()
         val response = call(method, arg, extras)
             ?: error(
-                localizedContext.getString(
+                localized.getString(
                     R.string.ipc_error_no_response_method,
                     method
                 )
             )
         return response.getString(RESULT_KEY)
             ?: error(
-                localizedContext.getString(
+                localized.getString(
                     R.string.ipc_error_empty_result,
                     method
                 )
@@ -114,6 +117,13 @@ class CurettoIpcClient(context: Context) : SortKeyIpcGateway {
 
     private fun call(method: String, arg: String?, extras: Bundle?): Bundle? =
         resolver.call(CONTENT_URI.toUri(), method, arg, extras)
+
+    private fun localizedContext(): Context {
+        val localeTag = runBlocking(Dispatchers.IO) {
+            AddonHostPreferences(appContext).currentHostLocaleTag()
+        }
+        return AddonLocaleHelper.localizedContext(appContext, localeTag)
+    }
 
     companion object {
         const val TARGET_PACKAGE = "app.curetto.player"

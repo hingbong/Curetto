@@ -1,6 +1,5 @@
 plugins {
     alias(libs.plugins.curetto.android.application)
-    alias(libs.plugins.curetto.android.compose)
     alias(libs.plugins.kotlin.serialization)
 }
 
@@ -96,12 +95,8 @@ androidComponents {
 }
 
 dependencies {
+    implementation(project(":core:addon-api"))
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.appcompat)
-    implementation(libs.androidx.activity.compose)
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
