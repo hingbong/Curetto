@@ -44,7 +44,8 @@ internal fun PlaybackProgressSection(
     isPlaying: Boolean,
     onDragUpdate: (Float?) -> Unit,
     onSeekToFraction: (Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(modifier = modifier.fillMaxWidth()) {
@@ -53,7 +54,8 @@ internal fun PlaybackProgressSection(
             shownFraction = shownFraction,
             isPlaying = isPlaying,
             onDragUpdate = onDragUpdate,
-            onSeekToFraction = onSeekToFraction
+            onSeekToFraction = onSeekToFraction,
+            compact = compact
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -80,7 +82,8 @@ private fun PlaybackScrubber(
     isPlaying: Boolean,
     onDragUpdate: (Float?) -> Unit,
     onSeekToFraction: (Float) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
     val scheme = MaterialTheme.colorScheme
     var barWidthPx by remember { mutableIntStateOf(0) }
@@ -90,7 +93,7 @@ private fun PlaybackScrubber(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(if (compact) 36.dp else 48.dp)
             .onSizeChanged { barWidthPx = it.width }
             .pointerInput(durationMs) {
                 var currentFraction: Float? = null

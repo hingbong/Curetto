@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -68,95 +69,99 @@ internal fun ExpandedLyricsContent(
     onOpenQueue: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Row(
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val compact = maxHeight < 520.dp
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .fillMaxSize()
+                .padding(horizontal = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            IconButton(onClick = onCollapseLyrics) {
-                Icon(
-                    painter = painterResource(DesignR.drawable.ic_keyboard_arrow_down),
-                    contentDescription = stringResource(R.string.lyrics_back_to_artwork)
-                )
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = if (compact) 0.dp else 4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                MarqueeText(
-                    text = track.title,
-                    style = MaterialTheme.typography.titleMedium
-                )
-                MarqueeText(
-                    text = formatArtistsLocalized(track),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.primary
-                )
+                IconButton(onClick = onCollapseLyrics) {
+                    Icon(
+                        painter = painterResource(DesignR.drawable.ic_keyboard_arrow_down),
+                        contentDescription = stringResource(R.string.lyrics_back_to_artwork)
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    MarqueeText(
+                        text = track.title,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    MarqueeText(
+                        text = formatArtistsLocalized(track),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.primary
+                    )
+                }
+                IconButton(onClick = onCollapseLyrics) {
+                    Icon(
+                        painter = painterResource(DesignR.drawable.ic_lyrics),
+                        contentDescription = stringResource(R.string.lyrics_collapse)
+                    )
+                }
             }
-            IconButton(onClick = onCollapseLyrics) {
-                Icon(
-                    painter = painterResource(DesignR.drawable.ic_lyrics),
-                    contentDescription = stringResource(R.string.lyrics_collapse)
-                )
-            }
-        }
-        FullLyricsPane(
-            lines = lyrics,
-            currentTimeMs = shownPositionMs,
-            onLineClick = { line -> onSeek(line.startTimeMs) },
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-        )
-        PlaybackProgressSection(
-            durationMs = durationMs,
-            shownPositionMs = shownPositionMs,
-            shownFraction = shownFraction,
-            isPlaying = state.isPlaying,
-            onDragUpdate = onDragUpdate,
-            onSeekToFraction = onSeekToFraction
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            PlayOrderButton(
-                mode = state.playOrderMode,
-                onClick = onCyclePlayOrderMode
+            FullLyricsPane(
+                lines = lyrics,
+                currentTimeMs = shownPositionMs,
+                onLineClick = { line -> onSeek(line.startTimeMs) },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
             )
-            IconButton(onClick = onSkipPrevious) {
-                Icon(
-                    painter = painterResource(DesignR.drawable.ic_skip_previous),
-                    contentDescription = stringResource(R.string.action_previous)
-                )
-            }
-            PlayPauseButton(
+            PlaybackProgressSection(
+                durationMs = durationMs,
+                shownPositionMs = shownPositionMs,
+                shownFraction = shownFraction,
                 isPlaying = state.isPlaying,
-                onClick = onTogglePlayPause,
-                size = 56.dp,
-                iconSize = 30.dp
+                onDragUpdate = onDragUpdate,
+                onSeekToFraction = onSeekToFraction,
+                compact = compact
             )
-            IconButton(onClick = onSkipNext) {
-                Icon(
-                    painter = painterResource(DesignR.drawable.ic_skip_next),
-                    contentDescription = stringResource(R.string.action_next)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = if (compact) 4.dp else 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PlayOrderButton(
+                    mode = state.playOrderMode,
+                    onClick = onCyclePlayOrderMode
                 )
-            }
-            IconButton(onClick = onOpenQueue) {
-                Icon(
-                    painter = painterResource(DesignR.drawable.ic_queue_music),
-                    contentDescription = stringResource(R.string.action_queue)
+                IconButton(onClick = onSkipPrevious) {
+                    Icon(
+                        painter = painterResource(DesignR.drawable.ic_skip_previous),
+                        contentDescription = stringResource(R.string.action_previous)
+                    )
+                }
+                PlayPauseButton(
+                    isPlaying = state.isPlaying,
+                    onClick = onTogglePlayPause,
+                    size = if (compact) 48.dp else 56.dp,
+                    iconSize = if (compact) 26.dp else 30.dp
                 )
+                IconButton(onClick = onSkipNext) {
+                    Icon(
+                        painter = painterResource(DesignR.drawable.ic_skip_next),
+                        contentDescription = stringResource(R.string.action_next)
+                    )
+                }
+                IconButton(onClick = onOpenQueue) {
+                    Icon(
+                        painter = painterResource(DesignR.drawable.ic_queue_music),
+                        contentDescription = stringResource(R.string.action_queue)
+                    )
+                }
             }
         }
     }
