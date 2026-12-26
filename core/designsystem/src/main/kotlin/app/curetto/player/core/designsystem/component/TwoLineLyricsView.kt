@@ -156,7 +156,7 @@ private fun LyricLine(
     val primary = primaryText?.replace('\n', ' ')
     val translation = secondaryText
         ?.takeIf { it.isNotBlank() }
-        ?.replace('\n', " / ")
+        ?.replace("\n", " / ")
     val clickableModifier = if (enabled) Modifier.clickable(onClick = onClick) else Modifier
     Box(
         modifier = modifier
