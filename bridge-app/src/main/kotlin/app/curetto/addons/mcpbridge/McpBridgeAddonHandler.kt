@@ -26,6 +26,7 @@ class McpBridgeAddonHandler : AddonHandler {
     override val addonId: String = ADDON_ID
     private val healthCacheLock = Any()
     private var cachedHealth: CachedHealth? = null
+    private var healthCacheGeneration: Long = 0L
 
     override fun describe(context: Context, localeTag: String?): AddonDescriptor {
         val localizedContext = AddonLocaleHelper.localizedContext(context, localeTag)
@@ -116,7 +117,10 @@ class McpBridgeAddonHandler : AddonHandler {
         val value = AddonCodec.decodeSingleValueInput(input)
         return when (actionId) {
             ACTION_REFRESH -> {
-                synchronized(healthCacheLock) { cachedHealth = null }
+                synchronized(healthCacheLock) {
+                    cachedHealth = null
+                    healthCacheGeneration += 1L
+                }
                 AddonActionResponse(success = true)
             }
             ACTION_START -> AddonActionResponse(
@@ -180,6 +184,7 @@ class McpBridgeAddonHandler : AddonHandler {
 
     private fun cachedOrFreshHealth(localizedContext: Context, localeTag: String?): BridgeHealth {
         val now = SystemClock.elapsedRealtime()
+        var startGeneration = 0L
         synchronized(healthCacheLock) {
             val cached = cachedHealth
             if (cached != null &&
@@ -188,14 +193,17 @@ class McpBridgeAddonHandler : AddonHandler {
             ) {
                 return cached.health
             }
+            startGeneration = healthCacheGeneration
         }
         val health = checkHealth(localizedContext, localeTag)
         synchronized(healthCacheLock) {
-            cachedHealth = CachedHealth(
-                localeTag = localeTag,
-                health = health,
-                checkedAtMs = now
-            )
+            if (healthCacheGeneration == startGeneration) {
+                cachedHealth = CachedHealth(
+                    localeTag = localeTag,
+                    health = health,
+                    checkedAtMs = SystemClock.elapsedRealtime()
+                )
+            }
         }
         return health
     }

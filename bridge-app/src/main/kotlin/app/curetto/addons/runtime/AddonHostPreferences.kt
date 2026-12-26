@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private val Context.addonHostDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "curetto_addons_host_preferences"
@@ -35,8 +37,10 @@ class AddonHostPreferences(context: Context) {
         if (cacheInitialized) cachedLocaleTag else hostLocaleTag.first()
 
     suspend fun setHostLocaleTag(localeTag: String) {
-        updateCachedHostLocaleTag(localeTag)
-        writeHostLocaleTag(localeTag)
+        val normalized = localeTag.trim()
+        if (normalized.isEmpty()) return
+        updateCachedHostLocaleTag(normalized)
+        persistLatestHostLocaleTag(appContext)
     }
 
     internal suspend fun writeHostLocaleTag(localeTag: String) {
@@ -48,12 +52,15 @@ class AddonHostPreferences(context: Context) {
     companion object {
         private val KEY_HOST_LOCALE_TAG = stringPreferencesKey("host_locale_tag")
         private val persistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val persistenceMutex = Mutex()
 
         @Volatile
         private var cachedLocaleTag: String? = null
 
         @Volatile
         private var cacheInitialized = false
+
+        private var lastPersistedLocaleTag: String? = null
 
         /** Last known locale tag without touching DataStore; safe on main/Binder threads. */
         fun cachedHostLocaleTag(): String? = if (cacheInitialized) cachedLocaleTag else null
@@ -65,16 +72,23 @@ class AddonHostPreferences(context: Context) {
         fun updateHostLocaleTagAsync(context: Context, localeTag: String) {
             val normalized = localeTag.trim()
             if (normalized.isEmpty()) return
-            val alreadyCurrent = cacheInitialized && cachedLocaleTag == normalized
-            updateCachedHostLocaleTag(normalized)
-            if (alreadyCurrent) return
+            if (!updateCachedHostLocaleTagIfChanged(normalized)) return
             val appContext = context.applicationContext
             persistenceScope.launch {
                 try {
-                    AddonHostPreferences(appContext).writeHostLocaleTag(normalized)
+                    persistLatestHostLocaleTag(appContext)
                 } catch (_: Exception) {
                     // Locale persistence is best-effort; the cached tag remains usable.
                 }
+            }
+        }
+
+        private suspend fun persistLatestHostLocaleTag(appContext: Context) {
+            persistenceMutex.withLock {
+                val latest = cachedLocaleTag ?: return@withLock
+                if (lastPersistedLocaleTag == latest) return@withLock
+                AddonHostPreferences(appContext).writeHostLocaleTag(latest)
+                lastPersistedLocaleTag = latest
             }
         }
 
@@ -90,6 +104,14 @@ class AddonHostPreferences(context: Context) {
         private fun updateCachedHostLocaleTag(localeTag: String?) {
             cachedLocaleTag = localeTag
             cacheInitialized = true
+        }
+
+        @Synchronized
+        private fun updateCachedHostLocaleTagIfChanged(localeTag: String): Boolean {
+            if (cacheInitialized && cachedLocaleTag == localeTag) return false
+            cachedLocaleTag = localeTag
+            cacheInitialized = true
+            return true
         }
     }
 }
