@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.curetto.android.application)
+    alias(libs.plugins.curetto.android.compose)
     alias(libs.plugins.kotlin.serialization)
 }
 
@@ -40,10 +41,10 @@ val hasReleaseSigning = releaseKeystoreFile?.isFile == true &&
     !releaseKeyPassword.isNullOrBlank()
 
 android {
-    namespace = "app.curetto.mcpbridge"
+    namespace = "app.curetto.addons"
 
     defaultConfig {
-        applicationId = "app.curetto.mcpbridge"
+        applicationId = "app.curetto.addons"
         versionCode = 1
         versionName = "1.0.0"
         buildConfigField("String", "GIT_SHORT_HASH", stringLiteral(gitShortHash))

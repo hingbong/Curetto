@@ -1,4 +1,4 @@
-package app.curetto.mcpbridge.ui
+package app.curetto.addons.mcpbridge.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -11,9 +11,9 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.core.os.LocaleListCompat
-import app.curetto.mcpbridge.R
-import app.curetto.mcpbridge.data.CurettoIpcClient
-import app.curetto.mcpbridge.data.IpcPing
+import app.curetto.addons.R
+import app.curetto.addons.mcpbridge.data.CurettoIpcClient
+import app.curetto.addons.mcpbridge.data.IpcPing
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter

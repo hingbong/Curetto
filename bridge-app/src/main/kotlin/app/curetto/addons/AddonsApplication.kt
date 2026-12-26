@@ -1,9 +1,9 @@
-package app.curetto.mcpbridge
+package app.curetto.addons
 
 import android.app.Application
-import app.curetto.mcpbridge.service.BridgeMcpService
+import app.curetto.addons.mcpbridge.service.BridgeMcpService
 
-class BridgeApplication : Application() {
+class AddonsApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         BridgeMcpService.createNotificationChannel(this)

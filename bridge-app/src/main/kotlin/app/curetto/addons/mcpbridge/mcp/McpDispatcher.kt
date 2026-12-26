@@ -1,7 +1,7 @@
-package app.curetto.mcpbridge.mcp
+package app.curetto.addons.mcpbridge.mcp
 
-import app.curetto.mcpbridge.data.McpLogBus
-import app.curetto.mcpbridge.data.SortKeyIpcGateway
+import app.curetto.addons.mcpbridge.data.McpLogBus
+import app.curetto.addons.mcpbridge.data.SortKeyIpcGateway
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
 import kotlinx.serialization.json.Json

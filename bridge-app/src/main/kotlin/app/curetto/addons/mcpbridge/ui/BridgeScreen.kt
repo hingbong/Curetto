@@ -1,4 +1,4 @@
-package app.curetto.mcpbridge.ui
+package app.curetto.addons.mcpbridge.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
@@ -39,11 +39,11 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.curetto.mcpbridge.R
-import app.curetto.mcpbridge.data.BridgePreferences
-import app.curetto.mcpbridge.data.McpLogBus
-import app.curetto.mcpbridge.service.BridgeMcpService
-import app.curetto.mcpbridge.service.BridgeRuntime
+import app.curetto.addons.R
+import app.curetto.addons.mcpbridge.data.BridgePreferences
+import app.curetto.addons.mcpbridge.data.McpLogBus
+import app.curetto.addons.mcpbridge.service.BridgeMcpService
+import app.curetto.addons.mcpbridge.service.BridgeRuntime
 import kotlinx.coroutines.launch
 
 @Composable
