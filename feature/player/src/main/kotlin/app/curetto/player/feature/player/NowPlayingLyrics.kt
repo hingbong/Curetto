@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.curetto.player.core.designsystem.R as DesignR
@@ -284,6 +285,7 @@ private fun FullLyricLine(
         Text(
             text = line.primaryText,
             style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (isActive) FontWeight.Bold else null,
             color = primaryColor,
             textAlign = TextAlign.Center,
             modifier = Modifier
