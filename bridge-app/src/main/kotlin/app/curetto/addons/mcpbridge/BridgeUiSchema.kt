@@ -15,7 +15,6 @@ import app.curetto.addon.api.CopyableField
 import app.curetto.addon.api.FooterLines
 import app.curetto.addon.api.LaunchAddonPermissionActivity
 import app.curetto.addon.api.LogList
-import app.curetto.addon.api.OpenBatterySettings
 import app.curetto.addon.api.OpenNotificationSettings
 import app.curetto.addon.api.StartAddonForegroundService
 import app.curetto.addon.api.StatusRow
@@ -202,13 +201,16 @@ internal object BridgeUiSchema {
                 StatusRow(
                     label = "",
                     value = strings.get(R.string.battery_optimized),
-                    tone = AddonTone.ERROR
+                    tone = AddonTone.WARNING
                 )
             )
             add(
                 ActionButton(
                     label = strings.get(R.string.battery_disable_button),
-                    effect = OpenBatterySettings,
+                    effect = LaunchAddonPermissionActivity(
+                        activityClassName = McpBridgeAddonHandler.PERMISSION_ACTIVITY_CLASS_NAME,
+                        requestIgnoreBatteryOptimizations = true
+                    ),
                     primary = false,
                     testTag = "bridge_battery_settings_button"
                 )

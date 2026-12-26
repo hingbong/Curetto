@@ -1002,6 +1002,10 @@ private fun permissionActivityIntent(
     component = ComponentName(packageName, effect.activityClassName)
     putExtra(AddonContract.EXTRA_REQUEST_NOTIFICATIONS, effect.requestNotifications)
     putExtra(AddonContract.EXTRA_RESET_QUOTA, effect.resetQuota)
+    putExtra(
+        AddonContract.EXTRA_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+        effect.requestIgnoreBatteryOptimizations
+    )
     val locales = resources.configuration.locales
     if (!locales.isEmpty) {
         val localeTag = locales[0].toLanguageTag()

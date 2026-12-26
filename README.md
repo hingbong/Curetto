@@ -141,6 +141,11 @@ through `AddonContract.EXTRA_OPEN_ADDON_PACKAGE` and
 - `Curetto Add-ons` has no launcher entry. Force-stopped (`FLAG_STOPPED`) add-ons show a
   warning badge with actions to activate the add-on's transparent permission activity (when
   its descriptor declares one) and to open the system app-details screen.
+- When battery optimization is active, the battery action launches the system exemption
+  prompt from the add-on's transparent `AddonPermissionActivity`, falling back to the app
+  details screen if the prompt is unavailable. Systems that hide iconless add-ons from
+  battery optimization lists may still require allowing background activity in app launch
+  settings.
 - The add-on app's network security config disallows cleartext traffic except for
   `127.0.0.1` and `localhost`.
 - The old `Curetto Bridge` app must be uninstalled manually; it cannot be upgraded over

@@ -25,4 +25,6 @@ object AddonContract {
     const val RESULT_JSON = "result"
     const val EXTRA_REQUEST_NOTIFICATIONS = "requestNotifications"
     const val EXTRA_RESET_QUOTA = "resetQuota"
+    const val EXTRA_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS =
+        "requestIgnoreBatteryOptimizations"
 }

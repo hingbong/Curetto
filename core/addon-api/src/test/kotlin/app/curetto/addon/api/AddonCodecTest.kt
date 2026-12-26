@@ -72,7 +72,8 @@ class AddonCodecTest {
                                 effect = LaunchAddonPermissionActivity(
                                     activityClassName = "app.curetto.addon.PermissionActivity",
                                     requestNotifications = true,
-                                    resetQuota = true
+                                    resetQuota = true,
+                                    requestIgnoreBatteryOptimizations = true
                                 ),
                                 testTag = "quota_banner"
                             ),
@@ -179,7 +180,8 @@ class AddonCodecTest {
             effect = LaunchAddonPermissionActivity(
                 activityClassName = "app.curetto.addon.PermissionActivity",
                 requestNotifications = true,
-                resetQuota = true
+                resetQuota = true,
+                requestIgnoreBatteryOptimizations = true
             ),
             expectedType = "launch_permission_activity"
         )

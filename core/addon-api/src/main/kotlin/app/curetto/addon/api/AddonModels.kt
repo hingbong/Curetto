@@ -85,16 +85,17 @@ data object OpenBatterySettings : AddonEffect()
 data object OpenNotificationSettings : AddonEffect()
 
 /**
- * Starts the add-on's transparent permission activity. The host passes
- * [AddonContract.EXTRA_REQUEST_NOTIFICATIONS] and [AddonContract.EXTRA_RESET_QUOTA] according to
- * [requestNotifications] and [resetQuota].
+ * Starts the add-on's transparent permission activity. The host forwards the corresponding
+ * flags as [AddonContract.EXTRA_REQUEST_NOTIFICATIONS], [AddonContract.EXTRA_RESET_QUOTA],
+ * and [AddonContract.EXTRA_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS].
  */
 @Serializable
 @SerialName("launch_permission_activity")
 data class LaunchAddonPermissionActivity(
     val activityClassName: String,
     val requestNotifications: Boolean = false,
-    val resetQuota: Boolean = false
+    val resetQuota: Boolean = false,
+    val requestIgnoreBatteryOptimizations: Boolean = false
 ) : AddonEffect()
 
 /** Shows a host message; [isError] selects the error presentation. */

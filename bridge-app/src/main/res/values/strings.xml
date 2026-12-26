@@ -20,7 +20,7 @@
     <string name="battery_unrestricted">Background battery policy: Unrestricted</string>
     <string name="battery_optimized">Battery optimization is on: the system may freeze the MCP connection or stop the service in the background</string>
     <string name="battery_disable_button">Disable Battery Restrictions</string>
-    <string name="battery_associated_launch_note">If the main app cannot be launched after being force-stopped, also allow associated launch and unrestricted battery use for the Curetto main app.</string>
+    <string name="battery_associated_launch_note">Some systems may hide add-ons without a launcher icon from the battery optimization list; allowing auto-start, associated launch, and background activity in app launch management works as well. If the main app cannot be launched after being force-stopped, also allow associated launch and unrestricted battery use for the Curetto main app.</string>
     <string name="permissions_title">Permissions</string>
     <string name="notifications_granted_label">Notification permission granted</string>
     <string name="notification_permission_banner">Notification permission is not granted; allow it so the service status stays visible.</string>

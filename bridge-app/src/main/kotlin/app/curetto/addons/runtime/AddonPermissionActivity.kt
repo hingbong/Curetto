@@ -3,19 +3,25 @@ package app.curetto.addons.runtime
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import app.curetto.addon.api.AddonContract
 import app.curetto.addons.R
 
 /**
- * Transparent helper activity requested by the host to prompt for the notification permission
- * and/or acknowledge that the dataSync foreground-service quota has been reset.
+ * Transparent helper activity requested by the host to prompt for the notification permission,
+ * request battery-optimization exemption, and/or acknowledge that the dataSync
+ * foreground-service quota has been reset.
  */
 class AddonPermissionActivity : Activity() {
     private var resetQuota = false
+    private var requestIgnoreBatteryOptimizations = false
     private var localizedContext: Context? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -25,6 +31,10 @@ class AddonPermissionActivity : Activity() {
             false
         )
         resetQuota = intent.getBooleanExtra(AddonContract.EXTRA_RESET_QUOTA, false)
+        requestIgnoreBatteryOptimizations = intent.getBooleanExtra(
+            AddonContract.EXTRA_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            false
+        )
         val requestedLocale = intent.getStringExtra(AddonContract.EXTRA_LOCALE_TAG)
             ?.takeIf { it.isNotBlank() }
         if (requestedLocale != null) {
@@ -59,7 +69,7 @@ class AddonPermissionActivity : Activity() {
 
     private fun proceedAfterNotifications() {
         if (!resetQuota) {
-            finish()
+            proceedAfterQuota()
             return
         }
         val context = localizedContext ?: this
@@ -68,13 +78,52 @@ class AddonPermissionActivity : Activity() {
             .setMessage(context.getString(R.string.quota_reset_message))
             .setPositiveButton(context.getString(R.string.quota_reset_confirm)) { _, _ ->
                 AddonRuntimeState.clearQuotaExhausted()
-                finish()
+                proceedAfterQuota()
             }
             .setOnCancelListener {
                 AddonRuntimeState.clearQuotaExhausted()
-                finish()
+                proceedAfterQuota()
             }
             .show()
+    }
+
+    private fun proceedAfterQuota() {
+        if (!requestIgnoreBatteryOptimizations) {
+            finish()
+            return
+        }
+        val requestStarted = try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName")
+                )
+            )
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+        if (!requestStarted) {
+            openAppDetailsFallback()
+        }
+        finish()
+    }
+
+    private fun openAppDetailsFallback() {
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName")
+                )
+            )
+        } catch (_: ActivityNotFoundException) {
+            // No app-details screen is available to fall back to.
+        } catch (_: SecurityException) {
+            // The current package cannot open the app-details screen.
+        }
     }
 
     companion object {

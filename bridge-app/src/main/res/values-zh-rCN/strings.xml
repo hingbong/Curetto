@@ -20,7 +20,7 @@
     <string name="battery_unrestricted">后台电池策略：无限制</string>
     <string name="battery_optimized">电池优化已开启：切至后台后系统可能冻结 MCP 连接或断开服务</string>
     <string name="battery_disable_button">关闭电池限制</string>
-    <string name="battery_associated_launch_note">若主应用被强杀后无法唤起，请同时允许 Curetto 主应用关联启动/不受电池限制。</string>
+    <string name="battery_associated_launch_note">部分系统可能不在电池优化列表显示无图标扩展，允许应用启动管理中的自启动、关联启动和后台活动同样有效。若主应用被强杀后无法唤起，请同时允许 Curetto 主应用关联启动/不受电池限制。</string>
     <string name="permissions_title">权限状态</string>
     <string name="notifications_granted_label">已授予通知权限</string>
     <string name="notification_permission_banner">尚未授予通知权限，允许后服务状态通知才能正常显示。</string>

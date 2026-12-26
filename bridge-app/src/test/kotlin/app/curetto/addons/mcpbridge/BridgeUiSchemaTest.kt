@@ -12,7 +12,6 @@ import app.curetto.addon.api.CopyableField
 import app.curetto.addon.api.FooterLines
 import app.curetto.addon.api.LaunchAddonPermissionActivity
 import app.curetto.addon.api.LogList
-import app.curetto.addon.api.OpenBatterySettings
 import app.curetto.addon.api.OpenNotificationSettings
 import app.curetto.addon.api.StartAddonForegroundService
 import app.curetto.addon.api.StatusRow
@@ -81,12 +80,18 @@ class BridgeUiSchemaTest {
         assertTrue(
             statusRows.any { row ->
                 row.value == strings.get(R.string.battery_optimized) &&
-                    row.tone == AddonTone.ERROR
+                    row.tone == AddonTone.WARNING
             }
         )
         val batteryButton = elements.filterIsInstance<ActionButton>()
             .single { it.testTag == "bridge_battery_settings_button" }
-        assertEquals(OpenBatterySettings, batteryButton.effect)
+        assertEquals(
+            LaunchAddonPermissionActivity(
+                activityClassName = McpBridgeAddonHandler.PERMISSION_ACTIVITY_CLASS_NAME,
+                requestIgnoreBatteryOptimizations = true
+            ),
+            batteryButton.effect
+        )
         assertFalse(batteryButton.primary)
 
         val copyFields = elements.filterIsInstance<CopyableField>()
