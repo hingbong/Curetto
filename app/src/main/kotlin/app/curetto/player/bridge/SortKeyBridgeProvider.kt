@@ -4,8 +4,10 @@ import android.content.ContentProvider
 import android.content.ContentValues
 import android.database.Cursor
 import android.net.Uri
+import android.os.Binder
 import android.os.Bundle
 import app.curetto.player.BuildConfig
+import app.curetto.player.addon.AddonSignatureVerifier
 import app.curetto.player.core.database.dao.PlayEventDao
 import app.curetto.player.core.database.dao.TrackDao
 import app.curetto.player.core.database.dao.TrackSortKeyDao
@@ -40,8 +42,8 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 /**
- * Signature-protected ContentProvider used by Curetto Bridge to read tracks that still need an
- * AI/manual sort key and to write sort keys back.
+ * Signature-protected ContentProvider used by Curetto Bridge and trusted companion add-ons to
+ * read tracks that still need an AI/manual sort key and to write sort keys back.
  *
  * Hilt entry points are resolved lazily inside [call] on purpose: a ContentProvider's
  * `onCreate()` runs before `Application.onCreate()`, so Hilt's SingletonComponent is not ready
@@ -52,6 +54,10 @@ class SortKeyBridgeProvider : ContentProvider() {
 
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
         val appContext = context?.applicationContext ?: return null
+        val callerUid = Binder.getCallingUid()
+        if (!AddonSignatureVerifier(appContext).isTrustedCaller(callerUid)) {
+            throw SecurityException("Caller is not signed with the Curetto host certificate")
+        }
         val entryPoint = EntryPointAccessors.fromApplication(
             appContext,
             BridgeEntryPoint::class.java
