@@ -33,8 +33,9 @@ Release signing uses GitHub Actions secrets or repository variables
 and `:bridge-app` share this configuration, so the signature-protected sort-key provider
 and add-on control provider stay accessible. Without a configured release keystore, both
 release APKs fall back to the shared debug keystore for personal sideload. On pushes to
-`main`, CI publishes both APKs to the fixed `curetto-latest` GitHub Release, replacing its
-assets on every build; the build/publish handoff artifact is kept for one day.
+`main`, CI publishes `Curetto-release.apk` and `Curetto-Addons-release.apk` to the fixed
+`curetto-latest` GitHub Release, replacing its assets on every build; the build/publish
+handoff artifact is kept for one day.
 
 ## Modules
 

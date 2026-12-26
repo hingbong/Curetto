@@ -89,7 +89,7 @@ android {
 androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
-            output.outputFileName.set("Curetto-Bridge-${variant.name}.apk")
+            output.outputFileName.set("Curetto-Addons-${variant.name}.apk")
         }
     }
 }
