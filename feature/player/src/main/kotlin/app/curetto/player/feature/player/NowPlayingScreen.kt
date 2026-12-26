@@ -70,8 +70,8 @@ import app.curetto.player.core.model.TrackSummary
 /**
  * Full-screen now playing destination. It owns [NowPlayingViewModel] and only talks to
  * `PlayerGateway` (never to ExoPlayer / MediaController); the app-level theme derives the cover
- * colors. Predictive back and system back are handled by the app's Nav3 back stack, which pops
- * NowPlayingKey; the collapse button calls [onCollapse].
+ * colors. Predictive back and system back are handled by the app's overlay host, which clears
+ * [isPresented]; the collapse button and the drag-to-dismiss gesture call [onCollapse].
  */
 @Composable
 fun NowPlayingScreen(
@@ -83,6 +83,9 @@ fun NowPlayingScreen(
     val state by viewModel.playbackState.collectAsStateWithLifecycle()
     val lyrics by viewModel.lyrics.collectAsStateWithLifecycle()
     val trackDetail by viewModel.trackDetail.collectAsStateWithLifecycle()
+    LaunchedEffect(isPresented) {
+        if (!isPresented) viewModel.dismissTrackDetail()
+    }
     NowPlayingContent(
         state = state,
         lyrics = lyrics,
@@ -188,14 +191,13 @@ private fun NowPlayingContent(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationY = if (track != null && !isLyricsExpanded &&
-                        !(isPresented && collapseDrag.isCollapsing)
-                    ) {
+                    translationY = if (track != null && !isLyricsExpanded) {
                         collapseDrag.offset.value
                     } else {
                         0f
                     }
                 }
+                .background(scheme.surface)
                 .background(backgroundBrush)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
         ) { showLyrics ->

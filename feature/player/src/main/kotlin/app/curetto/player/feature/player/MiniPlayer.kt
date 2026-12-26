@@ -53,8 +53,8 @@ class MiniPlayerViewModel @Inject constructor(private val playerGateway: PlayerG
 
 /**
  * Floating pill mini player. Renders nothing while no track is loaded; tapping the pill calls
- * [onExpand] (the app opens NowPlayingKey). Covers, text and the progress bar stay inside a single
- * clickable Surface.
+ * [onExpand] (the app opens the NowPlaying overlay). Covers, text and the progress bar stay inside
+ * a single clickable Surface.
  */
 @Composable
 fun MiniPlayer(onExpand: () -> Unit, modifier: Modifier = Modifier) {

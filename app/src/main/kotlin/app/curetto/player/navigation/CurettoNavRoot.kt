@@ -6,11 +6,13 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -29,26 +31,28 @@ import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteItem
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
-import androidx.compose.material3.adaptive.navigationsuite.rememberNavigationSuiteScaffoldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -82,7 +86,6 @@ import app.curetto.player.feature.library.navigation.FolderDetailKey
 import app.curetto.player.feature.library.navigation.PlaylistDetailKey
 import app.curetto.player.feature.player.MiniPlayer
 import app.curetto.player.feature.player.NowPlayingScreen
-import app.curetto.player.feature.player.navigation.NowPlayingKey
 import app.curetto.player.feature.settings.AddonDetailScreen
 import app.curetto.player.feature.settings.AddonsScreen
 import app.curetto.player.feature.settings.FilterAuditScreen
@@ -91,6 +94,7 @@ import app.curetto.player.feature.settings.navigation.AddonDetailKey
 import app.curetto.player.feature.settings.navigation.AddonsKey
 import app.curetto.player.feature.settings.navigation.FilterAuditKey
 import app.curetto.player.feature.stats.StatsScreen
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 
@@ -165,19 +169,15 @@ fun CurettoNavRoot(
         }
         val context = LocalContext.current
         val activity = context.findActivity()
-        val navigationState = rememberNavigationSuiteScaffoldState()
-        val nowPlaying = activeBackStack.lastOrNull() is NowPlayingKey
+        var isNowPlayingOpen by rememberSaveable { mutableStateOf(false) }
         var handledOpenNowPlayingSignal by rememberSaveable { mutableLongStateOf(0L) }
         var handledOpenAddonToken by rememberSaveable { mutableLongStateOf(0L) }
         var notificationPrompted by rememberSaveable { mutableStateOf(false) }
         val notificationPermissionLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) { }
-        val currentActiveBackStack by rememberUpdatedState(activeBackStack)
-        val openNowPlaying: () -> Unit = {
-            currentActiveBackStack.removeAll { it is NowPlayingKey }
-            currentActiveBackStack.add(NowPlayingKey)
-        }
+        val openNowPlaying: () -> Unit = { isNowPlayingOpen = true }
+        var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
         val selectRoot: (RootDestination) -> Unit = { destination ->
             val destinationStack = when (destination) {
                 RootDestination.LIBRARY -> libraryBackStack
@@ -213,13 +213,12 @@ fun CurettoNavRoot(
         LaunchedEffect(openNowPlayingSignal, currentTrack) {
             if (openNowPlayingSignal > handledOpenNowPlayingSignal && currentTrack != null) {
                 handledOpenNowPlayingSignal = openNowPlayingSignal
-                if (currentActiveBackStack.lastOrNull() !is NowPlayingKey) {
-                    openNowPlaying()
-                }
+                isNowPlayingOpen = true
             }
         }
 
         LaunchedEffect(openAddonSignal) {
+            isNowPlayingOpen = false
             val signal = openAddonSignal ?: return@LaunchedEffect
             if (signal.token <= handledOpenAddonToken) return@LaunchedEffect
             handledOpenAddonToken = signal.token
@@ -230,252 +229,284 @@ fun CurettoNavRoot(
             settingsBackStack.openAddonDetail(signal.packageName, signal.addonId)
         }
 
-        LaunchedEffect(nowPlaying) {
-            if (nowPlaying) {
-                navigationState.hide()
-            } else {
-                navigationState.show()
-            }
+        LaunchedEffect(isNowPlayingOpen) {
+            if (isNowPlayingOpen) predictiveBackProgress = 0f
         }
 
-        NavigationSuiteScaffold(
-            navigationItems = {
-                NavigationSuiteItem(
-                    selected = activeDestination == RootDestination.LIBRARY,
-                    onClick = { selectRoot(RootDestination.LIBRARY) },
-                    icon = {
-                        Icon(
-                            painter = painterResource(DesignR.drawable.ic_library_music_rounded),
-                            contentDescription = null
-                        )
-                    },
-                    label = { Text(stringResource(R.string.nav_library)) },
-                    modifier = Modifier.testTag("nav_library_item")
-                )
-                NavigationSuiteItem(
-                    selected = activeDestination == RootDestination.STATS,
-                    onClick = { selectRoot(RootDestination.STATS) },
-                    icon = {
-                        Icon(
-                            painter = painterResource(DesignR.drawable.ic_bar_chart_rounded),
-                            contentDescription = null
-                        )
-                    },
-                    label = { Text(stringResource(R.string.nav_stats)) },
-                    modifier = Modifier.testTag("nav_stats_item")
-                )
-                NavigationSuiteItem(
-                    selected = activeDestination == RootDestination.SETTINGS,
-                    onClick = { selectRoot(RootDestination.SETTINGS) },
-                    icon = {
-                        Icon(
-                            painter = painterResource(DesignR.drawable.ic_settings_rounded),
-                            contentDescription = null
-                        )
-                    },
-                    label = { Text(stringResource(R.string.nav_settings)) },
-                    modifier = Modifier.testTag("nav_settings_item")
-                )
-            },
-            state = navigationState
-        ) {
-            val density = LocalDensity.current
-            var miniPlayerHeightPx by remember { mutableIntStateOf(0) }
-            val miniPlayerPadding = if (!nowPlaying) {
-                with(density) { miniPlayerHeightPx.toDp() }
-            } else {
-                0.dp
-            }
-            Box(modifier = Modifier.fillMaxSize()) {
-                val collapseNowPlaying: () -> Unit = {
-                    if (currentActiveBackStack.lastOrNull() is NowPlayingKey) {
-                        currentActiveBackStack.removeLastOrNull()
-                    }
-                }
-                val entriesForNavigation: (NavKey) -> NavEntry<NavKey> = entryProvider {
-                    entry(
-                        key = LibraryHomeKey,
-                        contentKey = LIBRARY_ROOT_CONTENT_KEY,
-                        metadata = ListDetailSceneStrategy.listPane()
-                    ) {
-                        LibraryScreen(
-                            viewModel = libraryViewModel,
-                            onOpenAlbum = {
-                                libraryBackStack.openDetail(AlbumDetailKey(it))
-                            },
-                            onOpenArtist = {
-                                libraryBackStack.openDetail(ArtistDetailKey(it))
-                            },
-                            onOpenFolder = {
-                                libraryBackStack.openDetail(FolderDetailKey(it))
-                            },
-                            onOpenPlaylist = {
-                                libraryBackStack.openDetail(PlaylistDetailKey(it))
-                            },
-                            onOpenSettings = {
-                                activeDestination = RootDestination.SETTINGS
-                            }
-                        )
-                    }
-                    entry(
-                        key = StatsHomeKey,
-                        contentKey = STATS_ROOT_CONTENT_KEY
-                    ) {
-                        StatsScreen()
-                    }
-                    entry(
-                        key = SettingsHomeKey,
-                        contentKey = SETTINGS_ROOT_CONTENT_KEY
-                    ) {
-                        SettingsScreen(
-                            onOpenFilterAudit = {
-                                settingsBackStack.openDetail(FilterAuditKey)
-                            },
-                            onOpenAddons = {
-                                settingsBackStack.openAddons()
-                            }
-                        )
-                    }
-                    entry<AlbumDetailKey>(
-                        metadata = ListDetailSceneStrategy.detailPane()
-                    ) { key ->
-                        AlbumDetailScreen(
-                            key = key,
-                            onBack = { libraryBackStack.removeLastOrNull() },
-                            onOpenArtist = {
-                                libraryBackStack.openDetail(ArtistDetailKey(it))
-                            }
-                        )
-                    }
-                    entry<ArtistDetailKey>(
-                        metadata = ListDetailSceneStrategy.detailPane()
-                    ) { key ->
-                        ArtistDetailScreen(
-                            key = key,
-                            onBack = { libraryBackStack.removeLastOrNull() }
-                        )
-                    }
-                    entry<FolderDetailKey>(
-                        metadata = ListDetailSceneStrategy.detailPane()
-                    ) { key ->
-                        FolderDetailScreen(
-                            key = key,
-                            onBack = { libraryBackStack.removeLastOrNull() }
-                        )
-                    }
-                    entry<PlaylistDetailKey>(
-                        metadata = ListDetailSceneStrategy.detailPane()
-                    ) { key ->
-                        PlaylistDetailScreen(
-                            key = key,
-                            onBack = { libraryBackStack.removeLastOrNull() }
-                        )
-                    }
-                    entry<FilterAuditKey> {
-                        FilterAuditScreen(
-                            onBack = { settingsBackStack.removeLastOrNull() }
-                        )
-                    }
-                    entry(key = AddonsKey) {
-                        AddonsScreen(
-                            onBack = { settingsBackStack.removeLastOrNull() },
-                            onOpenAddon = { packageName, addonId ->
-                                settingsBackStack.openAddonDetail(packageName, addonId)
-                            }
-                        )
-                    }
-                    entry<AddonDetailKey> { key ->
-                        AddonDetailScreen(
-                            packageName = key.packageName,
-                            addonId = key.addonId,
-                            onBack = { settingsBackStack.removeLastOrNull() }
-                        )
-                    }
-                    entry(
-                        key = NowPlayingKey,
-                        contentKey = NOW_PLAYING_CONTENT_KEY
-                    ) {
-                        NowPlayingScreen(
-                            onCollapse = collapseNowPlaying,
-                            isPresented = nowPlaying
-                        )
-                    }
-                }
-                val libraryEntries = rememberDecoratedEntries(
-                    libraryBackStack,
-                    entriesForNavigation
-                )
-                val statsEntries = rememberDecoratedEntries(statsBackStack, entriesForNavigation)
-                val settingsEntries = rememberDecoratedEntries(
-                    settingsBackStack,
-                    entriesForNavigation
-                )
-                val activeEntries = when (activeDestination) {
-                    RootDestination.LIBRARY -> libraryEntries
-                    RootDestination.STATS -> statsEntries
-                    RootDestination.SETTINGS -> settingsEntries
-                }
-                val handleBack: () -> Unit = {
-                    when {
-                        activeBackStack.size > 1 -> activeBackStack.removeLastOrNull()
-                        activeDestination != RootDestination.LIBRARY -> {
-                            activeDestination = RootDestination.LIBRARY
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (isNowPlayingOpen) {
+                            Modifier.clearAndSetSemantics {}
+                        } else {
+                            Modifier
                         }
-                        else -> activity?.finish()
+                    )
+            ) {
+                NavigationSuiteScaffold(
+                    navigationItems = {
+                        NavigationSuiteItem(
+                            selected = activeDestination == RootDestination.LIBRARY,
+                            onClick = { selectRoot(RootDestination.LIBRARY) },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(
+                                        DesignR.drawable.ic_library_music_rounded
+                                    ),
+                                    contentDescription = null
+                                )
+                            },
+                            label = { Text(stringResource(R.string.nav_library)) },
+                            modifier = Modifier.testTag("nav_library_item")
+                        )
+                        NavigationSuiteItem(
+                            selected = activeDestination == RootDestination.STATS,
+                            onClick = { selectRoot(RootDestination.STATS) },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(
+                                        DesignR.drawable.ic_bar_chart_rounded
+                                    ),
+                                    contentDescription = null
+                                )
+                            },
+                            label = { Text(stringResource(R.string.nav_stats)) },
+                            modifier = Modifier.testTag("nav_stats_item")
+                        )
+                        NavigationSuiteItem(
+                            selected = activeDestination == RootDestination.SETTINGS,
+                            onClick = { selectRoot(RootDestination.SETTINGS) },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(DesignR.drawable.ic_settings_rounded),
+                                    contentDescription = null
+                                )
+                            },
+                            label = { Text(stringResource(R.string.nav_settings)) },
+                            modifier = Modifier.testTag("nav_settings_item")
+                        )
+                    },
+                    modifier = if (isNowPlayingOpen) {
+                        Modifier.clearAndSetSemantics {}
+                    } else {
+                        Modifier
+                    }
+                ) {
+                    val density = LocalDensity.current
+                    var miniPlayerHeightPx by remember { mutableIntStateOf(0) }
+                    val miniPlayerPadding = with(density) { miniPlayerHeightPx.toDp() }
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        val entriesForNavigation: (NavKey) -> NavEntry<NavKey> = entryProvider {
+                            entry(
+                                key = LibraryHomeKey,
+                                contentKey = LIBRARY_ROOT_CONTENT_KEY,
+                                metadata = ListDetailSceneStrategy.listPane()
+                            ) {
+                                LibraryScreen(
+                                    viewModel = libraryViewModel,
+                                    onOpenAlbum = {
+                                        libraryBackStack.openDetail(AlbumDetailKey(it))
+                                    },
+                                    onOpenArtist = {
+                                        libraryBackStack.openDetail(ArtistDetailKey(it))
+                                    },
+                                    onOpenFolder = {
+                                        libraryBackStack.openDetail(FolderDetailKey(it))
+                                    },
+                                    onOpenPlaylist = {
+                                        libraryBackStack.openDetail(PlaylistDetailKey(it))
+                                    },
+                                    onOpenSettings = {
+                                        activeDestination = RootDestination.SETTINGS
+                                    }
+                                )
+                            }
+                            entry(
+                                key = StatsHomeKey,
+                                contentKey = STATS_ROOT_CONTENT_KEY
+                            ) {
+                                StatsScreen()
+                            }
+                            entry(
+                                key = SettingsHomeKey,
+                                contentKey = SETTINGS_ROOT_CONTENT_KEY
+                            ) {
+                                SettingsScreen(
+                                    onOpenFilterAudit = {
+                                        settingsBackStack.openDetail(FilterAuditKey)
+                                    },
+                                    onOpenAddons = {
+                                        settingsBackStack.openAddons()
+                                    }
+                                )
+                            }
+                            entry<AlbumDetailKey>(
+                                metadata = ListDetailSceneStrategy.detailPane()
+                            ) { key ->
+                                AlbumDetailScreen(
+                                    key = key,
+                                    onBack = { libraryBackStack.removeLastOrNull() },
+                                    onOpenArtist = {
+                                        libraryBackStack.openDetail(ArtistDetailKey(it))
+                                    }
+                                )
+                            }
+                            entry<ArtistDetailKey>(
+                                metadata = ListDetailSceneStrategy.detailPane()
+                            ) { key ->
+                                ArtistDetailScreen(
+                                    key = key,
+                                    onBack = { libraryBackStack.removeLastOrNull() }
+                                )
+                            }
+                            entry<FolderDetailKey>(
+                                metadata = ListDetailSceneStrategy.detailPane()
+                            ) { key ->
+                                FolderDetailScreen(
+                                    key = key,
+                                    onBack = { libraryBackStack.removeLastOrNull() }
+                                )
+                            }
+                            entry<PlaylistDetailKey>(
+                                metadata = ListDetailSceneStrategy.detailPane()
+                            ) { key ->
+                                PlaylistDetailScreen(
+                                    key = key,
+                                    onBack = { libraryBackStack.removeLastOrNull() }
+                                )
+                            }
+                            entry<FilterAuditKey> {
+                                FilterAuditScreen(
+                                    onBack = { settingsBackStack.removeLastOrNull() }
+                                )
+                            }
+                            entry(key = AddonsKey) {
+                                AddonsScreen(
+                                    onBack = { settingsBackStack.removeLastOrNull() },
+                                    onOpenAddon = { packageName, addonId ->
+                                        settingsBackStack.openAddonDetail(packageName, addonId)
+                                    }
+                                )
+                            }
+                            entry<AddonDetailKey> { key ->
+                                AddonDetailScreen(
+                                    packageName = key.packageName,
+                                    addonId = key.addonId,
+                                    onBack = { settingsBackStack.removeLastOrNull() }
+                                )
+                            }
+                        }
+                        val libraryEntries = rememberDecoratedEntries(
+                            libraryBackStack,
+                            entriesForNavigation
+                        )
+                        val statsEntries = rememberDecoratedEntries(
+                            statsBackStack,
+                            entriesForNavigation
+                        )
+                        val settingsEntries = rememberDecoratedEntries(
+                            settingsBackStack,
+                            entriesForNavigation
+                        )
+                        val activeEntries = when (activeDestination) {
+                            RootDestination.LIBRARY -> libraryEntries
+                            RootDestination.STATS -> statsEntries
+                            RootDestination.SETTINGS -> settingsEntries
+                        }
+                        val handleBack: () -> Unit = {
+                            when {
+                                activeBackStack.size > 1 -> activeBackStack.removeLastOrNull()
+                                activeDestination != RootDestination.LIBRARY -> {
+                                    activeDestination = RootDestination.LIBRARY
+                                }
+                                else -> activity?.finish()
+                            }
+                        }
+                        CompositionLocalProvider(
+                            LocalMiniPlayerPadding provides miniPlayerPadding
+                        ) {
+                            NavDisplay<NavKey>(
+                                entries = activeEntries,
+                                onBack = handleBack,
+                                sceneStrategies = listOf(
+                                    listDetailStrategy,
+                                    SinglePaneSceneStrategy<NavKey>()
+                                ),
+                                transitionSpec = {
+                                    when {
+                                        targetState.endsAtRootDestination() -> tabSwitchTransition()
+                                        else -> pushTransition()
+                                    }
+                                },
+                                popTransitionSpec = { popTransition() },
+                                predictivePopTransitionSpec = { popTransition() },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .onSizeChanged { size -> miniPlayerHeightPx = size.height }
+                        ) {
+                            MiniPlayer(
+                                onExpand = openNowPlaying,
+                                modifier = Modifier
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                                    .testTag("mini_player")
+                            )
+                        }
                     }
                 }
-                CompositionLocalProvider(LocalMiniPlayerPadding provides miniPlayerPadding) {
-                    NavDisplay<NavKey>(
-                        entries = activeEntries,
-                        onBack = handleBack,
-                        sceneStrategies = listOf(
-                            listDetailStrategy,
-                            SinglePaneSceneStrategy<NavKey>()
-                        ),
-                        transitionSpec = {
-                            when {
-                                targetState.showsNowPlaying() -> nowPlayingEnterTransition()
-                                targetState.endsAtRootDestination() -> tabSwitchTransition()
-                                else -> pushTransition()
-                            }
-                        },
-                        popTransitionSpec = {
-                            if (initialState.showsNowPlaying()) {
-                                nowPlayingExitTransition()
-                            } else {
-                                popTransition()
-                            }
-                        },
-                        predictivePopTransitionSpec = {
-                            if (initialState.showsNowPlaying()) {
-                                nowPlayingExitTransition()
-                            } else {
-                                popTransition()
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
+            }
 
-                AnimatedVisibility(
-                    visible = !nowPlaying,
-                    enter = fadeIn(tween(200)) +
-                        slideInVertically(tween(240)) { fullHeight -> fullHeight },
-                    exit = fadeOut(tween(150)) +
-                        slideOutVertically(tween(200)) { fullHeight -> fullHeight },
+            PredictiveBackHandler(enabled = isNowPlayingOpen) { progressFlow ->
+                try {
+                    progressFlow.collect { event ->
+                        predictiveBackProgress = event.progress
+                    }
+                    isNowPlayingOpen = false
+                } catch (_: CancellationException) {
+                    predictiveBackProgress = 0f
+                }
+            }
+
+            AnimatedVisibility(
+                visible = isNowPlayingOpen,
+                enter = slideInVertically(
+                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+                ) { fullHeight -> fullHeight },
+                exit = slideOutVertically(
+                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+                ) { fullHeight -> fullHeight },
+                modifier = Modifier.fillMaxSize()
+            ) {
+                val containerHeightPx = remember { mutableIntStateOf(0) }
+                Box(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .onSizeChanged { size -> miniPlayerHeightPx = size.height }
+                        .fillMaxSize()
+                        .onSizeChanged { containerHeightPx.intValue = it.height }
+                        .graphicsLayer {
+                            translationY =
+                                predictiveBackProgress * containerHeightPx.intValue * 0.2f
+                        }
                 ) {
-                    MiniPlayer(
-                        onExpand = {
-                            if (activeBackStack.lastOrNull() !is NowPlayingKey) {
-                                openNowPlaying()
-                            }
-                        },
+                    Box(
                         modifier = Modifier
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                            .testTag("mini_player")
+                            .fillMaxSize()
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        awaitPointerEvent().changes.forEach { it.consume() }
+                                    }
+                                }
+                            }
+                    )
+                    NowPlayingScreen(
+                        onCollapse = { isNowPlayingOpen = false },
+                        isPresented = isNowPlayingOpen
                     )
                 }
             }
@@ -492,7 +523,6 @@ private enum class RootDestination {
 private const val LIBRARY_ROOT_CONTENT_KEY = "root:library"
 private const val STATS_ROOT_CONTENT_KEY = "root:stats"
 private const val SETTINGS_ROOT_CONTENT_KEY = "root:settings"
-private const val NOW_PLAYING_CONTENT_KEY = "player:now-playing"
 
 private val ROOT_CONTENT_KEYS: Set<Any> = setOf(
     LIBRARY_ROOT_CONTENT_KEY,
@@ -556,19 +586,8 @@ private fun Scene<NavKey>.endsAtRootDestination(): Boolean {
     return contentKey in ROOT_CONTENT_KEYS
 }
 
-private fun Scene<NavKey>.showsNowPlaying(): Boolean =
-    entries.any { it.contentKey == NOW_PLAYING_CONTENT_KEY }
-
 private fun AnimatedContentTransitionScope<Scene<NavKey>>.tabSwitchTransition(): ContentTransform =
     fadeIn(tween(220)) togetherWith fadeOut(tween(160))
-
-private fun nowPlayingEnterTransition(): ContentTransform = (
-    slideInVertically(tween(320)) { fullHeight -> fullHeight } + fadeIn(tween(220))
-    ) togetherWith fadeOut(tween(160))
-
-private fun nowPlayingExitTransition(): ContentTransform = fadeIn(tween(220)) togetherWith (
-    slideOutVertically(tween(320)) { fullHeight -> fullHeight } + fadeOut(tween(160))
-    )
 
 private fun AnimatedContentTransitionScope<Scene<NavKey>>.pushTransition(): ContentTransform = (
     slideIntoContainer(
