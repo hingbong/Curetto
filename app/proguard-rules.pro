@@ -9,3 +9,8 @@
 # Keep Media3 optional annotation warnings quiet.
 -dontwarn org.checkerframework.**
 -dontwarn com.google.errorprone.annotations.**
+
+# Add-on contract models are exchanged with companion packages via kotlinx.serialization.
+-keep class app.curetto.addon.api.** { *; }
+-keepclassmembers class app.curetto.addon.api.** { *; }
+-keep,allowobfuscation,allowshrinking class kotlinx.serialization.** { *; }
