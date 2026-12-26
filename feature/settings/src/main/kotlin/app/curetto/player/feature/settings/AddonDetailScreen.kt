@@ -8,6 +8,7 @@ import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Resources
 import android.net.Uri
 import android.os.Build
 import android.os.PersistableBundle
@@ -56,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -115,6 +117,7 @@ fun AddonDetailScreen(
     val status by viewModel.status.collectAsStateWithLifecycle()
     val remainingMs by viewModel.remainingMs.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -127,21 +130,22 @@ fun AddonDetailScreen(
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
         viewModel.onPause()
     }
-    LaunchedEffect(viewModel) {
+    LaunchedEffect(viewModel, resources) {
         viewModel.events.collect { event ->
             when (event) {
                 is AddonDetailEvent.Effect -> executeAddonEffect(
                     effect = event.effect,
                     context = context,
+                    resources = resources,
                     packageName = packageName,
                     snackbarHostState = snackbarHostState,
                     viewModel = viewModel
                 )
                 is AddonDetailEvent.Message -> {
                     val text = if (event.detail == null) {
-                        context.getString(event.messageRes)
+                        resources.getString(event.messageRes)
                     } else {
-                        context.getString(event.messageRes, event.detail)
+                        resources.getString(event.messageRes, event.detail)
                     }
                     snackbarHostState.showSnackbar(text)
                 }
@@ -154,6 +158,7 @@ fun AddonDetailScreen(
             executeAddonEffect(
                 effect = effect,
                 context = context,
+                resources = resources,
                 packageName = packageName,
                 snackbarHostState = snackbarHostState,
                 viewModel = viewModel
@@ -167,7 +172,7 @@ fun AddonDetailScreen(
         copyToClipboard(context, field.label, field.value, field.sensitive)
         scope.launch {
             snackbarHostState.showSnackbar(
-                context.getString(R.string.addon_copied, field.copyLabel)
+                resources.getString(R.string.addon_copied, field.copyLabel)
             )
         }
     }
@@ -925,6 +930,7 @@ private fun FooterLinesView(element: FooterLines) {
 private suspend fun executeAddonEffect(
     effect: AddonEffect,
     context: Context,
+    resources: Resources,
     packageName: String,
     snackbarHostState: SnackbarHostState,
     viewModel: AddonDetailViewModel
@@ -933,7 +939,7 @@ private suspend fun executeAddonEffect(
         is CopyToClipboard -> {
             copyToClipboard(context, effect.label, effect.text, effect.sensitive)
             snackbarHostState.showSnackbar(
-                context.getString(R.string.addon_copied, effect.label)
+                resources.getString(R.string.addon_copied, effect.label)
             )
         }
         is StartAddonForegroundService -> viewModel.startService(effect.serviceClassName)
@@ -941,7 +947,7 @@ private suspend fun executeAddonEffect(
             val started = tryStartActivity(context, appDetailsIntent(packageName))
             if (!started) {
                 snackbarHostState.showSnackbar(
-                    context.getString(R.string.addon_open_settings_failed)
+                    resources.getString(R.string.addon_open_settings_failed)
                 )
             }
         }
@@ -953,7 +959,7 @@ private suspend fun executeAddonEffect(
                 )
             if (!started) {
                 snackbarHostState.showSnackbar(
-                    context.getString(R.string.addon_open_settings_failed)
+                    resources.getString(R.string.addon_open_settings_failed)
                 )
             }
         }
@@ -964,18 +970,18 @@ private suspend fun executeAddonEffect(
                 tryStartActivity(context, appDetailsIntent(packageName))
             if (!started) {
                 snackbarHostState.showSnackbar(
-                    context.getString(R.string.addon_open_settings_failed)
+                    resources.getString(R.string.addon_open_settings_failed)
                 )
             }
         }
         is LaunchAddonPermissionActivity -> {
             val started = tryStartActivity(
                 context,
-                permissionActivityIntent(context, packageName, effect)
+                permissionActivityIntent(resources, packageName, effect)
             )
             if (!started) {
                 snackbarHostState.showSnackbar(
-                    context.getString(R.string.addon_permission_activity_failed)
+                    resources.getString(R.string.addon_permission_activity_failed)
                 )
             }
         }
@@ -989,14 +995,14 @@ private fun appDetailsIntent(packageName: String): Intent = Intent(
 )
 
 private fun permissionActivityIntent(
-    context: Context,
+    resources: Resources,
     packageName: String,
     effect: LaunchAddonPermissionActivity
 ): Intent = Intent().apply {
     component = ComponentName(packageName, effect.activityClassName)
     putExtra(AddonContract.EXTRA_REQUEST_NOTIFICATIONS, effect.requestNotifications)
     putExtra(AddonContract.EXTRA_RESET_QUOTA, effect.resetQuota)
-    val locales = context.resources.configuration.locales
+    val locales = resources.configuration.locales
     if (!locales.isEmpty) {
         val localeTag = locales[0].toLanguageTag()
         if (localeTag.isNotBlank()) {
