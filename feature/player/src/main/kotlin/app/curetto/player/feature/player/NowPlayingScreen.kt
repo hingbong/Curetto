@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,10 +49,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -73,9 +74,76 @@ import app.curetto.player.core.model.TrackDetail
 import app.curetto.player.core.model.TrackSummary
 
 private val WIDE_ARTWORK_MAX_SIZE = 360.dp
-private val PORTRAIT_CHROME_HEIGHT = 520.dp
 private val PORTRAIT_ARTWORK_MIN_SIZE = 160.dp
 private val PORTRAIT_ARTWORK_MAX_SIZE = 312.dp
+private val SECONDARY_ACTIONS_ROW_HEIGHT = 48.dp
+
+/**
+ * Height shared by every track's metadata spec row. It reserves room for the taller of the Hi-Res
+ * badge and the single-line audio spec, so the row never changes height when either is absent.
+ */
+private fun specRowHeight(
+    compact: Boolean,
+    labelSmallStyle: TextStyle,
+    labelMediumStyle: TextStyle,
+    density: Density
+): Dp {
+    val innerVerticalPadding = if (compact) 2.dp else 4.dp
+    val badgeHeight = with(density) { labelSmallStyle.lineHeight.toDp() } + 4.dp
+    val specTextHeight = with(density) { labelMediumStyle.lineHeight.toDp() }
+    return maxOf(badgeHeight, specTextHeight) + innerVerticalPadding * 2
+}
+
+/**
+ * Fixed vertical space occupied by everything around the portrait artwork area. The artwork
+ * region takes the remaining height; when that would drop below [PORTRAIT_ARTWORK_MIN_SIZE] the
+ * portrait layout falls back to a scrollable column with the cover kept at its minimum size.
+ */
+@Composable
+private fun portraitFixedChromeHeight(): Dp {
+    val typography = MaterialTheme.typography
+    val density = LocalDensity.current
+    fun lineHeight(style: TextStyle): Dp = with(density) { style.lineHeight.toDp() }
+
+    val titleLineHeight = lineHeight(typography.headlineSmall)
+    val artistLineHeight = lineHeight(typography.titleMedium)
+    val labelMediumLineHeight = lineHeight(typography.labelMedium)
+    val labelLargeLineHeight = lineHeight(typography.labelLarge)
+    val activeLyricLineHeight = lineHeight(typography.titleMedium)
+    val transliterationLineHeight = lineHeight(typography.labelSmall)
+    val translationLineHeight = lineHeight(typography.bodySmall)
+    val nextLyricLineHeight = lineHeight(typography.bodyMedium)
+    val topBarHeight = maxOf(48.dp, lineHeight(typography.titleMedium)) + 4.dp
+    val specHeight = specRowHeight(
+        compact = false,
+        labelSmallStyle = typography.labelSmall,
+        labelMediumStyle = typography.labelMedium,
+        density = density
+    )
+    val metadataHeight = titleLineHeight + artistLineHeight + 4.dp + specHeight + 6.dp
+    val progressHeight = 48.dp + labelMediumLineHeight
+    val controlsHeight = 4.dp + 72.dp
+    val lyricsViewHeight =
+        (12.dp + activeLyricLineHeight + transliterationLineHeight + translationLineHeight) +
+            6.dp +
+            (8.dp + nextLyricLineHeight)
+    val lyricsCardHeight = lyricsViewHeight + 16.dp + 8.dp
+    val secondaryActionsHeight = 4.dp + maxOf(
+        SECONDARY_ACTIONS_ROW_HEIGHT,
+        labelLargeLineHeight + 16.dp
+    )
+    return topBarHeight +
+        4.dp +
+        14.dp +
+        metadataHeight +
+        10.dp +
+        progressHeight +
+        controlsHeight +
+        8.dp +
+        lyricsCardHeight +
+        secondaryActionsHeight +
+        12.dp
+}
 
 /**
  * Full-screen now playing destination. It owns [NowPlayingViewModel] and only talks to
@@ -233,15 +301,10 @@ private fun NowPlayingContent(
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val isWideLayout = maxWidth >= 600.dp && track != null
                     val isCompactLandscape = isWideLayout && maxHeight < 520.dp
-                    val artworkMaxSize = if (isWideLayout) {
-                        WIDE_ARTWORK_MAX_SIZE
-                    } else {
-                        (maxHeight - PORTRAIT_CHROME_HEIGHT).coerceIn(
-                            PORTRAIT_ARTWORK_MIN_SIZE,
-                            PORTRAIT_ARTWORK_MAX_SIZE
-                        )
-                    }
                     if (isWideLayout) {
+                        LaunchedEffect(Unit) {
+                            scrollState.scrollTo(0)
+                        }
                         ExpandedNowPlayingLayout(
                             state = state,
                             track = track,
@@ -249,7 +312,6 @@ private fun NowPlayingContent(
                             durationMs = durationMs,
                             shownPositionMs = shownPositionMs,
                             shownFraction = shownFraction,
-                            artworkMaxSize = artworkMaxSize,
                             compact = isCompactLandscape,
                             collapseDrag = collapseDrag,
                             onCollapse = onCollapse,
@@ -267,10 +329,22 @@ private fun NowPlayingContent(
                             onOpenSleepTimer = { showSleepTimer = true }
                         )
                     } else {
+                        val fixedChromeHeight = portraitFixedChromeHeight()
+                        val useScrollableFallback = track == null ||
+                            maxHeight - fixedChromeHeight < PORTRAIT_ARTWORK_MIN_SIZE
+                        LaunchedEffect(useScrollableFallback) {
+                            if (!useScrollableFallback) scrollState.scrollTo(0)
+                        }
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .verticalScroll(scrollState)
+                                .then(
+                                    if (useScrollableFallback) {
+                                        Modifier.verticalScroll(scrollState)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .padding(horizontal = 20.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
@@ -294,17 +368,48 @@ private fun NowPlayingContent(
                             }
 
                             Spacer(modifier = Modifier.height(4.dp))
-                            CurettoArtwork(
-                                contentUri = track.contentUri,
-                                albumKey = track.albumKey,
-                                contentDescription = track.title,
-                                modifier = Modifier
-                                    .widthIn(max = artworkMaxSize)
-                                    .fillMaxWidth()
-                                    .aspectRatio(1f)
-                                    .then(collapseDrag.artworkModifier),
-                                shape = RoundedCornerShape(28.dp)
-                            )
+                            if (useScrollableFallback) {
+                                BoxWithConstraints(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    val artworkSize = minOf(
+                                        maxWidth,
+                                        PORTRAIT_ARTWORK_MIN_SIZE
+                                    )
+                                    CurettoArtwork(
+                                        contentUri = track.contentUri,
+                                        albumKey = track.albumKey,
+                                        contentDescription = track.title,
+                                        modifier = Modifier
+                                            .size(artworkSize)
+                                            .then(collapseDrag.artworkModifier),
+                                        shape = RoundedCornerShape(28.dp)
+                                    )
+                                }
+                            } else {
+                                BoxWithConstraints(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    val artworkSize = minOf(
+                                        maxWidth,
+                                        maxHeight,
+                                        PORTRAIT_ARTWORK_MAX_SIZE
+                                    ).coerceAtLeast(0.dp)
+                                    CurettoArtwork(
+                                        contentUri = track.contentUri,
+                                        albumKey = track.albumKey,
+                                        contentDescription = track.title,
+                                        modifier = Modifier
+                                            .size(artworkSize)
+                                            .then(collapseDrag.artworkModifier),
+                                        shape = RoundedCornerShape(28.dp)
+                                    )
+                                }
+                            }
                             Spacer(modifier = Modifier.height(14.dp))
                             TrackMetadataAndControls(
                                 state = state,
@@ -503,7 +608,6 @@ private fun ExpandedNowPlayingLayout(
     durationMs: Long,
     shownPositionMs: Long,
     shownFraction: Float,
-    artworkMaxSize: androidx.compose.ui.unit.Dp,
     compact: Boolean,
     collapseDrag: CollapseDragState,
     onCollapse: () -> Unit,
@@ -551,7 +655,11 @@ private fun ExpandedNowPlayingLayout(
                     .fillMaxHeight(),
                 contentAlignment = Alignment.Center
             ) {
-                val artworkSize = minOf(maxWidth, maxHeight, artworkMaxSize).coerceAtLeast(0.dp)
+                val artworkSize = minOf(
+                    maxWidth,
+                    maxHeight,
+                    WIDE_ARTWORK_MAX_SIZE
+                ).coerceAtLeast(0.dp)
                 CurettoArtwork(
                     contentUri = track.contentUri,
                     albumKey = track.albumKey,
@@ -621,49 +729,67 @@ private fun TrackMetadataAndControls(
     showSecondaryActionsRow: Boolean = true
 ) {
     val scheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val density = LocalDensity.current
     MarqueeText(
         text = track.title,
         style = if (compact) {
-            MaterialTheme.typography.titleLarge
+            typography.titleLarge
         } else {
-            MaterialTheme.typography.headlineSmall
+            typography.headlineSmall
         }
     )
     MarqueeText(
         text = formatArtistsLocalized(track),
         style = if (compact) {
-            MaterialTheme.typography.bodyMedium
+            typography.bodyMedium
         } else {
-            MaterialTheme.typography.titleMedium
+            typography.titleMedium
         },
         color = scheme.primary,
         modifier = Modifier.padding(top = if (compact) 2.dp else 4.dp)
     )
     val audioSpec = formatAudioSpec(track)
-    if (track.isHiRes || audioSpec.isNotEmpty()) {
-        Row(
-            modifier = Modifier
-                .padding(top = if (compact) 2.dp else 6.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(onClick = onOpenTrackDetail)
-                .padding(
-                    horizontal = if (compact) 6.dp else 8.dp,
-                    vertical = if (compact) 2.dp else 4.dp
-                ),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (track.isHiRes) {
-                HiResBadge()
-                if (audioSpec.isNotEmpty()) {
-                    Spacer(modifier = Modifier.width(8.dp))
+    val specHeight = specRowHeight(
+        compact = compact,
+        labelSmallStyle = typography.labelSmall,
+        labelMediumStyle = typography.labelMedium,
+        density = density
+    )
+    // Always reserve the same slot so the Hi-Res badge and spec text never shift the controls.
+    Spacer(modifier = Modifier.height(if (compact) 2.dp else 6.dp))
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(specHeight),
+        contentAlignment = Alignment.Center
+    ) {
+        if (track.isHiRes || audioSpec.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onOpenTrackDetail)
+                    .padding(
+                        horizontal = if (compact) 6.dp else 8.dp,
+                        vertical = if (compact) 2.dp else 4.dp
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (track.isHiRes) {
+                    HiResBadge()
+                    if (audioSpec.isNotEmpty()) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
                 }
-            }
-            if (audioSpec.isNotEmpty()) {
-                Text(
-                    text = audioSpec,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onSurfaceVariant
-                )
+                if (audioSpec.isNotEmpty()) {
+                    Text(
+                        text = audioSpec,
+                        style = typography.labelMedium,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }
@@ -780,18 +906,26 @@ private fun TrackMetadataAndControls(
         ) {
             TextButton(
                 onClick = onOpenQueue,
-                modifier = Modifier.testTag("player_queue_button")
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("player_queue_button")
             ) {
                 Icon(
                     painter = painterResource(DesignR.drawable.ic_queue_music),
                     contentDescription = null
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.queue_title, state.queue.size))
+                Text(
+                    text = stringResource(R.string.queue_title, state.queue.size),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
             TextButton(
                 onClick = onOpenSleepTimer,
-                modifier = Modifier.testTag("player_sleep_timer_button")
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("player_sleep_timer_button")
             ) {
                 Icon(
                     painter = painterResource(DesignR.drawable.ic_timer),
@@ -807,7 +941,9 @@ private fun TrackMetadataAndControls(
                             formatDurationMs(state.sleepTimer.remainingMs)
                         )
                         else -> stringResource(R.string.sleep_timer_title)
-                    }
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
