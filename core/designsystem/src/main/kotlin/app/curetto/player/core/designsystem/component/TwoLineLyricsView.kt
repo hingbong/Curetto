@@ -34,14 +34,18 @@ private val LYRIC_SLOT_GAP = 6.dp
 
 /**
  * Two centered lyric lines: the active line is highlighted and the following line is shown as a
- * faded preview. Tapping a line seeks to it via [onLineClick]. A [LrcLine.secondaryText]
- * (translation) is rendered under its primary line.
+ * faded preview. Tapping a line seeks to it via [onLineClick]. The active line renders its
+ * [LrcLine.primaryText], optional [LrcLine.transliterationText] (pronunciation), and optional
+ * [LrcLine.secondaryText] (translation) in that order. The preview renders only the next line's
+ * primary text and translation, without transliteration, so the preview block stays compact.
  *
  * The preview keeps a fixed footprint while the track plays. Each row is one line high and long
  * lines scroll horizontally via [MarqueeText] instead of wrapping; the next-line slot is always
- * reserved, and tracks with translations reserve one translation line under both rows. The slot
- * heights are driven by invisible placeholder text with the same styles, so they follow the
- * platform's line-height rounding and font scaling exactly.
+ * reserved. When any line in the song has transliteration or translation, the matching slot is
+ * reserved under both the active and the preview row so switching to a line such as an
+ * instrumental marker does not make the cover or controls jump vertically. Slot heights are driven
+ * by invisible placeholder text with the same styles, in primary, transliteration, translation
+ * order, so they follow the platform's line-height rounding and font scaling exactly.
  */
 @Composable
 fun TwoLineLyricsView(
@@ -59,11 +63,15 @@ fun TwoLineLyricsView(
             if (index < 0) 0 else index
         }
     }
+    val hasTransliteration = remember(lines) {
+        lines.any { !it.transliterationText.isNullOrBlank() }
+    }
     val hasTranslations = remember(lines) {
         lines.any { !it.secondaryText.isNullOrBlank() }
     }
     val activeStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
     val nextStyle = MaterialTheme.typography.bodyMedium
+    val transliterationStyle = MaterialTheme.typography.labelSmall
     val translationStyle = MaterialTheme.typography.bodySmall
     if (currentIndex < 0) {
         Box(
@@ -76,12 +84,14 @@ fun TwoLineLyricsView(
             ) {
                 LyricSlotSizer(
                     style = activeStyle,
+                    transliterationStyle = null,
                     translationStyle = null,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(LYRIC_SLOT_GAP))
                 LyricSlotSizer(
                     style = nextStyle,
+                    transliterationStyle = null,
                     translationStyle = null,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -106,10 +116,13 @@ fun TwoLineLyricsView(
         val current = lines[currentIndex]
         LyricLine(
             primaryText = current.primaryText,
+            transliterationText = current.transliterationText,
             secondaryText = current.secondaryText,
             style = activeStyle,
+            transliterationStyle = transliterationStyle,
             translationStyle = translationStyle,
             highlighted = true,
+            reserveTransliteration = hasTransliteration,
             reserveTranslation = hasTranslations,
             enabled = true,
             onClick = { onLineClick(current) },
@@ -119,10 +132,13 @@ fun TwoLineLyricsView(
         val next = lines.getOrNull(currentIndex + 1)
         LyricLine(
             primaryText = next?.primaryText,
+            transliterationText = null,
             secondaryText = next?.secondaryText,
             style = nextStyle,
+            transliterationStyle = transliterationStyle,
             translationStyle = translationStyle,
             highlighted = false,
+            reserveTransliteration = hasTransliteration,
             reserveTranslation = hasTranslations,
             enabled = next != null,
             onClick = { next?.let(onLineClick) },
@@ -134,10 +150,13 @@ fun TwoLineLyricsView(
 @Composable
 private fun LyricLine(
     primaryText: String?,
+    transliterationText: String?,
     secondaryText: String?,
     style: TextStyle,
+    transliterationStyle: TextStyle,
     translationStyle: TextStyle,
     highlighted: Boolean,
+    reserveTransliteration: Boolean,
     reserveTranslation: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
@@ -148,12 +167,16 @@ private fun LyricLine(
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
     }
-    val secondaryColor = if (highlighted) {
+    val transliterationColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+    val translationColor = if (highlighted) {
         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
     }
     val primary = primaryText?.replace('\n', ' ')
+    val transliteration = transliterationText
+        ?.takeIf { it.isNotBlank() }
+        ?.replace("\n", " / ")
     val translation = secondaryText
         ?.takeIf { it.isNotBlank() }
         ?.replace("\n", " / ")
@@ -165,6 +188,7 @@ private fun LyricLine(
     ) {
         LyricSlotSizer(
             style = style,
+            transliterationStyle = transliterationStyle.takeIf { reserveTransliteration },
             translationStyle = translationStyle.takeIf { reserveTranslation },
             modifier = Modifier.fillMaxWidth()
         )
@@ -185,12 +209,20 @@ private fun LyricLine(
                     color = primaryColor
                 )
             }
+            if (highlighted && reserveTransliteration && transliteration != null) {
+                Spacer(modifier = Modifier.height(LYRIC_TRANSLATION_SPACING))
+                MarqueeText(
+                    text = transliteration,
+                    style = transliterationStyle,
+                    color = transliterationColor
+                )
+            }
             if (reserveTranslation && translation != null) {
                 Spacer(modifier = Modifier.height(LYRIC_TRANSLATION_SPACING))
                 MarqueeText(
                     text = translation,
                     style = translationStyle,
-                    color = secondaryColor
+                    color = translationColor
                 )
             }
         }
@@ -198,13 +230,16 @@ private fun LyricLine(
 }
 
 /**
- * Invisible, semantics-free copy of one lyric row that always keeps the row's one-line height,
- * even while the real text is shorter or the next-line slot is empty. This relies on the theme's
- * text styles defining a line height, as every Material3 typography style does.
+ * Invisible, semantics-free copy of one lyric row that always keeps the row's fixed height, even
+ * while the real text is shorter, a slot is unused, or the next-line slot is empty. Placeholder
+ * lines are ordered primary, transliteration, translation, mirroring the active row, and an
+ * optional slot is reserved only when [transliterationStyle] or [translationStyle] is non-null.
+ * This relies on the theme's text styles defining a line height, as theme typography styles do.
  */
 @Composable
 private fun LyricSlotSizer(
     style: TextStyle,
+    transliterationStyle: TextStyle?,
     translationStyle: TextStyle?,
     modifier: Modifier = Modifier
 ) {
@@ -221,6 +256,15 @@ private fun LyricSlotSizer(
             maxLines = 1,
             softWrap = false
         )
+        if (transliterationStyle != null) {
+            Spacer(modifier = Modifier.height(LYRIC_TRANSLATION_SPACING))
+            Text(
+                text = "A",
+                style = transliterationStyle,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
         if (translationStyle != null) {
             Spacer(modifier = Modifier.height(LYRIC_TRANSLATION_SPACING))
             Text(
