@@ -22,7 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.curetto.player.core.designsystem.R as DesignR
+import app.curetto.player.core.designsystem.component.CurettoSnackbarHost
 import app.curetto.player.core.designsystem.format.formatArtistsLocalized
 import app.curetto.player.core.designsystem.image.CurettoArtwork
 import app.curetto.player.core.designsystem.text.asString
@@ -81,7 +81,7 @@ fun FilterAuditScreen(onBack: () -> Unit = {}, modifier: Modifier = Modifier) {
                 }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = { CurettoSnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         Column(
             modifier = Modifier

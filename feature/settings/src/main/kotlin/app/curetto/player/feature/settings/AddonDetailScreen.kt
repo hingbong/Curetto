@@ -39,7 +39,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -94,6 +93,7 @@ import app.curetto.addon.api.StartAddonForegroundService
 import app.curetto.addon.api.StatusRow
 import app.curetto.addon.api.TextInputDialog
 import app.curetto.player.core.designsystem.R as DesignR
+import app.curetto.player.core.designsystem.component.CurettoSnackbarHost
 import app.curetto.player.core.designsystem.theme.LocalMiniPlayerPadding
 import app.curetto.player.core.model.InstalledAddon
 import java.time.Instant
@@ -199,7 +199,7 @@ fun AddonDetailScreen(
                 }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = { CurettoSnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         Box(
             modifier = Modifier
