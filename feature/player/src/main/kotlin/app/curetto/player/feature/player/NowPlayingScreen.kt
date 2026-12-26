@@ -380,17 +380,16 @@ private fun NowPlayingTopBar(
     onOpenQueue: () -> Unit = {},
     onOpenSleepTimer: () -> Unit = {}
 ) {
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 4.dp)
-            .then(topBarModifier)
+            .then(topBarModifier),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(
             onClick = onCollapse,
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .testTag("player_collapse_button")
+            modifier = Modifier.testTag("player_collapse_button")
         ) {
             Icon(
                 painter = painterResource(DesignR.drawable.ic_keyboard_arrow_down),
@@ -403,16 +402,11 @@ private fun NowPlayingTopBar(
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .align(Alignment.Center)
-                .padding(horizontal = if (showSecondaryActions) 192.dp else 96.dp)
+            modifier = Modifier.weight(1f)
         )
         // Detail sits to the left of the lyrics toggle so the toggle keeps the same top-end slot
         // in both the artwork layout and the expanded lyrics page.
-        Row(
-            modifier = Modifier.align(Alignment.CenterEnd),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             if (showSecondaryActions) {
                 IconButton(
                     onClick = onOpenQueue,
