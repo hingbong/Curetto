@@ -218,10 +218,10 @@ fun CurettoNavRoot(
         }
 
         LaunchedEffect(openAddonSignal) {
-            isNowPlayingOpen = false
             val signal = openAddonSignal ?: return@LaunchedEffect
             if (signal.token <= handledOpenAddonToken) return@LaunchedEffect
             handledOpenAddonToken = signal.token
+            isNowPlayingOpen = false
             while (settingsBackStack.size > 1) {
                 settingsBackStack.removeLastOrNull()
             }
@@ -287,11 +287,6 @@ fun CurettoNavRoot(
                             label = { Text(stringResource(R.string.nav_settings)) },
                             modifier = Modifier.testTag("nav_settings_item")
                         )
-                    },
-                    modifier = if (isNowPlayingOpen) {
-                        Modifier.clearAndSetSemantics {}
-                    } else {
-                        Modifier
                     }
                 ) {
                     val density = LocalDensity.current
