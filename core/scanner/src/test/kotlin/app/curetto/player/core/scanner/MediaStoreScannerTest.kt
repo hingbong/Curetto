@@ -1,6 +1,7 @@
 package app.curetto.player.core.scanner
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MediaStoreScannerTest {
@@ -46,5 +47,29 @@ class MediaStoreScannerTest {
     fun keepsPublishedLrcRowsEvenWithDateExpires() {
         assertEquals(false, shouldSkipPendingLrc(isPending = false, dateExpiresSec = null))
         assertEquals(false, shouldSkipPendingLrc(isPending = false, dateExpiresSec = 1L))
+    }
+
+    @Test
+    fun ranksExternalLyricsPriorityTiers() {
+        assertEquals(3, externalLyricsPriority(isTtml = true, isPending = false))
+        assertEquals(2, externalLyricsPriority(isTtml = false, isPending = false))
+        assertEquals(1, externalLyricsPriority(isTtml = true, isPending = true))
+        assertEquals(0, externalLyricsPriority(isTtml = false, isPending = true))
+    }
+
+    @Test
+    fun ordersPublishedTtmlAbovePublishedLrcAbovePendingTtmlAbovePendingLrc() {
+        val publishedTtml = externalLyricsPriority(isTtml = true, isPending = false)
+        val publishedLrc = externalLyricsPriority(isTtml = false, isPending = false)
+        val pendingTtml = externalLyricsPriority(isTtml = true, isPending = true)
+        val pendingLrc = externalLyricsPriority(isTtml = false, isPending = true)
+
+        assertTrue(publishedTtml > publishedLrc)
+        assertTrue(publishedLrc > pendingTtml)
+        assertTrue(pendingTtml > pendingLrc)
+        assertEquals(
+            listOf(3, 2, 1, 0),
+            listOf(publishedTtml, publishedLrc, pendingTtml, pendingLrc)
+        )
     }
 }

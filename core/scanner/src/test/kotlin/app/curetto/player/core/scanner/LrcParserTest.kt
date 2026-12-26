@@ -2,6 +2,7 @@ package app.curetto.player.core.scanner
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LrcParserTest {
@@ -62,5 +63,108 @@ class LrcParserTest {
     @Test
     fun emptyTextReturnsEmptyList() {
         assertEquals(emptyList<Any>(), LrcParser.parse(""))
+    }
+
+    @Test
+    fun parsesOriginalRomanizationAndTranslationWithSameTimestamp() {
+        val text = """
+            [00:10.00]君のことが好きだ
+            [00:10.00]kimi no koto ga suki da
+            [00:10.00]我喜欢你
+        """.trimIndent()
+        val line = LrcParser.parse(text).single()
+        assertEquals(10_000L, line.startTimeMs)
+        assertEquals("君のことが好きだ", line.primaryText)
+        assertEquals("我喜欢你", line.secondaryText)
+        assertEquals("kimi no koto ga suki da", line.transliterationText)
+        assertNull(line.endTimeMs)
+    }
+
+    @Test
+    fun toleratesStrayHanCharacterInTransliteration() {
+        val text = """
+            [00:10.00]悔しい
+            [00:10.00]悔 munoka? hagemu no ka?! minna de
+            [00:10.00]后悔
+        """.trimIndent()
+        val line = LrcParser.parse(text).single()
+        assertEquals("悔 munoka? hagemu no ka?! minna de", line.transliterationText)
+        assertEquals("后悔", line.secondaryText)
+        assertTrue(looksLikeTransliteration("悔 munoka? hagemu no ka?! minna de"))
+    }
+
+    @Test
+    fun detectsTransliterationWhenItFollowsTranslation() {
+        val text = """
+            [00:10.00]君のことが好きだ
+            [00:10.00]我喜欢你
+            [00:10.00]kimi no koto ga suki da
+        """.trimIndent()
+        val line = LrcParser.parse(text).single()
+        assertEquals("我喜欢你", line.secondaryText)
+        assertEquals("kimi no koto ga suki da", line.transliterationText)
+    }
+
+    @Test
+    fun deduplicatesRepeatedNoteLinesWithoutTransliteration() {
+        val text = """
+            [00:01.00]♪
+            [00:01.00]♪
+            [00:01.00]♪
+            [00:02.00]Next
+        """.trimIndent()
+        val lines = LrcParser.parse(text)
+        assertEquals(2, lines.size)
+        assertEquals("♪", lines[0].primaryText)
+        assertNull(lines[0].secondaryText)
+        assertNull(lines[0].transliterationText)
+        assertEquals("Next", lines[1].primaryText)
+    }
+
+    @Test
+    fun parsesLastLineWithoutTrailingNewline() {
+        val lines = LrcParser.parse("[00:01.00]First\n[00:02.00]Last")
+        assertEquals(listOf("First", "Last"), lines.map { it.primaryText })
+        assertEquals(2_000L, lines[1].startTimeMs)
+    }
+
+    @Test
+    fun keepsMultipleNonLatinTranslationsInSecondaryText() {
+        val text = """
+            [00:10.00]Hello world
+            [00:10.00]你好世界
+            [00:10.00]こんにちは世界
+        """.trimIndent()
+        val line = LrcParser.parse(text).single()
+        assertEquals("Hello world", line.primaryText)
+        assertEquals("你好世界\nこんにちは世界", line.secondaryText)
+        assertNull(line.transliterationText)
+    }
+
+    @Test
+    fun stripsEnhancedLrcInlineTagsFromTimedLines() {
+        val text = """
+            [00:13.54]<00:13.54>みん<00:14.10>な<00:14.60>と
+            [00:14.60]<00:14.60><00:14.70>
+            [00:15.00]<00:15.00>Hello <00:15.50>world
+            [00:16.00]a <3 b
+        """.trimIndent()
+        val lines = LrcParser.parse(text)
+        assertEquals(3, lines.size)
+        assertEquals(listOf(13_540L, 15_000L, 16_000L), lines.map { it.startTimeMs })
+        assertEquals("みんなと", lines[0].primaryText)
+        assertEquals("Hello world", lines[1].primaryText)
+        assertEquals("a <3 b", lines[2].primaryText)
+    }
+
+    @Test
+    fun classifiesTransliterationOnlyWhenLatinShareMeetsThreshold() {
+        assertTrue(looksLikeTransliteration("悔 munoka? hagemu no ka?! minna de"))
+        assertTrue(looksLikeTransliteration("kimi no koto ga suki da"))
+        assertTrue(looksLikeTransliteration("suki da ♪ 123"))
+        assertTrue(!looksLikeTransliteration("君のことが好きだ"))
+        assertTrue(!looksLikeTransliteration("♪♪♪"))
+        assertTrue(!looksLikeTransliteration(""))
+        assertTrue(!looksLikeTransliteration("abc 日本語"))
     }
 }

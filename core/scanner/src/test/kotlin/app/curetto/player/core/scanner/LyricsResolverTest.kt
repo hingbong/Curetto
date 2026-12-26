@@ -113,4 +113,99 @@ class LyricsResolverTest {
         assertFalse(resolved.info.hasEmbeddedLyrics)
         assertTrue(resolved.lines.isEmpty())
     }
+
+    @Test
+    fun resolvesExtensionlessContentUriWithTtmlBytes() {
+        val ttml = """
+            <tt xmlns="http://www.w3.org/ns/ttml">
+              <body><div><p begin="1.000" end="2.500">External TTML</p></div></body>
+            </tt>
+        """.trimIndent()
+        val resolved = LyricsResolver.resolve(
+            externalLrcUri = "content://lyrics/42",
+            embeddedLyrics = null,
+            readExternalBytes = { ttml.toByteArray() }
+        )
+
+        assertEquals(LyricsSource.EXTERNAL_TTML, resolved.info.source)
+        assertTrue(resolved.info.hasExternalLrc)
+        assertFalse(resolved.info.hasEmbeddedLyrics)
+        assertEquals(listOf("External TTML"), resolved.lines.map { it.primaryText })
+        assertEquals(listOf(1_000L), resolved.lines.map { it.startTimeMs })
+        assertEquals(listOf(2_500L), resolved.lines.map { it.endTimeMs })
+    }
+
+    @Test
+    fun malformedTtmlExternalFallsBackToEmbeddedLyrics() {
+        val malformedTtml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <tt xmlns="http://www.w3.org/ns/ttml"><body><div>
+              <p begin="1.000">Unclosed line
+            </div></body></tt>
+        """.trimIndent()
+        val resolved = LyricsResolver.resolve(
+            externalLrcUri = "content://lyrics/42",
+            embeddedLyrics = "[00:02.00]Embedded",
+            readExternalBytes = { malformedTtml.toByteArray() }
+        )
+
+        assertEquals(LyricsSource.EMBEDDED, resolved.info.source)
+        assertTrue(resolved.info.hasExternalLrc)
+        assertTrue(resolved.info.hasEmbeddedLyrics)
+        assertEquals(listOf("Embedded"), resolved.lines.map { it.primaryText })
+    }
+
+    @Test
+    fun malformedSniffedTtmlWithoutEmbeddedReportsNone() {
+        val resolved = LyricsResolver.resolve(
+            externalLrcUri = "content://lyrics/42",
+            embeddedLyrics = null,
+            readExternalBytes = { "<tt><body><p begin=\"1\">broken".toByteArray() }
+        )
+
+        assertEquals(LyricsSource.NONE, resolved.info.source)
+        assertTrue(resolved.info.hasExternalLrc)
+        assertFalse(resolved.info.hasEmbeddedLyrics)
+        assertTrue(resolved.lines.isEmpty())
+    }
+
+    @Test
+    fun parsesEmbeddedTtmlString() {
+        val embeddedTtml = """
+            <tt xmlns="http://www.w3.org/ns/ttml">
+              <body><div><p begin="3.000" end="4.000">Embedded TTML</p></div></body>
+            </tt>
+        """.trimIndent()
+        val resolved = LyricsResolver.resolve(
+            externalLrcUri = null,
+            embeddedLyrics = embeddedTtml,
+            readExternalBytes = { null }
+        )
+
+        assertEquals(LyricsSource.EMBEDDED, resolved.info.source)
+        assertFalse(resolved.info.hasExternalLrc)
+        assertTrue(resolved.info.hasEmbeddedLyrics)
+        assertEquals(listOf("Embedded TTML"), resolved.lines.map { it.primaryText })
+        assertEquals(listOf(3_000L), resolved.lines.map { it.startTimeMs })
+        assertEquals(listOf(4_000L), resolved.lines.map { it.endTimeMs })
+    }
+
+    @Test
+    fun externalTtmlStillReportsExternalLyricsBound() {
+        val ttml = """
+            <tt xmlns="http://www.w3.org/ns/ttml">
+              <body><div><p begin="1.000" end="2.000">TTML line</p></div></body>
+            </tt>
+        """.trimIndent()
+        val resolved = LyricsResolver.resolve(
+            externalLrcUri = "content://lyrics/7.ttml",
+            embeddedLyrics = "[00:05.00]Embedded",
+            readExternalBytes = { ttml.toByteArray() }
+        )
+
+        assertEquals(LyricsSource.EXTERNAL_TTML, resolved.info.source)
+        assertTrue(resolved.info.hasExternalLrc)
+        assertTrue(resolved.info.hasEmbeddedLyrics)
+        assertEquals(listOf("TTML line"), resolved.lines.map { it.primaryText })
+    }
 }

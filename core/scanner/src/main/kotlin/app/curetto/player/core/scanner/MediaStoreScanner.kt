@@ -129,9 +129,11 @@ class MediaStoreScanner @Inject constructor(@ApplicationContext private val cont
     }
 
     /**
-     * Finds `.lrc` files under the whitelist folders. Returns a map of `directory|basename`
-     * (lowercase basename without extension) to content URI, or null when the Files collection
-     * could not be queried (for example missing permission), so the caller keeps old bindings.
+     * Finds `.lrc` and `.ttml` files under the whitelist folders. Returns a map of
+     * `directory|basename` (lowercase basename without extension) to content URI, or null when the
+     * Files collection could not be queried (for example missing permission), so the caller keeps
+     * old bindings. When a song has both formats, the highest priority entry wins: published
+     * `.ttml`, published `.lrc`, pending `.ttml`, then pending `.lrc`.
      */
     fun queryLrcFiles(whitelistPaths: List<String>): Map<String, String>? {
         val prefixes = whitelistPaths
@@ -159,9 +161,11 @@ class MediaStoreScanner @Inject constructor(@ApplicationContext private val cont
                 }
                 args = prefixes.map { LibraryPathMatcher.likePattern(it) }.toTypedArray()
             }
-            val selection = "_display_name LIKE '%.lrc' AND ($pathClause)"
+            val extensionClause =
+                "(LOWER(_display_name) LIKE '%.lrc' OR LOWER(_display_name) LIKE '%.ttml')"
+            val selection = "$extensionClause AND ($pathClause)"
             val result = HashMap<String, String>()
-            val pendingKeys = HashSet<String>()
+            val priorities = HashMap<String, Int>()
             queryLrcCursor(collection, projection, selection, args)?.use { cursor ->
                 val idIndex = cursor.getColumnIndexOrThrow("_id")
                 val nameIndex = cursor.getColumnIndexOrThrow("_display_name")
@@ -179,15 +183,14 @@ class MediaStoreScanner @Inject constructor(@ApplicationContext private val cont
                     if (shouldSkipPendingLrc(isPending, expiresSec)) {
                         continue
                     }
-                    val uri = ContentUris.withAppendedId(collection, id).toString()
+                    val isTtml = name.lowercase(Locale.ROOT).endsWith(".ttml")
+                    val priority = externalLyricsPriority(isTtml = isTtml, isPending = isPending)
                     val key = lrcKey(path, name)
-                    if (!result.containsKey(key) || (!isPending && key in pendingKeys)) {
+                    val existingPriority = priorities[key]
+                    if (existingPriority == null || priority > existingPriority) {
+                        val uri = ContentUris.withAppendedId(collection, id).toString()
                         result[key] = uri
-                        if (isPending) {
-                            pendingKeys.add(key)
-                        } else {
-                            pendingKeys.remove(key)
-                        }
+                        priorities[key] = priority
                     }
                 }
             }
@@ -279,3 +282,11 @@ class MediaStoreScanner @Inject constructor(@ApplicationContext private val cont
  */
 internal fun shouldSkipPendingLrc(isPending: Boolean, dateExpiresSec: Long?): Boolean =
     isPending && dateExpiresSec != null
+
+/** Ranks bound external lyrics files: published `.ttml`, published `.lrc`, then pending ones. */
+internal fun externalLyricsPriority(isTtml: Boolean, isPending: Boolean): Int = when {
+    isTtml && !isPending -> 3
+    !isTtml && !isPending -> 2
+    isTtml && isPending -> 1
+    else -> 0
+}

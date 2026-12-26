@@ -3,7 +3,9 @@ package app.curetto.player.core.model
 data class LrcLine(
     val startTimeMs: Long,
     val primaryText: String,
-    val secondaryText: String? = null
+    val secondaryText: String? = null,
+    val transliterationText: String? = null,
+    val endTimeMs: Long? = null
 )
 
 enum class RepeatMode {

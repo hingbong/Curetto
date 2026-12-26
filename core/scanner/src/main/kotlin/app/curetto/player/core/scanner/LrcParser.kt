@@ -3,11 +3,14 @@ package app.curetto.player.core.scanner
 import app.curetto.player.core.model.LrcLine
 
 /**
- * Parses LRC lyrics.
+ * Parses LRC lyrics, including enhanced LRC inline word timing tags.
  *
  * Supports `[mm:ss.xx]`, `[mm:ss.xxx]` and `[mm:ss]` timestamps, several timestamps on one line,
- * and merges lines that share a timestamp into [LrcLine.primaryText] / [LrcLine.secondaryText]
- * (original + translation). The `[offset:N]` tag shifts timestamps by N milliseconds (positive
+ * and enhanced LRC inline tags such as `<00:13.54>` inside timed line content. Lines that share a
+ * timestamp are merged: the first line becomes [LrcLine.primaryText], a single translated line
+ * becomes [LrcLine.secondaryText], and with three or more lines a Latin-dominant line is detected
+ * as [LrcLine.transliterationText] while the remaining lines are joined with newlines into
+ * [LrcLine.secondaryText]. The `[offset:N]` tag shifts timestamps by N milliseconds (positive
  * values delay the line). Text without any timestamp is returned as a plain (untimed) lyric list
  * with `startTimeMs = 0`.
  */
@@ -15,6 +18,7 @@ object LrcParser {
     private val TIME_TAG = Regex("\\[(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?\\]")
     private val OFFSET_TAG = Regex("\\[offset\\s*:\\s*([+-]?\\d+)\\s*]", RegexOption.IGNORE_CASE)
     private val METADATA_TAG = Regex("^\\[[a-zA-Z#]+:[^\\]]*]$")
+    private val ELRC_INLINE_TAG = Regex("<\\d{1,3}:\\d{2}(?::\\d{2})?(?:[.:]\\d{1,3})?>")
 
     fun parse(bytes: ByteArray): List<LrcLine> = parse(SafeCharsetDecoder.decode(bytes))
 
@@ -34,7 +38,8 @@ object LrcParser {
                 continue
             }
             hasTimed = true
-            val content = line.substring(matches.last().range.last + 1).trim()
+            val rawContent = line.substring(matches.last().range.last + 1)
+            val content = ELRC_INLINE_TAG.replace(rawContent, "").trim()
             if (content.isEmpty()) continue
             for (match in matches) {
                 val minutes = match.groupValues[1].toLongOrNull() ?: continue
@@ -50,13 +55,37 @@ object LrcParser {
         }
         return timed.entries.sortedBy { it.key }.map { (startTimeMs, texts) ->
             val primary = texts.first()
-            val translations = texts.drop(1).filter { it != primary }.distinct()
+            val extras = texts.drop(1).filter { it != primary }.distinct()
+            val (secondary, transliteration) = mergeText(primary, extras)
             LrcLine(
                 startTimeMs = startTimeMs,
                 primaryText = primary,
-                secondaryText = translations.takeIf { it.isNotEmpty() }?.joinToString("\n")
+                secondaryText = secondary,
+                transliterationText = transliteration
             )
         }
+    }
+
+    private fun mergeText(primary: String, extras: List<String>): Pair<String?, String?> {
+        if (extras.isEmpty()) return null to null
+        if (extras.size == 1) return extras[0] to null
+        val primaryIsLatin = looksLikeTransliteration(primary)
+        val hasLatinExtra = extras.any { looksLikeTransliteration(it) }
+        if (primaryIsLatin && !hasLatinExtra) {
+            return extras.joinToString("\n").takeIf { it.isNotBlank() } to null
+        }
+        val transliterationIndex = when {
+            looksLikeTransliteration(extras[0]) -> 0
+            looksLikeTransliteration(extras[1]) -> 1
+            else -> -1
+        }
+        if (transliterationIndex < 0) {
+            return extras.joinToString("\n").takeIf { it.isNotBlank() } to null
+        }
+        val transliteration = extras[transliterationIndex]
+        val remaining = extras.filterIndexed { index, _ -> index != transliterationIndex }
+        val secondary = remaining.joinToString("\n").takeIf { it.isNotBlank() }
+        return secondary to transliteration
     }
 
     private fun parseMillis(fraction: String): Long {
@@ -69,4 +98,34 @@ object LrcParser {
             else -> value
         }
     }
+
+    internal fun looksLikeTransliteration(text: String): Boolean = isLatinDominant(text)
+}
+
+/**
+ * Returns true when [text] is dominated by Latin letters, which is how romanized lyric lines are
+ * recognized among three or more lines sharing an LRC timestamp. Whitespace, digits, punctuation
+ * and note symbols are ignored; a stray CJK character is tolerated while the Latin share stays at
+ * or above 70%.
+ */
+internal fun looksLikeTransliteration(text: String): Boolean = isLatinDominant(text)
+
+private fun isLatinDominant(text: String): Boolean {
+    var latinCount = 0
+    var cjkCount = 0
+    var index = 0
+    while (index < text.length) {
+        val codePoint = text.codePointAt(index)
+        when (Character.UnicodeScript.of(codePoint)) {
+            Character.UnicodeScript.LATIN -> latinCount++
+            Character.UnicodeScript.HAN -> cjkCount++
+            Character.UnicodeScript.HIRAGANA -> cjkCount++
+            Character.UnicodeScript.KATAKANA -> cjkCount++
+            Character.UnicodeScript.HANGUL -> cjkCount++
+            else -> Unit
+        }
+        index += Character.charCount(codePoint)
+    }
+    if (latinCount == 0) return false
+    return latinCount.toFloat() / (latinCount + cjkCount) >= 0.70f
 }

@@ -47,14 +47,15 @@ data class TrackDetail(
 /** Where the lyrics displayed for a track come from. */
 enum class LyricsSource {
     EXTERNAL_LRC,
+    EXTERNAL_TTML,
     EMBEDDED,
     NONE
 }
 
 /**
  * Effective lyrics source resolved with the same precedence used when loading lyrics.
- * [hasExternalLrc] reports whether an external `.lrc` is bound; [hasEmbeddedLyrics] reports
- * whether the embedded lyrics parse to at least one line.
+ * [hasExternalLrc] reports whether an external lyrics file (`.lrc` or `.ttml`) is bound;
+ * [hasEmbeddedLyrics] reports whether the embedded lyrics parse to at least one line.
  */
 data class LyricsInfo(
     val source: LyricsSource = LyricsSource.NONE,
