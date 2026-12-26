@@ -84,7 +84,7 @@ jobs:
         run: ./gradlew spotlessCheck :bridge-app:spotlessCheck --stacktrace
 
       - name: Unit tests
-        run: ./gradlew testDebugUnitTest --stacktrace
+        run: ./gradlew testDebugUnitTest :core:addon-api:test --stacktrace
 
       - name: Android lint
         run: ./gradlew lintDebug :bridge-app:lintDebug --stacktrace
@@ -147,7 +147,7 @@ jobs:
             **Latest Curetto build**
 
             - Main package: `app.curetto.player`
-            - Bridge package: `app.curetto.mcpbridge`
+            - Add-ons package: `app.curetto.addons`
             - Commit: `${{ github.sha }}`
             - Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
