@@ -399,20 +399,25 @@ private fun NowPlayingTopBar(
         val availableTitleWidth = (maxWidth - leftActionWidth - rightActionWidth)
             .coerceAtLeast(0.dp)
         val symmetricTitleWidth = (maxWidth - rightActionWidth * 2).coerceAtLeast(0.dp)
-        val measuredTitleWidth = titleMeasurer.measure(
-            text = AnnotatedString(titleText),
-            style = titleStyle,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            constraints = Constraints(
-                maxWidth = with(density) { availableTitleWidth.roundToPx() }
-            )
-        ).size.width
+        val availableTitleWidthPx = with(density) { availableTitleWidth.roundToPx() }
+        val symmetricTitleWidthPx = with(density) { symmetricTitleWidth.roundToPx() }
+        val measuredTitleWidth = remember(
+            titleText,
+            titleStyle,
+            availableTitleWidthPx,
+            titleMeasurer
+        ) {
+            titleMeasurer.measure(
+                text = AnnotatedString(titleText),
+                style = titleStyle,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                constraints = Constraints(maxWidth = availableTitleWidthPx)
+            ).size.width
+        }
         // Keep the title screen-centered when it fits symmetrically; for longer localized titles
         // fall back to the full gap between the collapse button and the trailing action buttons.
-        val fitsCentered = measuredTitleWidth <= with(density) {
-            symmetricTitleWidth.roundToPx()
-        }
+        val fitsCentered = measuredTitleWidth <= symmetricTitleWidthPx
         val titleStartPadding = if (fitsCentered) rightActionWidth else leftActionWidth
         IconButton(
             onClick = onCollapse,
