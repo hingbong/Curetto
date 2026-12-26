@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Keep only the newest GitHub Actions cache in each family used by this build.
 
-gradle/actions/setup-gradle saves its cache entries in post-job steps, so this script
-must run from a dependent job after the build job has finished. It leaves cache
-families it does not recognise untouched.
+gradle/actions/setup-gradle saves its cache entries in post-job steps, so a run from
+inside the build job prunes everything older than the latest pre-existing entry.
+A dependent job can instead run this script after the new entry has been saved.
+It leaves cache families it does not recognise untouched.
 
 Usage:
     GH_TOKEN=... python3 scripts/prune-actions-caches.py \

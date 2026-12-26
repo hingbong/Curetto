@@ -25,7 +25,7 @@ built-in Kotlin support, and annotations are processed exclusively with KSP. Dep
 versions are managed in `gradle/libs.versions.toml`.
 
 CI runs the same checks on `ubuntu-latest` and is the authoritative build/test environment.
-It runs on pushes to `main` and manual dispatches.
+It runs on pushes to `main` and manual dispatches; pull requests do not trigger CI.
 
 Release signing uses GitHub Actions secrets or repository variables
 `APK_SIGN_KEYSTORE_BASE64` (the one-line base64 of the JKS keystore),
@@ -34,8 +34,7 @@ and `:bridge-app` share this configuration, so the signature-protected sort-key 
 and add-on control provider stay accessible. Without a configured release keystore, both
 release APKs fall back to the shared debug keystore for personal sideload. On pushes to
 `main`, CI publishes `Curetto-release.apk` and `Curetto-Addons-release.apk` to the fixed
-`curetto-latest` GitHub Release, replacing its assets on every build; the build/publish
-handoff artifact is kept for one day.
+`curetto-latest` GitHub Release, replacing its assets on every build.
 
 ## Modules
 
