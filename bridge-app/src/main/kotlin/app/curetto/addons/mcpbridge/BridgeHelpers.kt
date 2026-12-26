@@ -47,7 +47,7 @@ internal fun checkHealth(context: Context, localeTag: String? = null): BridgeHea
     )
 }
 
-internal fun buildOpenMinisConfig(port: Int, token: String): String = buildJsonObject {
+internal fun buildMcpClientConfig(port: Int, token: String): String = buildJsonObject {
     put(
         "mcpServers",
         buildJsonObject {

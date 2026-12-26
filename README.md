@@ -131,7 +131,7 @@ through `AddonContract.EXTRA_OPEN_ADDON_PACKAGE` and
 
 - Loopback traffic to `127.0.0.1` does not require `ACCESS_LOCAL_NETWORK`, and neither app
   requests that permission.
-- Android 17 blocks cross-profile loopback traffic, so Open Minis must run in the same
+- Android 17 blocks cross-profile loopback traffic, so MCP clients must run in the same
   profile as `app.curetto.addons`.
 - The `dataSync` foreground service has a 6 hour / 24 hour UID quota. When it expires,
   `onTimeout()` stops the service and marks the shared

@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Curetto Add-ons</string>
     <string name="addon_name">MCP Bridge</string>
-    <string name="addon_summary">Local Open Minis MCP bridge for sort-key completion</string>
+    <string name="addon_summary">Local MCP bridge for sort-key completion</string>
     <string name="notification_channel_name">MCP Service</string>
     <string name="notification_channel_description">Curetto Bridge local MCP service status</string>
     <string name="notification_title">Curetto Bridge</string>
@@ -48,14 +48,14 @@
     <string name="port_dialog_error">Port must be between 1024 and 65535</string>
     <string name="port_dialog_save">Save</string>
     <string name="port_dialog_cancel">Cancel</string>
-    <string name="open_minis_title">Open Minis Quick Setup</string>
+    <string name="quick_setup_title">Quick Setup</string>
     <string name="token_generating">Generating…</string>
-    <string name="open_minis_copy_url">Copy MCP URL</string>
-    <string name="open_minis_copy_token">Copy Bearer Token</string>
-    <string name="open_minis_reset_token">Reset Token</string>
-    <string name="open_minis_copy_config">Copy Open Minis JSON Config</string>
-    <string name="open_minis_copy_prompt">Copy AI Sort-Key Prompt</string>
-    <string name="open_minis_config_description">The config JSON contains mcpServers → curetto → url and the Authorization header. Paste it into Open Minis to connect to local 127.0.0.1.</string>
+    <string name="quick_setup_copy_url">Copy MCP URL</string>
+    <string name="quick_setup_copy_token">Copy Bearer Token</string>
+    <string name="quick_setup_reset_token">Reset Token</string>
+    <string name="quick_setup_copy_config">Copy MCP JSON Config</string>
+    <string name="quick_setup_copy_prompt">Copy AI Sort-Key Prompt</string>
+    <string name="quick_setup_config_description">The config JSON contains mcpServers → curetto → url and the Authorization header. Paste it into an MCP client to connect to local 127.0.0.1.</string>
     <string name="token_reset_toast">Token reset, start the service again</string>
     <string name="reset_token_confirm_title">Reset Bearer Token?</string>
     <string name="reset_token_confirm_message">The running service stops and clients must use the new token.</string>
@@ -67,7 +67,7 @@
     <string name="log_updated_count">Updated %1$d</string>
     <string name="clipboard_label_mcp_url">MCP URL</string>
     <string name="clipboard_label_bearer_token">Bearer Token</string>
-    <string name="clipboard_label_config">Open Minis config</string>
+    <string name="clipboard_label_config">MCP client config</string>
     <string name="clipboard_label_prompt">AI sort-key prompt</string>
     <string name="service_error_timeout">Background data sync quota reached; the service stopped automatically</string>
     <string name="service_error_start_failed">Unable to start MCP service</string>

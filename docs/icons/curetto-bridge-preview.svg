@@ -30,7 +30,7 @@
       d="M 35 50.5 A 10.5 10.5 0 1 0 35 71.5 A 10.5 10.5 0 1 0 35 50.5 Z
          M 35 56.2 A 4.8 4.8 0 1 1 35 65.8 A 4.8 4.8 0 1 1 35 56.2 Z" />
 
-    <!-- Right Node (Open Minis Agent Ring) -->
+    <!-- Right Node (MCP Client Agent Ring) -->
     <path fill="url(#bridgeFg)" fill-rule="evenodd"
       d="M 73 50.5 A 10.5 10.5 0 1 0 73 71.5 A 10.5 10.5 0 1 0 73 50.5 Z
          M 73 56.2 A 4.8 4.8 0 1 1 73 65.8 A 4.8 4.8 0 1 1 73 56.2 Z" />

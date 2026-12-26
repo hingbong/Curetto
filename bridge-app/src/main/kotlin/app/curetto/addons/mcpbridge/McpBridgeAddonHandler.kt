@@ -21,7 +21,7 @@ import app.curetto.addons.runtime.AddonRuntimeState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 
-/** Headless add-on handler for the local Open Minis MCP bridge. */
+/** Headless add-on handler for the local MCP bridge. */
 class McpBridgeAddonHandler : AddonHandler {
     override val addonId: String = ADDON_ID
     private val healthCacheLock = Any()

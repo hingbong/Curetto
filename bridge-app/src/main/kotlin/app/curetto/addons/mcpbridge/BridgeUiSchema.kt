@@ -64,7 +64,7 @@ internal object BridgeUiSchema {
             error = error,
             idleTimeoutMinutes = idleTimeoutMinutes
         )
-        val openMinisElements = buildOpenMinisElements(
+        val quickSetupElements = buildQuickSetupElements(
             strings = strings,
             port = port,
             token = token
@@ -124,8 +124,8 @@ internal object BridgeUiSchema {
                     elements = serviceElements
                 ),
                 AddonCardSection(
-                    title = strings.get(R.string.open_minis_title),
-                    elements = openMinisElements
+                    title = strings.get(R.string.quick_setup_title),
+                    elements = quickSetupElements
                 ),
                 logsCard,
                 footerLines
@@ -361,7 +361,7 @@ internal object BridgeUiSchema {
         )
     }
 
-    private fun buildOpenMinisElements(
+    private fun buildQuickSetupElements(
         strings: BridgeStringProvider,
         port: Int,
         token: String
@@ -372,7 +372,7 @@ internal object BridgeUiSchema {
             CopyableField(
                 label = strings.get(R.string.clipboard_label_mcp_url),
                 value = "http://127.0.0.1:$port/mcp",
-                copyLabel = strings.get(R.string.open_minis_copy_url),
+                copyLabel = strings.get(R.string.quick_setup_copy_url),
                 sensitive = false,
                 testTag = "bridge_copy_url_button"
             )
@@ -381,7 +381,7 @@ internal object BridgeUiSchema {
             CopyableField(
                 label = strings.get(R.string.clipboard_label_bearer_token),
                 value = token.ifEmpty { generatingLabel },
-                copyLabel = strings.get(R.string.open_minis_copy_token),
+                copyLabel = strings.get(R.string.quick_setup_copy_token),
                 sensitive = true,
                 enabled = tokenConfigured,
                 testTag = "bridge_copy_token_button"
@@ -391,11 +391,11 @@ internal object BridgeUiSchema {
             CopyableField(
                 label = strings.get(R.string.clipboard_label_config),
                 value = if (tokenConfigured) {
-                    buildOpenMinisConfig(port, token)
+                    buildMcpClientConfig(port, token)
                 } else {
                     generatingLabel
                 },
-                copyLabel = strings.get(R.string.open_minis_copy_config),
+                copyLabel = strings.get(R.string.quick_setup_copy_config),
                 sensitive = true,
                 enabled = tokenConfigured,
                 testTag = "bridge_copy_config_button"
@@ -403,11 +403,11 @@ internal object BridgeUiSchema {
         )
         add(
             ConfirmDialog(
-                triggerLabel = strings.get(R.string.open_minis_reset_token),
+                triggerLabel = strings.get(R.string.quick_setup_reset_token),
                 actionId = McpBridgeAddonHandler.ACTION_RESET_TOKEN,
                 title = strings.get(R.string.reset_token_confirm_title),
                 message = strings.get(R.string.reset_token_confirm_message),
-                confirmLabel = strings.get(R.string.open_minis_reset_token),
+                confirmLabel = strings.get(R.string.quick_setup_reset_token),
                 dismissLabel = strings.get(R.string.port_dialog_cancel),
                 destructive = true,
                 testTag = "bridge_reset_token_button"
@@ -415,7 +415,7 @@ internal object BridgeUiSchema {
         )
         add(
             ActionButton(
-                label = strings.get(R.string.open_minis_copy_prompt),
+                label = strings.get(R.string.quick_setup_copy_prompt),
                 effect = CopyToClipboard(
                     label = strings.get(R.string.clipboard_label_prompt),
                     text = buildSortKeyPrompt(),
@@ -427,7 +427,7 @@ internal object BridgeUiSchema {
         )
         add(
             Banner(
-                text = strings.get(R.string.open_minis_config_description),
+                text = strings.get(R.string.quick_setup_config_description),
                 tone = AddonTone.NEUTRAL
             )
         )

@@ -94,13 +94,13 @@ class BridgeUiSchemaTest {
         val urlField = copyFields.single { it.testTag == "bridge_copy_url_button" }
         assertEquals("http://127.0.0.1:38420/mcp", urlField.value)
         assertFalse(urlField.sensitive)
-        assertEquals(strings.get(R.string.open_minis_copy_url), urlField.copyLabel)
+        assertEquals(strings.get(R.string.quick_setup_copy_url), urlField.copyLabel)
         val tokenField = copyFields.single { it.testTag == "bridge_copy_token_button" }
         assertTrue(tokenField.sensitive)
         assertEquals("secret", tokenField.value)
         val configField = copyFields.single { it.testTag == "bridge_copy_config_button" }
         assertTrue(configField.sensitive)
-        assertEquals(buildOpenMinisConfig(38420, "secret"), configField.value)
+        assertEquals(buildMcpClientConfig(38420, "secret"), configField.value)
 
         val toggle = elements.filterIsInstance<ActionButton>()
             .single { it.testTag == "bridge_service_toggle_button" }
@@ -219,10 +219,10 @@ class BridgeUiSchemaTest {
     }
 
     @Test
-    fun buildOpenMinisConfigMatchesExpectedJson() {
+    fun buildMcpClientConfigMatchesExpectedJson() {
         val expected = """{"mcpServers":{"curetto":{"url":"http://127.0.0.1:38420/mcp",""" +
             """"headers":{"Authorization":"Bearer tok"}}}}"""
-        assertEquals(expected, buildOpenMinisConfig(38420, "tok"))
+        assertEquals(expected, buildMcpClientConfig(38420, "tok"))
     }
 
     private fun expand(element: AddonUiElement): List<AddonUiElement> = when (element) {

@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Curetto 扩展</string>
     <string name="addon_name">MCP 桥接</string>
-    <string name="addon_summary">本机 Open Minis MCP 排序键补全桥接</string>
+    <string name="addon_summary">本机 MCP 排序键补全桥接</string>
     <string name="notification_channel_name">MCP 服务</string>
     <string name="notification_channel_description">Curetto Bridge 本机 MCP 服务状态</string>
     <string name="notification_title">Curetto Bridge</string>
@@ -48,14 +48,14 @@
     <string name="port_dialog_error">端口需在 1024–65535 之间</string>
     <string name="port_dialog_save">保存</string>
     <string name="port_dialog_cancel">取消</string>
-    <string name="open_minis_title">Open Minis 极速配置</string>
+    <string name="quick_setup_title">极速配置</string>
     <string name="token_generating">生成中…</string>
-    <string name="open_minis_copy_url">复制 MCP 地址</string>
-    <string name="open_minis_copy_token">复制 Bearer Token</string>
-    <string name="open_minis_reset_token">重置 Token</string>
-    <string name="open_minis_copy_config">一键复制 Open Minis JSON 配置</string>
-    <string name="open_minis_copy_prompt">复制 AI 排序任务 Prompt</string>
-    <string name="open_minis_config_description">配置 JSON 含 mcpServers → curetto → url 与 Authorization Header，粘贴到 Open Minis 即可连接本机 127.0.0.1。</string>
+    <string name="quick_setup_copy_url">复制 MCP 地址</string>
+    <string name="quick_setup_copy_token">复制 Bearer Token</string>
+    <string name="quick_setup_reset_token">重置 Token</string>
+    <string name="quick_setup_copy_config">一键复制 MCP JSON 配置</string>
+    <string name="quick_setup_copy_prompt">复制 AI 排序任务 Prompt</string>
+    <string name="quick_setup_config_description">配置 JSON 含 mcpServers → curetto → url 与 Authorization Header，粘贴到 MCP 客户端即可连接本机 127.0.0.1。</string>
     <string name="token_reset_toast">Token 已重置，请重新启动服务</string>
     <string name="reset_token_confirm_title">重置 Bearer Token？</string>
     <string name="reset_token_confirm_message">正在运行的服务会停止，客户端需改用新 Token。</string>
@@ -67,7 +67,7 @@
     <string name="log_updated_count">更新 %1$d 首</string>
     <string name="clipboard_label_mcp_url">MCP 地址</string>
     <string name="clipboard_label_bearer_token">Bearer Token</string>
-    <string name="clipboard_label_config">Open Minis 配置</string>
+    <string name="clipboard_label_config">MCP 客户端配置</string>
     <string name="clipboard_label_prompt">AI 排序任务 Prompt</string>
     <string name="service_error_timeout">系统后台数据同步配额已达上限，服务已自动停止</string>
     <string name="service_error_start_failed">无法启动 MCP 服务</string>
