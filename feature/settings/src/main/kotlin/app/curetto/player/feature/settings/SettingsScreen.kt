@@ -35,6 +35,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.text.UiText
@@ -51,13 +53,18 @@ private val IMPORT_MIME_TYPES = arrayOf(
 
 /**
  * Settings destination: whitelist directories, filter rules with a live tester, the filtered
- * track audit entry, playback/theme preferences and backup export/import.
+ * track audit and add-on entries, playback/theme preferences and backup export/import.
  */
 @Composable
-fun SettingsScreen(onOpenFilterAudit: () -> Unit, modifier: Modifier = Modifier) {
+fun SettingsScreen(
+    onOpenFilterAudit: () -> Unit,
+    onOpenAddons: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val viewModel: SettingsViewModel = hiltViewModel()
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val rules by viewModel.rules.collectAsStateWithLifecycle()
+    val addons by viewModel.addons.collectAsStateWithLifecycle()
     val operationStatus by viewModel.operationStatus.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
     val importResult by viewModel.importResult.collectAsStateWithLifecycle()
@@ -72,6 +79,9 @@ fun SettingsScreen(onOpenFilterAudit: () -> Unit, modifier: Modifier = Modifier)
         viewModel.statusMessage.collect { message ->
             snackbarHostState.showSnackbar(message.resolve(context))
         }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.refreshAddons()
     }
 
     val directoryPicker = rememberLauncherForActivityResult(
@@ -156,8 +166,9 @@ fun SettingsScreen(onOpenFilterAudit: () -> Unit, modifier: Modifier = Modifier)
                     LibraryToolsSection(
                         pinyinFallbackForHan = preferences.pinyinFallbackForHan,
                         onPinyinFallbackForHanChange = viewModel::setPinyinFallbackForHan,
+                        addons = addons,
                         onOpenFilterAudit = onOpenFilterAudit,
-                        onOpenBridge = { openBridge(context) }
+                        onOpenAddons = onOpenAddons
                     )
                 }
                 item {
