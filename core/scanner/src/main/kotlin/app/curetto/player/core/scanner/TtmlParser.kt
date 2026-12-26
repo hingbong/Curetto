@@ -260,6 +260,22 @@ object TtmlParser {
 
     private fun selectTranslation(maps: List<LocalizedMap>): Map<String, String>? {
         if (maps.isEmpty()) return null
+        val locale = Locale.getDefault()
+        val deviceTag = normalizeLanguage(locale.toLanguageTag())
+        if (deviceTag.isNotEmpty() && deviceTag != "und") {
+            val exactMatch = maps.firstOrNull {
+                normalizeLanguage(it.language) == deviceTag
+            }
+            if (exactMatch != null) return exactMatch.texts
+        }
+        val language = locale.language.lowercase(Locale.ROOT)
+        if (language.isNotEmpty() && language != "und" && language != "zh") {
+            val languageMatch = maps.firstOrNull {
+                val tag = normalizeLanguage(it.language)
+                tag == language || tag.startsWith("$language-")
+            }
+            if (languageMatch != null) return languageMatch.texts
+        }
         var bestRank = Int.MAX_VALUE
         var bestMap: LocalizedMap? = null
         for (map in maps) {
@@ -270,19 +286,6 @@ object TtmlParser {
             }
         }
         if (bestMap != null) return bestMap.texts
-        val locale = Locale.getDefault()
-        val language = locale.language.lowercase(Locale.ROOT)
-        if (language.isNotEmpty() && language != "und") {
-            val country = locale.country.lowercase(Locale.ROOT)
-            val exactTag = if (country.isNotEmpty()) "$language-$country" else language
-            val exactMatch = maps.firstOrNull { normalizeLanguage(it.language) == exactTag }
-            if (exactMatch != null) return exactMatch.texts
-            val languageMatch = maps.firstOrNull {
-                val tag = normalizeLanguage(it.language)
-                tag == language || tag.startsWith("$language-")
-            }
-            if (languageMatch != null) return languageMatch.texts
-        }
         return maps.first().texts
     }
 

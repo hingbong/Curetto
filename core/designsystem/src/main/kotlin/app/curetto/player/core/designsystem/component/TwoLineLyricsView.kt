@@ -42,10 +42,11 @@ private val LYRIC_SLOT_GAP = 6.dp
  * The preview keeps a fixed footprint while the track plays. Each row is one line high and long
  * lines scroll horizontally via [MarqueeText] instead of wrapping; the next-line slot is always
  * reserved. When any line in the song has transliteration or translation, the matching slot is
- * reserved under both the active and the preview row so switching to a line such as an
- * instrumental marker does not make the cover or controls jump vertically. Slot heights are driven
- * by invisible placeholder text with the same styles, in primary, transliteration, translation
- * order, so they follow the platform's line-height rounding and font scaling exactly.
+ * reserved on the active row while the preview only reserves a translation slot, so switching to
+ * a line such as an instrumental marker does not make the cover or controls jump vertically. Slot
+ * heights are driven by invisible placeholder text with the same styles, in primary,
+ * transliteration, translation order, so they follow the platform's line-height rounding and font
+ * scaling exactly.
  */
 @Composable
 fun TwoLineLyricsView(
@@ -138,7 +139,7 @@ fun TwoLineLyricsView(
             transliterationStyle = transliterationStyle,
             translationStyle = translationStyle,
             highlighted = false,
-            reserveTransliteration = hasTransliteration,
+            reserveTransliteration = false,
             reserveTranslation = hasTranslations,
             enabled = next != null,
             onClick = { next?.let(onLineClick) },
@@ -209,7 +210,7 @@ private fun LyricLine(
                     color = primaryColor
                 )
             }
-            if (highlighted && reserveTransliteration && transliteration != null) {
+            if (reserveTransliteration && transliteration != null) {
                 Spacer(modifier = Modifier.height(LYRIC_TRANSLATION_SPACING))
                 MarqueeText(
                     text = transliteration,

@@ -98,8 +98,6 @@ object LrcParser {
             else -> value
         }
     }
-
-    internal fun looksLikeTransliteration(text: String): Boolean = isLatinDominant(text)
 }
 
 /**

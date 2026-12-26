@@ -267,10 +267,9 @@ private fun FullLyricLine(
         label = "lyricSecondaryColor"
     )
     val transliterationColor by animateColorAsState(
-        targetValue = if (isActive) {
-            scheme.onSurfaceVariant.copy(alpha = 0.72f)
-        } else {
-            scheme.onSurfaceVariant.copy(alpha = 0.38f)
+        targetValue = when {
+            !isTimed || isActive -> scheme.onSurfaceVariant.copy(alpha = 0.72f)
+            else -> scheme.onSurfaceVariant.copy(alpha = 0.38f)
         },
         animationSpec = tween(220),
         label = "lyricTransliterationColor"

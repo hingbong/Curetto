@@ -63,45 +63,51 @@ class TtmlParserTest {
 
     @Test
     fun parsesSampleWithTimingMetadataAndDeduplication() {
-        val lines = TtmlParser.parse(sampleTtml)
-        assertEquals(5, lines.size)
-        assertEquals(
-            listOf(0L, 2_500L, 57_690L, 65_000L, 70_000L),
-            lines.map { it.startTimeMs }
-        )
-        assertEquals(
-            listOf(2_500L, 7_000L, 63_350L, 68_000L, 72_000L),
-            lines.map { it.endTimeMs }
-        )
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.GERMAN)
+            val lines = TtmlParser.parse(sampleTtml)
+            assertEquals(5, lines.size)
+            assertEquals(
+                listOf(0L, 2_500L, 57_690L, 65_000L, 70_000L),
+                lines.map { it.startTimeMs }
+            )
+            assertEquals(
+                listOf(2_500L, 7_000L, 63_350L, 68_000L, 72_000L),
+                lines.map { it.endTimeMs }
+            )
 
-        val noteFirst = lines[0]
-        assertEquals("♪", noteFirst.primaryText)
-        assertNull(noteFirst.secondaryText)
-        assertNull(noteFirst.transliterationText)
+            val noteFirst = lines[0]
+            assertEquals("♪", noteFirst.primaryText)
+            assertNull(noteFirst.secondaryText)
+            assertNull(noteFirst.transliterationText)
 
-        val threeLayers = lines[1]
-        assertEquals("君のことが好きだ", threeLayers.primaryText)
-        assertEquals("我喜欢你", threeLayers.secondaryText)
-        assertEquals("kimi no koto ga suki da", threeLayers.transliterationText)
+            val threeLayers = lines[1]
+            assertEquals("君のことが好きだ", threeLayers.primaryText)
+            assertEquals("我喜欢你", threeLayers.secondaryText)
+            assertEquals("kimi no koto ga suki da", threeLayers.transliterationText)
 
-        val wordTimed = lines[2]
-        assertEquals("Hello & world <3", wordTimed.primaryText)
-        assertNull(wordTimed.secondaryText)
-        assertNull(wordTimed.transliterationText)
+            val wordTimed = lines[2]
+            assertEquals("Hello & world <3", wordTimed.primaryText)
+            assertNull(wordTimed.secondaryText)
+            assertNull(wordTimed.transliterationText)
 
-        val noteFourth = lines[3]
-        assertEquals("♪", noteFourth.primaryText)
-        assertNull(noteFourth.secondaryText)
-        assertNull(noteFourth.transliterationText)
-        assertEquals(65_000L, noteFourth.startTimeMs)
-        assertEquals(68_000L, noteFourth.endTimeMs)
+            val noteFourth = lines[3]
+            assertEquals("♪", noteFourth.primaryText)
+            assertNull(noteFourth.secondaryText)
+            assertNull(noteFourth.transliterationText)
+            assertEquals(65_000L, noteFourth.startTimeMs)
+            assertEquals(68_000L, noteFourth.endTimeMs)
 
-        val noteLast = lines[4]
-        assertEquals("♪", noteLast.primaryText)
-        assertNull(noteLast.secondaryText)
-        assertNull(noteLast.transliterationText)
-        assertEquals(70_000L, noteLast.startTimeMs)
-        assertEquals(72_000L, noteLast.endTimeMs)
+            val noteLast = lines[4]
+            assertEquals("♪", noteLast.primaryText)
+            assertNull(noteLast.secondaryText)
+            assertNull(noteLast.transliterationText)
+            assertEquals(70_000L, noteLast.startTimeMs)
+            assertEquals(72_000L, noteLast.endTimeMs)
+        } finally {
+            Locale.setDefault(previous)
+        }
     }
 
     @Test
@@ -149,14 +155,53 @@ class TtmlParserTest {
               </div></body>
             </tt>
         """.trimIndent()
-        val cnLines = TtmlParser.parse(preferredCn)
-        assertEquals("简体中国", cnLines.single().secondaryText)
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.GERMAN)
+            val cnLines = TtmlParser.parse(preferredCn)
+            assertEquals("简体中国", cnLines.single().secondaryText)
 
-        val scriptRegion = preferredCn
-            .replace("xml:lang=\"zh-CN\"", "xml:lang=\"zh-Hans-CN\"")
-            .replace("简体中国", "简体脚本")
-        val scriptRegionLines = TtmlParser.parse(scriptRegion)
-        assertEquals("简体脚本", scriptRegionLines.single().secondaryText)
+            val scriptRegion = preferredCn
+                .replace("xml:lang=\"zh-CN\"", "xml:lang=\"zh-Hans-CN\"")
+                .replace("简体中国", "简体脚本")
+            val scriptRegionLines = TtmlParser.parse(scriptRegion)
+            assertEquals("简体脚本", scriptRegionLines.single().secondaryText)
+        } finally {
+            Locale.setDefault(previous)
+        }
+    }
+
+    @Test
+    fun prefersDeviceLanguageOverChineseTranslation() {
+        val xml = """
+            <tt xmlns="http://www.w3.org/ns/ttml"
+                xmlns:itunes="http://music.apple.com/lyric-ttml-internal">
+              <head><metadata>
+                <itunes:translations>
+                  <itunes:translation xml:lang="zh-CN">
+                    <itunes:text for="L1">中文译文</itunes:text>
+                  </itunes:translation>
+                  <itunes:translation xml:lang="en-US">
+                    <itunes:text for="L1">English translation</itunes:text>
+                  </itunes:translation>
+                </itunes:translations>
+              </metadata></head>
+              <body><div>
+                <p begin="1.000" end="2.000" itunes:key="L1">日本語</p>
+              </div></body>
+            </tt>
+        """.trimIndent()
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.US)
+            assertEquals("English translation", TtmlParser.parse(xml).single().secondaryText)
+            Locale.setDefault(Locale.ENGLISH)
+            assertEquals("English translation", TtmlParser.parse(xml).single().secondaryText)
+            Locale.setDefault(Locale.GERMAN)
+            assertEquals("中文译文", TtmlParser.parse(xml).single().secondaryText)
+        } finally {
+            Locale.setDefault(previous)
+        }
     }
 
     @Test
