@@ -25,6 +25,7 @@
     <string name="notifications_granted_label">已授予通知权限</string>
     <string name="notification_permission_banner">尚未授予通知权限，允许后服务状态通知才能正常显示。</string>
     <string name="notification_permission_action">允许通知</string>
+    <string name="notification_settings_action">打开通知设置</string>
     <string name="quota_reset_action">恢复配额</string>
     <string name="quota_reset_title">配额已恢复</string>
     <string name="quota_reset_message">后台数据同步配额已刷新，可重新启动 MCP 服务。</string>
@@ -34,7 +35,6 @@
     <string name="service_title">MCP 服务</string>
     <string name="service_running">运行中 http://127.0.0.1:%1$d/mcp</string>
     <string name="service_stopped">已停止</string>
-    <string name="service_idle_countdown">空闲自动休眠倒计时：%1$s</string>
     <string name="service_start_failure">启动失败：%1$s</string>
     <string name="service_start_button">启动 MCP 服务</string>
     <string name="service_stop_button">停止</string>

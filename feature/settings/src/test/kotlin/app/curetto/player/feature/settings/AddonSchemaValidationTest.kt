@@ -39,6 +39,15 @@ class AddonSchemaValidationTest {
     }
 
     @Test
+    fun filterNumericInputKeepsSignOnlyWhenAllowed() {
+        assertEquals("123", filterNumericInput("1a2 3", allowNegative = false))
+        assertEquals("-123", filterNumericInput("-1a2 3", allowNegative = true))
+        assertEquals("123", filterNumericInput("-123", allowNegative = false))
+        assertEquals("-", filterNumericInput("-", allowNegative = true))
+        assertEquals("", filterNumericInput("-", allowNegative = false))
+    }
+
+    @Test
     fun isValidRegexChecksCompilation() {
         assertTrue(isValidRegex("^[a-z]+$"))
         assertTrue(isValidRegex("inst|karaoke"))

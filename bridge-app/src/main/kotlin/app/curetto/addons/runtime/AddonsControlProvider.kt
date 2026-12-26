@@ -10,8 +10,6 @@ import android.os.Bundle
 import android.os.Process
 import app.curetto.addon.api.AddonCodec
 import app.curetto.addon.api.AddonContract
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 
 /**
  * Signature-protected ContentProvider exposing every add-on hosted by this package to the
@@ -31,19 +29,12 @@ class AddonsControlProvider : ContentProvider() {
                 "Caller UID $callerUid is not signed with the Curetto certificate"
             )
         }
-        val preferences = AddonHostPreferences(appContext)
         val requestedLocale = extras?.getString(AddonContract.EXTRA_LOCALE_TAG)
             ?.takeIf { it.isNotBlank() }
         if (requestedLocale != null) {
-            runBlocking(Dispatchers.IO) {
-                if (preferences.currentHostLocaleTag() != requestedLocale) {
-                    preferences.setHostLocaleTag(requestedLocale)
-                }
-            }
+            AddonHostPreferences.updateHostLocaleTagAsync(appContext, requestedLocale)
         }
-        val effectiveLocaleTag = requestedLocale ?: runBlocking(Dispatchers.IO) {
-            preferences.currentHostLocaleTag()
-        }
+        val effectiveLocaleTag = requestedLocale ?: AddonHostPreferences.cachedHostLocaleTag()
         return when (method) {
             AddonContract.METHOD_LIST_ADDONS -> {
                 val descriptors = AddonRegistry.handlers.map { handler ->

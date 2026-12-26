@@ -8,8 +8,6 @@ import androidx.core.net.toUri
 import app.curetto.addons.R
 import app.curetto.addons.runtime.AddonHostPreferences
 import app.curetto.addons.runtime.AddonLocaleHelper
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 
 data class IpcPing(val ok: Boolean, val appVersion: String, val missingSortKeyCount: Int? = null)
 
@@ -36,7 +34,8 @@ interface SortKeyIpcGateway {
 }
 
 /** Client for the signature-protected Curetto sort-key ContentProvider. */
-class CurettoIpcClient(context: Context) : SortKeyIpcGateway {
+class CurettoIpcClient(context: Context, private val localeTag: String? = null) :
+    SortKeyIpcGateway {
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
 
@@ -119,10 +118,8 @@ class CurettoIpcClient(context: Context) : SortKeyIpcGateway {
         resolver.call(CONTENT_URI.toUri(), method, arg, extras)
 
     private fun localizedContext(): Context {
-        val localeTag = runBlocking(Dispatchers.IO) {
-            AddonHostPreferences(appContext).currentHostLocaleTag()
-        }
-        return AddonLocaleHelper.localizedContext(appContext, localeTag)
+        val effectiveLocaleTag = localeTag ?: AddonHostPreferences.cachedHostLocaleTag()
+        return AddonLocaleHelper.localizedContext(appContext, effectiveLocaleTag)
     }
 
     companion object {

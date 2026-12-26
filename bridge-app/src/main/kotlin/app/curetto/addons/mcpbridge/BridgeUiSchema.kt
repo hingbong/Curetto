@@ -16,6 +16,7 @@ import app.curetto.addon.api.FooterLines
 import app.curetto.addon.api.LaunchAddonPermissionActivity
 import app.curetto.addon.api.LogList
 import app.curetto.addon.api.OpenBatterySettings
+import app.curetto.addon.api.OpenNotificationSettings
 import app.curetto.addon.api.StartAddonForegroundService
 import app.curetto.addon.api.StatusRow
 import app.curetto.addon.api.TextInputDialog
@@ -38,7 +39,6 @@ internal object BridgeUiSchema {
         quotaExhausted: Boolean,
         isRunning: Boolean,
         port: Int,
-        remainingMs: Long,
         error: String?,
         idleTimeoutMinutes: Int,
         token: String,
@@ -61,7 +61,6 @@ internal object BridgeUiSchema {
             strings = strings,
             isRunning = isRunning,
             port = port,
-            remainingMs = remainingMs,
             error = error,
             idleTimeoutMinutes = idleTimeoutMinutes
         )
@@ -241,6 +240,14 @@ internal object BridgeUiSchema {
                     testTag = "bridge_notification_banner"
                 )
             )
+            add(
+                ActionButton(
+                    label = strings.get(R.string.notification_settings_action),
+                    effect = OpenNotificationSettings,
+                    primary = false,
+                    testTag = "bridge_notification_settings_button"
+                )
+            )
         }
         if (quotaExhausted) {
             add(
@@ -271,7 +278,6 @@ internal object BridgeUiSchema {
         strings: BridgeStringProvider,
         isRunning: Boolean,
         port: Int,
-        remainingMs: Long,
         error: String?,
         idleTimeoutMinutes: Int
     ): List<AddonUiElement> = buildList {
@@ -286,18 +292,6 @@ internal object BridgeUiSchema {
                 tone = if (isRunning) AddonTone.PRIMARY else AddonTone.NEUTRAL
             )
         )
-        if (isRunning) {
-            add(
-                StatusRow(
-                    label = "",
-                    value = strings.get(
-                        R.string.service_idle_countdown,
-                        formatCountdown(remainingMs)
-                    ),
-                    tone = AddonTone.NEUTRAL
-                )
-            )
-        }
         if (error != null) {
             add(
                 Banner(

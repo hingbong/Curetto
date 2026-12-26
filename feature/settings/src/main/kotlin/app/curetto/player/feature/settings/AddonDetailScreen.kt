@@ -47,6 +47,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,6 +73,7 @@ import app.curetto.addon.api.AddonCodec
 import app.curetto.addon.api.AddonContract
 import app.curetto.addon.api.AddonEffect
 import app.curetto.addon.api.AddonLogItem
+import app.curetto.addon.api.AddonStatus
 import app.curetto.addon.api.AddonTone
 import app.curetto.addon.api.AddonUiElement
 import app.curetto.addon.api.Banner
@@ -91,7 +93,6 @@ import app.curetto.addon.api.StatusRow
 import app.curetto.addon.api.TextInputDialog
 import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.theme.LocalMiniPlayerPadding
-import app.curetto.player.core.model.AddonStatus
 import app.curetto.player.core.model.InstalledAddon
 import java.time.Instant
 import java.time.ZoneId
@@ -99,6 +100,7 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
 private val LOG_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
+private const val SENSITIVE_PREVIEW_MAX_LINES = 3
 
 /** Generic host screen that renders one add-on's status and declarative UI schema. */
 @Composable
@@ -111,6 +113,7 @@ fun AddonDetailScreen(
     val viewModel: AddonDetailViewModel = hiltViewModel()
     val addon by viewModel.addon.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
+    val remainingMs by viewModel.remainingMs.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -176,7 +179,9 @@ fun AddonDetailScreen(
                 title = {
                     Text(
                         text = addon?.descriptor?.name?.takeIf { it.isNotBlank() }
-                            ?: stringResource(R.string.addon_detail_title)
+                            ?: stringResource(R.string.addon_detail_title),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 },
                 navigationIcon = {
@@ -227,19 +232,36 @@ fun AddonDetailScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     item {
-                        AddonHeader(addon = currentAddon, status = status)
+                        AddonHeader(
+                            addon = currentAddon,
+                            status = status,
+                            remainingMs = remainingMs
+                        )
                     }
                     if (currentAddon.isForceStopped || !currentAddon.isAvailable) {
                         item {
                             ForceStoppedWarning(
+                                permissionActivityClassName = currentAddon.descriptor
+                                    .permissionActivityClassName
+                                    ?.takeIf { it.isNotBlank() },
+                                onActivate = { className ->
+                                    onEffect(
+                                        LaunchAddonPermissionActivity(
+                                            activityClassName = className
+                                        )
+                                    )
+                                },
                                 onOpenAppDetails = { onEffect(OpenAppDetails) }
                             )
                         }
                     }
                     if (schema != null) {
-                        items(items = schema.sections) { element ->
+                        items(
+                            items = keyElements(schema.sections),
+                            key = { keyed -> keyed.stableKey }
+                        ) { keyed ->
                             RenderAddonElement(
-                                element = element,
+                                element = keyed.element,
                                 onAction = onAction,
                                 onEffect = onEffect,
                                 onCopy = onCopy
@@ -253,12 +275,17 @@ fun AddonDetailScreen(
 }
 
 @Composable
-private fun AddonHeader(addon: InstalledAddon, status: AddonStatus?) {
+private fun AddonHeader(addon: InstalledAddon, status: AddonStatus?, remainingMs: Long?) {
     val descriptor = addon.descriptor
     val statusText = status?.badgeText?.takeIf { it.isNotBlank() }
         ?: status?.statusLabel?.takeIf { it.isNotBlank() }
     val forceStopped = addon.isForceStopped || !addon.isAvailable
     val quotaExhausted = status?.quotaExhausted == true
+    val countdownText = if (status?.isRunning == true && remainingMs != null) {
+        stringResource(R.string.addon_auto_stop_countdown, formatCountdown(remainingMs))
+    } else {
+        null
+    }
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -284,9 +311,10 @@ private fun AddonHeader(addon: InstalledAddon, status: AddonStatus?) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (statusText != null || forceStopped || quotaExhausted) {
+            if (statusText != null || countdownText != null || forceStopped || quotaExhausted) {
                 HeaderBadges(
                     statusText = statusText,
+                    countdownText = countdownText,
                     forceStopped = forceStopped,
                     quotaExhausted = quotaExhausted
                 )
@@ -297,7 +325,12 @@ private fun AddonHeader(addon: InstalledAddon, status: AddonStatus?) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HeaderBadges(statusText: String?, forceStopped: Boolean, quotaExhausted: Boolean) {
+private fun HeaderBadges(
+    statusText: String?,
+    countdownText: String?,
+    forceStopped: Boolean,
+    quotaExhausted: Boolean
+) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -306,6 +339,13 @@ private fun HeaderBadges(statusText: String?, forceStopped: Boolean, quotaExhaus
             Text(
                 text = statusText,
                 style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        if (countdownText != null) {
+            Text(
+                text = countdownText,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.primary
             )
         }
@@ -327,7 +367,11 @@ private fun HeaderBadges(statusText: String?, forceStopped: Boolean, quotaExhaus
 }
 
 @Composable
-private fun ForceStoppedWarning(onOpenAppDetails: () -> Unit) {
+private fun ForceStoppedWarning(
+    permissionActivityClassName: String?,
+    onActivate: (String) -> Unit,
+    onOpenAppDetails: () -> Unit
+) {
     Surface(
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
@@ -344,8 +388,17 @@ private fun ForceStoppedWarning(onOpenAppDetails: () -> Unit) {
                 text = stringResource(R.string.addon_force_stopped_warning),
                 style = MaterialTheme.typography.bodySmall
             )
-            Button(onClick = onOpenAppDetails) {
-                Text(text = stringResource(R.string.addon_open_app_details))
+            if (permissionActivityClassName != null) {
+                Button(onClick = { onActivate(permissionActivityClassName) }) {
+                    Text(text = stringResource(R.string.addon_activate_addon))
+                }
+                OutlinedButton(onClick = onOpenAppDetails) {
+                    Text(text = stringResource(R.string.addon_open_app_details))
+                }
+            } else {
+                Button(onClick = onOpenAppDetails) {
+                    Text(text = stringResource(R.string.addon_open_app_details))
+                }
             }
         }
     }
@@ -399,13 +452,15 @@ private fun AddonCardSectionView(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            element.elements.forEach { child ->
-                RenderAddonElement(
-                    element = child,
-                    onAction = onAction,
-                    onEffect = onEffect,
-                    onCopy = onCopy
-                )
+            keyElements(element.elements).forEach { keyed ->
+                key(keyed.stableKey) {
+                    RenderAddonElement(
+                        element = keyed.element,
+                        onAction = onAction,
+                        onEffect = onEffect,
+                        onCopy = onCopy
+                    )
+                }
             }
         }
     }
@@ -576,6 +631,8 @@ private fun ChoiceChipsView(element: ChoiceChips, onAction: (String, String?) ->
 private fun TextInputDialogView(element: TextInputDialog, onAction: (String, String?) -> Unit) {
     var showDialog by rememberSaveable { mutableStateOf(false) }
     var input by rememberSaveable { mutableStateOf(element.initialValue) }
+    val minValue = element.minValue ?: Int.MIN_VALUE
+    val maxValue = element.maxValue ?: Int.MAX_VALUE
     OutlinedButton(
         onClick = {
             input = element.initialValue
@@ -589,8 +646,6 @@ private fun TextInputDialogView(element: TextInputDialog, onAction: (String, Str
         Text(text = element.triggerLabel)
     }
     if (showDialog) {
-        val minValue = element.minValue ?: Int.MIN_VALUE
-        val maxValue = element.maxValue ?: Int.MAX_VALUE
         val valid = if (element.numeric) {
             validateIntInRange(input, minValue, maxValue)
         } else {
@@ -613,7 +668,7 @@ private fun TextInputDialogView(element: TextInputDialog, onAction: (String, Str
                         value = input,
                         onValueChange = { value ->
                             input = if (element.numeric) {
-                                value.filter { char -> char.isDigit() }
+                                filterNumericInput(value, allowNegative = minValue < 0)
                             } else {
                                 value
                             }
@@ -622,7 +677,7 @@ private fun TextInputDialogView(element: TextInputDialog, onAction: (String, Str
                         singleLine = true,
                         isError = showError,
                         keyboardOptions = KeyboardOptions(
-                            keyboardType = if (element.numeric) {
+                            keyboardType = if (element.numeric && minValue >= 0) {
                                 KeyboardType.Number
                             } else {
                                 KeyboardType.Text
@@ -720,7 +775,17 @@ private fun CopyableFieldView(element: CopyableField, onCopy: (CopyableField) ->
             )
             Text(
                 text = element.value,
-                style = MaterialTheme.typography.bodySmall
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = if (element.sensitive) {
+                    SENSITIVE_PREVIEW_MAX_LINES
+                } else {
+                    Int.MAX_VALUE
+                },
+                overflow = if (element.sensitive) {
+                    TextOverflow.Ellipsis
+                } else {
+                    TextOverflow.Clip
+                }
             )
             OutlinedButton(
                 onClick = { onCopy(element) },
@@ -967,6 +1032,31 @@ internal fun copyToClipboard(context: Context, label: String, text: String, sens
 
 private fun Modifier.optionalTestTag(tag: String?): Modifier =
     if (tag == null) this else testTag(tag)
+
+private data class KeyedElement(val stableKey: String, val element: AddonUiElement)
+
+private fun keyElements(elements: List<AddonUiElement>): List<KeyedElement> {
+    val occurrences = HashMap<String, Int>()
+    return elements.map { element ->
+        val base = element.stableKeyBase()
+        val occurrence = occurrences.getOrDefault(base, 0)
+        occurrences[base] = occurrence + 1
+        KeyedElement(stableKey = "$base#$occurrence", element = element)
+    }
+}
+
+private fun AddonUiElement.stableKeyBase(): String = when (this) {
+    is AddonCardSection -> "card:${testTag ?: title}"
+    is StatusRow -> "status:${testTag ?: label}"
+    is Banner -> "banner:${testTag ?: actionId ?: tone.name}"
+    is ActionButton -> "button:${testTag ?: actionId ?: label}"
+    is ChoiceChips -> "chips:${testTag ?: actionId}"
+    is TextInputDialog -> "input:${testTag ?: actionId}"
+    is ConfirmDialog -> "confirm:${testTag ?: actionId}"
+    is CopyableField -> "copy:${testTag ?: label}"
+    is LogList -> "logs:${testTag ?: title.orEmpty()}"
+    is FooterLines -> "footer:${testTag ?: "lines"}"
+}
 
 private fun packageAndVersion(packageName: String, version: String): String =
     if (version.isBlank()) packageName else "$packageName · $version"

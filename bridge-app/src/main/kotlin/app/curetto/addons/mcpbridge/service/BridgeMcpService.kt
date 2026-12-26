@@ -40,7 +40,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
 data class BridgeServiceState(
@@ -88,7 +87,10 @@ class BridgeMcpService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var preferences: BridgePreferences
     private lateinit var ipcClient: CurettoIpcClient
+
+    @Volatile
     private var server: LoopbackHttpServer? = null
+
     private var startJob: Job? = null
     private var idleJob: Job? = null
     private var localeJob: Job? = null
@@ -98,18 +100,31 @@ class BridgeMcpService : Service() {
 
     @Volatile
     private var idleTimeoutMs = BridgePreferences.DEFAULT_IDLE_TIMEOUT_MINUTES * 60_000L
+
+    @Volatile
     private var activePort = BridgePreferences.DEFAULT_PORT
+
+    @Volatile
+    private var activeLocaleTag: String? = null
 
     override fun onCreate() {
         super.onCreate()
         preferences = BridgePreferences(applicationContext)
         ipcClient = CurettoIpcClient(applicationContext)
-        createNotificationChannel(this)
+        activeLocaleTag = AddonHostPreferences.cachedHostLocaleTag()
+        createNotificationChannel(this, activeLocaleTag)
         localeJob = serviceScope.launch {
             AddonHostPreferences(applicationContext).hostLocaleTag
                 .filterNotNull()
                 .distinctUntilChanged()
-                .collect { refreshLocalizedNotification() }
+                .collect { localeTag ->
+                    if (localeTag != AddonHostPreferences.cachedHostLocaleTag()) {
+                        return@collect
+                    }
+                    if (localeTag == activeLocaleTag) return@collect
+                    activeLocaleTag = localeTag
+                    refreshLocalizedNotification(localeTag)
+                }
         }
     }
 
@@ -121,15 +136,16 @@ class BridgeMcpService : Service() {
         val localeTag = intent?.getStringExtra(AddonContract.EXTRA_LOCALE_TAG)
             ?.takeIf { it.isNotBlank() }
         if (localeTag != null) {
-            runBlocking(Dispatchers.IO) {
-                AddonHostPreferences(applicationContext).setHostLocaleTag(localeTag)
+            AddonHostPreferences.updateHostLocaleTagAsync(applicationContext, localeTag)
+            if (activeLocaleTag != localeTag) {
+                activeLocaleTag = localeTag
+                createNotificationChannel(this, activeLocaleTag)
             }
-            createNotificationChannel(this)
         }
         ServiceCompat.startForeground(
             this,
             NOTIFICATION_ID,
-            buildNotification(activePort),
+            buildNotification(activePort, activeLocaleTag),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         )
         if (server == null && startJob?.isActive != true) {
@@ -166,7 +182,7 @@ class BridgeMcpService : Service() {
             markActivity()
             getSystemService(NotificationManager::class.java)?.notify(
                 NOTIFICATION_ID,
-                buildNotification(port)
+                buildNotification(port, activeLocaleTag)
             )
             idleJob?.cancel()
             idleJob = serviceScope.launch { monitorIdle() }
@@ -213,27 +229,23 @@ class BridgeMcpService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun localizedContext(): Context {
-        val localeTag = runBlocking(Dispatchers.IO) {
-            AddonHostPreferences(applicationContext).currentHostLocaleTag()
-        }
-        return AddonLocaleHelper.localizedContext(this, localeTag)
-    }
+    private fun localizedContext(localeTag: String? = activeLocaleTag): Context =
+        AddonLocaleHelper.localizedContext(this, localeTag)
 
-    private suspend fun refreshLocalizedNotification() {
+    private suspend fun refreshLocalizedNotification(localeTag: String?) {
         withContext(Dispatchers.IO) {
-            createNotificationChannel(this@BridgeMcpService)
+            createNotificationChannel(this@BridgeMcpService, localeTag)
             if (server != null) {
                 getSystemService(NotificationManager::class.java)?.notify(
                     NOTIFICATION_ID,
-                    buildNotification(activePort)
+                    buildNotification(activePort, localeTag)
                 )
             }
         }
     }
 
-    private fun buildNotification(port: Int): Notification {
-        val localized = localizedContext()
+    private fun buildNotification(port: Int, localeTag: String?): Notification {
+        val localized = localizedContext(localeTag)
         val stopIntent = Intent(this, BridgeMcpService::class.java).setAction(ACTION_STOP)
         val stopPendingIntent = PendingIntent.getService(
             this,
@@ -294,14 +306,16 @@ class BridgeMcpService : Service() {
 
         fun stop(context: Context) {
             context.stopService(Intent(context, BridgeMcpService::class.java))
+            BridgeRuntime.onStopped()
         }
 
-        fun createNotificationChannel(context: Context) {
+        fun createNotificationChannel(context: Context, localeTag: String? = null) {
             val manager = context.getSystemService(NotificationManager::class.java)
-            val localeTag = runBlocking(Dispatchers.IO) {
-                AddonHostPreferences(context.applicationContext).currentHostLocaleTag()
-            }
-            val localizedContext = AddonLocaleHelper.localizedContext(context, localeTag)
+            val effectiveLocaleTag = localeTag ?: AddonHostPreferences.cachedHostLocaleTag()
+            val localizedContext = AddonLocaleHelper.localizedContext(
+                context,
+                effectiveLocaleTag
+            )
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 localizedContext.getString(R.string.notification_channel_name),

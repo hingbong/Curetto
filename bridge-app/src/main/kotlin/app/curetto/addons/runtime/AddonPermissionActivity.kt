@@ -9,8 +9,6 @@ import android.os.Build
 import android.os.Bundle
 import app.curetto.addon.api.AddonContract
 import app.curetto.addons.R
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 
 /**
  * Transparent helper activity requested by the host to prompt for the notification permission
@@ -27,19 +25,12 @@ class AddonPermissionActivity : Activity() {
             false
         )
         resetQuota = intent.getBooleanExtra(AddonContract.EXTRA_RESET_QUOTA, false)
-        val preferences = AddonHostPreferences(applicationContext)
         val requestedLocale = intent.getStringExtra(AddonContract.EXTRA_LOCALE_TAG)
             ?.takeIf { it.isNotBlank() }
         if (requestedLocale != null) {
-            runBlocking(Dispatchers.IO) {
-                if (preferences.currentHostLocaleTag() != requestedLocale) {
-                    preferences.setHostLocaleTag(requestedLocale)
-                }
-            }
+            AddonHostPreferences.updateHostLocaleTagAsync(applicationContext, requestedLocale)
         }
-        val effectiveLocaleTag = requestedLocale ?: runBlocking(Dispatchers.IO) {
-            preferences.currentHostLocaleTag()
-        }
+        val effectiveLocaleTag = requestedLocale ?: AddonHostPreferences.cachedHostLocaleTag()
         localizedContext = AddonLocaleHelper.localizedContext(this, effectiveLocaleTag)
         val needsNotificationPermission = requestNotifications &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -72,14 +63,17 @@ class AddonPermissionActivity : Activity() {
             return
         }
         val context = localizedContext ?: this
-        AlertDialog.Builder(this)
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(context.getString(R.string.quota_reset_title))
             .setMessage(context.getString(R.string.quota_reset_message))
             .setPositiveButton(context.getString(R.string.quota_reset_confirm)) { _, _ ->
                 AddonRuntimeState.clearQuotaExhausted()
                 finish()
             }
-            .setOnCancelListener { finish() }
+            .setOnCancelListener {
+                AddonRuntimeState.clearQuotaExhausted()
+                finish()
+            }
             .show()
     }
 

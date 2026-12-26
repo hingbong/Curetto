@@ -24,6 +24,8 @@ import kotlinx.coroutines.runBlocking
 /** Headless add-on handler for the local Open Minis MCP bridge. */
 class McpBridgeAddonHandler : AddonHandler {
     override val addonId: String = ADDON_ID
+    private val healthCacheLock = Any()
+    private var cachedHealth: CachedHealth? = null
 
     override fun describe(context: Context, localeTag: String?): AddonDescriptor {
         val localizedContext = AddonLocaleHelper.localizedContext(context, localeTag)
@@ -41,14 +43,20 @@ class McpBridgeAddonHandler : AddonHandler {
 
     override fun status(context: Context, localeTag: String?): AddonStatus {
         val localizedContext = AddonLocaleHelper.localizedContext(context, localeTag)
-        val preferences = BridgePreferences(context)
-        val port = runBlocking(Dispatchers.IO) { preferences.currentPort() }
-        val token = runBlocking(Dispatchers.IO) { preferences.ensureBearerToken() }
-        val idleTimeout = runBlocking(Dispatchers.IO) {
-            preferences.currentIdleTimeoutMinutes()
+        val snapshot = runBlocking(Dispatchers.IO) {
+            val preferences = BridgePreferences(context)
+            StatusSnapshot(
+                port = preferences.currentPort(),
+                token = preferences.ensureBearerToken(),
+                idleTimeoutMinutes = preferences.currentIdleTimeoutMinutes(),
+                health = cachedOrFreshHealth(localizedContext, localeTag)
+            )
         }
+        val port = snapshot.port
+        val token = snapshot.token
+        val idleTimeout = snapshot.idleTimeoutMinutes
         val serviceState = BridgeRuntime.state.value
-        val health = runBlocking { checkHealth(localizedContext, localeTag) }
+        val health = snapshot.health
         val ignoringBattery = isIgnoringBatteryOptimizations(context)
         val notificationsGranted = hasNotificationPermission(context)
         val quotaExhausted = AddonRuntimeState.dataSyncQuotaExhausted.value
@@ -68,7 +76,6 @@ class McpBridgeAddonHandler : AddonHandler {
             quotaExhausted = quotaExhausted,
             isRunning = serviceState.isRunning,
             port = if (serviceState.isRunning) serviceState.port else port,
-            remainingMs = serviceState.remainingMs,
             error = serviceState.error,
             idleTimeoutMinutes = idleTimeout,
             token = token,
@@ -108,7 +115,10 @@ class McpBridgeAddonHandler : AddonHandler {
         val localizedContext = AddonLocaleHelper.localizedContext(context, localeTag)
         val value = AddonCodec.decodeSingleValueInput(input)
         return when (actionId) {
-            ACTION_REFRESH -> AddonActionResponse(success = true)
+            ACTION_REFRESH -> {
+                synchronized(healthCacheLock) { cachedHealth = null }
+                AddonActionResponse(success = true)
+            }
             ACTION_START -> AddonActionResponse(
                 success = true,
                 effects = listOf(StartAddonForegroundService(SERVICE_CLASS_NAME))
@@ -168,7 +178,43 @@ class McpBridgeAddonHandler : AddonHandler {
         BridgeMcpService.stop(context)
     }
 
+    private fun cachedOrFreshHealth(localizedContext: Context, localeTag: String?): BridgeHealth {
+        val now = SystemClock.elapsedRealtime()
+        synchronized(healthCacheLock) {
+            val cached = cachedHealth
+            if (cached != null &&
+                cached.localeTag == localeTag &&
+                now - cached.checkedAtMs in 0..HEALTH_CACHE_TTL_MS
+            ) {
+                return cached.health
+            }
+        }
+        val health = checkHealth(localizedContext, localeTag)
+        synchronized(healthCacheLock) {
+            cachedHealth = CachedHealth(
+                localeTag = localeTag,
+                health = health,
+                checkedAtMs = now
+            )
+        }
+        return health
+    }
+
+    private data class CachedHealth(
+        val localeTag: String?,
+        val health: BridgeHealth,
+        val checkedAtMs: Long
+    )
+
+    private data class StatusSnapshot(
+        val port: Int,
+        val token: String,
+        val idleTimeoutMinutes: Int,
+        val health: BridgeHealth
+    )
+
     companion object {
+        private const val HEALTH_CACHE_TTL_MS = 3_000L
         const val ADDON_ID = "mcp_bridge"
         const val SERVICE_CLASS_NAME = "app.curetto.addons.mcpbridge.service.BridgeMcpService"
         const val PERMISSION_ACTIVITY_CLASS_NAME =

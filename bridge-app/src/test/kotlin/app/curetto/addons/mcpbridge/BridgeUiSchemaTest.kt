@@ -13,6 +13,7 @@ import app.curetto.addon.api.FooterLines
 import app.curetto.addon.api.LaunchAddonPermissionActivity
 import app.curetto.addon.api.LogList
 import app.curetto.addon.api.OpenBatterySettings
+import app.curetto.addon.api.OpenNotificationSettings
 import app.curetto.addon.api.StartAddonForegroundService
 import app.curetto.addon.api.StatusRow
 import app.curetto.addon.api.TextInputDialog
@@ -37,7 +38,6 @@ class BridgeUiSchemaTest {
             quotaExhausted = true,
             isRunning = false,
             port = 38420,
-            remainingMs = 0L,
             error = null,
             idleTimeoutMinutes = 10,
             token = "secret",
@@ -144,6 +144,10 @@ class BridgeUiSchemaTest {
             ),
             notificationBanner.effect
         )
+        val notificationSettingsButton = elements.filterIsInstance<ActionButton>()
+            .single { it.testTag == "bridge_notification_settings_button" }
+        assertEquals(OpenNotificationSettings, notificationSettingsButton.effect)
+        assertFalse(notificationSettingsButton.primary)
 
         val logList = elements.filterIsInstance<LogList>()
             .single { it.testTag == "bridge_logs_list" }
@@ -171,7 +175,6 @@ class BridgeUiSchemaTest {
             quotaExhausted = false,
             isRunning = true,
             port = 40000,
-            remainingMs = 65_000L,
             error = null,
             idleTimeoutMinutes = 30,
             token = "secret",
@@ -200,11 +203,6 @@ class BridgeUiSchemaTest {
         val statusRows = elements.filterIsInstance<StatusRow>()
         assertTrue(
             statusRows.any { row ->
-                row.value == strings.get(R.string.service_idle_countdown, "01:05")
-            }
-        )
-        assertTrue(
-            statusRows.any { row ->
                 row.value == strings.get(R.string.notifications_granted_label)
             }
         )
@@ -225,13 +223,6 @@ class BridgeUiSchemaTest {
         val expected = """{"mcpServers":{"curetto":{"url":"http://127.0.0.1:38420/mcp",""" +
             """"headers":{"Authorization":"Bearer tok"}}}}"""
         assertEquals(expected, buildOpenMinisConfig(38420, "tok"))
-    }
-
-    @Test
-    fun formatsCountdownAsMinutesAndSeconds() {
-        assertEquals("01:05", formatCountdown(65_000L))
-        assertEquals("00:00", formatCountdown(0L))
-        assertEquals("00:00", formatCountdown(-1_000L))
     }
 
     private fun expand(element: AddonUiElement): List<AddonUiElement> = when (element) {

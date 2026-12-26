@@ -17,12 +17,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class MainActivity : AppCompatActivity() {
     private val openNowPlayingEvents = MutableStateFlow(0L)
     private val openAddonEvents = MutableStateFlow<OpenAddonEvent?>(null)
+    private var openNowPlayingToken = 0L
     private var openAddonToken = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        openNowPlayingToken = savedInstanceState?.getLong(KEY_OPEN_NOW_PLAYING_TOKEN, 0L) ?: 0L
+        openAddonToken = savedInstanceState?.getLong(KEY_OPEN_ADDON_TOKEN, 0L) ?: 0L
         consumeOpenNowPlayingIntent(intent)
         consumeOpenAddonIntent(intent)
 
@@ -41,12 +44,19 @@ class MainActivity : AppCompatActivity() {
         consumeOpenAddonIntent(intent)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putLong(KEY_OPEN_NOW_PLAYING_TOKEN, openNowPlayingToken)
+        outState.putLong(KEY_OPEN_ADDON_TOKEN, openAddonToken)
+    }
+
     private fun consumeOpenNowPlayingIntent(intent: Intent?) {
         if (intent == null) return
         if (!intent.getBooleanExtra(EXTRA_OPEN_NOW_PLAYING, false)) return
         // Consume the extra so a configuration change replaying this Intent does not re-trigger it.
         intent.removeExtra(EXTRA_OPEN_NOW_PLAYING)
-        openNowPlayingEvents.value = openNowPlayingEvents.value + 1L
+        openNowPlayingToken += 1L
+        openNowPlayingEvents.value = openNowPlayingToken
     }
 
     private fun consumeOpenAddonIntent(intent: Intent?) {
@@ -64,5 +74,10 @@ class MainActivity : AppCompatActivity() {
             packageName = packageName,
             addonId = addonId
         )
+    }
+
+    private companion object {
+        const val KEY_OPEN_NOW_PLAYING_TOKEN = "open_now_playing_token"
+        const val KEY_OPEN_ADDON_TOKEN = "open_addon_token"
     }
 }

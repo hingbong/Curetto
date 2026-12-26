@@ -12,6 +12,14 @@ internal fun validateIntInRange(input: String, min: Int, max: Int): Boolean {
 /** Returns whether [input] contains at least one non-whitespace character. */
 internal fun validateNonEmpty(input: String): Boolean = input.isNotBlank()
 
+/** Filters free-form text down to an optionally signed whole number. */
+internal fun filterNumericInput(value: String, allowNegative: Boolean): String {
+    val trimmed = value.trim()
+    val negative = allowNegative && trimmed.startsWith("-")
+    val digits = trimmed.filter { char -> char.isDigit() }
+    return if (negative) "-$digits" else digits
+}
+
 /** Returns whether [pattern] is a non-blank, compilable regular expression. */
 internal fun isValidRegex(pattern: String): Boolean {
     if (pattern.isBlank()) return false

@@ -13,43 +13,39 @@ import app.curetto.addons.runtime.AddonLocaleHelper
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Locale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-internal suspend fun checkHealth(context: Context, localeTag: String? = null): BridgeHealth =
-    withContext(Dispatchers.IO) {
-        val localizedContext = AddonLocaleHelper.localizedContext(context, localeTag)
-        if (!CurettoIpcClient.isTargetInstalled(context)) {
-            return@withContext BridgeHealth.Error(
+internal fun checkHealth(context: Context, localeTag: String? = null): BridgeHealth {
+    val localizedContext = AddonLocaleHelper.localizedContext(context, localeTag)
+    if (!CurettoIpcClient.isTargetInstalled(context)) {
+        return BridgeHealth.Error(
+            localizedContext.getString(
+                R.string.health_error_target_missing,
+                CurettoIpcClient.TARGET_PACKAGE
+            )
+        )
+    }
+    return CurettoIpcClient(context, localeTag).ping().fold(
+        onSuccess = { ping: IpcPing ->
+            if (ping.ok) {
+                BridgeHealth.Ok(ping.appVersion, ping.missingSortKeyCount)
+            } else {
+                BridgeHealth.Error(
+                    localizedContext.getString(R.string.health_error_not_ready)
+                )
+            }
+        },
+        onFailure = { error: Throwable ->
+            BridgeHealth.Error(
                 localizedContext.getString(
-                    R.string.health_error_target_missing,
-                    CurettoIpcClient.TARGET_PACKAGE
+                    R.string.health_error_signature,
+                    error.message ?: error.javaClass.simpleName
                 )
             )
         }
-        CurettoIpcClient(context).ping().fold(
-            onSuccess = { ping: IpcPing ->
-                if (ping.ok) {
-                    BridgeHealth.Ok(ping.appVersion, ping.missingSortKeyCount)
-                } else {
-                    BridgeHealth.Error(
-                        localizedContext.getString(R.string.health_error_not_ready)
-                    )
-                }
-            },
-            onFailure = { error: Throwable ->
-                BridgeHealth.Error(
-                    localizedContext.getString(
-                        R.string.health_error_signature,
-                        error.message ?: error.javaClass.simpleName
-                    )
-                )
-            }
-        )
-    }
+    )
+}
 
 internal fun buildOpenMinisConfig(port: Int, token: String): String = buildJsonObject {
     put(
@@ -95,13 +91,6 @@ internal fun hasNotificationPermission(context: Context): Boolean {
         context,
         Manifest.permission.POST_NOTIFICATIONS
     ) == PackageManager.PERMISSION_GRANTED
-}
-
-internal fun formatCountdown(remainingMs: Long): String {
-    val totalSeconds = (remainingMs / 1000L).coerceAtLeast(0L)
-    val minutes = totalSeconds / 60L
-    val seconds = totalSeconds % 60L
-    return String.format(Locale.ROOT, "%02d:%02d", minutes, seconds)
 }
 
 private val LOG_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")

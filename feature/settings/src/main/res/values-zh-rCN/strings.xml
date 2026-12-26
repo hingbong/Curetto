@@ -105,7 +105,9 @@
     <string name="addon_unavailable">该扩展不可用或版本不兼容</string>
     <string name="addon_badge_force_stopped">已强停</string>
     <string name="addon_badge_quota_exhausted">配额已用尽</string>
-    <string name="addon_force_stopped_warning">该扩展已被系统强制停止，请在应用详情中打开一次以恢复。</string>
+    <string name="addon_force_stopped_warning">该扩展已被系统强制停止，请唤醒一次以恢复运行。</string>
+    <string name="addon_activate_addon">唤醒扩展</string>
+    <string name="addon_auto_stop_countdown">空闲自动停止：%1$s</string>
     <string name="addon_open_app_details">打开应用详情</string>
     <string name="addon_copied">已复制%1$s</string>
     <string name="addon_action_failed">操作失败：%1$s</string>

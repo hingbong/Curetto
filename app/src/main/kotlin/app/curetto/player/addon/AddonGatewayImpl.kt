@@ -159,19 +159,26 @@ class AddonGatewayImpl @Inject constructor(
                     removeDescriptors(packageName)
                     continue
                 }
-                val forceStopped = readForceStopped(packageName)
-                if (forceStopped == null) {
+                val forceStoppedBeforeFetch = readForceStopped(packageName)
+                if (forceStoppedBeforeFetch == null) {
                     removeDescriptors(packageName)
                     continue
                 }
                 val descriptors = fetchDescriptors(endpoint.authority, localeTag)
                 if (descriptors == null) {
-                    if (forceStopped) {
+                    if (forceStoppedBeforeFetch) {
                         appendForceStoppedEntries(discovered, packageName)
                         activePackages += packageName
                     } else {
                         removeDescriptors(packageName)
                     }
+                    continue
+                }
+                // A successful provider call wakes the package, so re-read FLAG_STOPPED
+                // instead of trusting the stale snapshot taken before the IPC.
+                val forceStopped = readForceStopped(packageName)
+                if (forceStopped == null) {
+                    removeDescriptors(packageName)
                     continue
                 }
                 storeDescriptors(packageName, descriptors)

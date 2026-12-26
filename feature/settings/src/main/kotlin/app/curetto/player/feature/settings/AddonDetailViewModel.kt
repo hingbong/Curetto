@@ -5,11 +5,11 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.curetto.addon.api.AddonEffect
+import app.curetto.addon.api.AddonStatus
 import app.curetto.addon.api.ShowMessage
 import app.curetto.player.core.model.AddonGateway
 import app.curetto.player.core.model.AddonStartFailureReason
 import app.curetto.player.core.model.AddonStartResult
-import app.curetto.player.core.model.AddonStatus
 import app.curetto.player.core.model.InstalledAddon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -52,6 +52,7 @@ class AddonDetailViewModel @Inject constructor(private val addonGateway: AddonGa
     private var packageName: String? = null
     private var addonId: String? = null
     private var addonsJob: Job? = null
+    private var refreshJob: Job? = null
     private var tickerJob: Job? = null
     private var startServiceJob: Job? = null
     private var resumed: Boolean = false
@@ -62,6 +63,8 @@ class AddonDetailViewModel @Inject constructor(private val addonGateway: AddonGa
         this.packageName = packageName
         this.addonId = addonId
         addonsJob?.cancel()
+        refreshJob?.cancel()
+        refreshJob = null
         tickerJob?.cancel()
         tickerJob = null
         startServiceJob?.cancel()
@@ -98,7 +101,8 @@ class AddonDetailViewModel @Inject constructor(private val addonGateway: AddonGa
 
     fun refresh() {
         if (packageName == null || addonId == null) return
-        viewModelScope.launch {
+        if (refreshJob?.isActive == true) return
+        refreshJob = viewModelScope.launch {
             try {
                 addonGateway.refreshAddons()
             } catch (error: CancellationException) {
@@ -201,24 +205,38 @@ class AddonDetailViewModel @Inject constructor(private val addonGateway: AddonGa
         val pkg = packageName ?: return
         val id = addonId ?: return
         tickerJob = viewModelScope.launch {
+            var lastSyncElapsedMs = SystemClock.elapsedRealtime()
+            var zeroCountdownSynced = false
             while (isActive) {
                 val current = _status.value ?: break
-                _remainingMs.value = interpolatedRemainingMs(
+                val remainingMs = interpolatedRemainingMs(
                     countdownRemainingMs = current.countdownRemainingMs,
                     serverElapsedRealtimeMs = current.serverElapsedRealtimeMs,
                     nowElapsedRealtimeMs = SystemClock.elapsedRealtime()
                 )
+                _remainingMs.value = remainingMs
                 delay(TICKER_INTERVAL_MS)
+                if (!resumed) break
                 val latest = _status.value ?: break
-                if (!resumed || !latest.isRunning) break
+                if (!latest.isRunning) break
+                val now = SystemClock.elapsedRealtime()
+                val zeroReached = remainingMs == 0L && !zeroCountdownSynced
+                val periodicSync = now - lastSyncElapsedMs >= STATUS_SYNC_INTERVAL_MS
+                if (!zeroReached && !periodicSync) continue
+                if (zeroReached) zeroCountdownSynced = true
+                lastSyncElapsedMs = now
                 val updated = addonGateway.getStatus(pkg, id).getOrNull() ?: continue
                 _status.value = updated
-                _remainingMs.value = interpolatedRemainingMs(
+                val updatedRemainingMs = interpolatedRemainingMs(
                     countdownRemainingMs = updated.countdownRemainingMs,
                     serverElapsedRealtimeMs = updated.serverElapsedRealtimeMs,
                     nowElapsedRealtimeMs = SystemClock.elapsedRealtime()
                 )
+                _remainingMs.value = updatedRemainingMs
                 if (!updated.isRunning) break
+                if (updatedRemainingMs != null && updatedRemainingMs > 0L) {
+                    zeroCountdownSynced = false
+                }
             }
         }
     }
@@ -234,5 +252,6 @@ class AddonDetailViewModel @Inject constructor(private val addonGateway: AddonGa
 }
 
 private const val TICKER_INTERVAL_MS = 1_000L
+private const val STATUS_SYNC_INTERVAL_MS = 10_000L
 private const val SERVICE_START_POLL_MS = 500L
 private const val SERVICE_START_TIMEOUT_MS = 5_000L

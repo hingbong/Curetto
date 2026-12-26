@@ -227,7 +227,6 @@ fun CurettoNavRoot(
                 settingsBackStack.removeLastOrNull()
             }
             activeDestination = RootDestination.SETTINGS
-            settingsBackStack.openAddons()
             settingsBackStack.openAddonDetail(signal.packageName, signal.addonId)
         }
 
