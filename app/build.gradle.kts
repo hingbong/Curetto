@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.curetto.android.application)
+    alias(libs.plugins.curetto.android.compose)
     alias(libs.plugins.curetto.android.hilt)
     alias(libs.plugins.kotlin.serialization)
 }
@@ -104,6 +105,7 @@ androidComponents {
 
 dependencies {
     implementation(project(":core:model"))
+    implementation(project(":core:addon-api"))
     implementation(project(":core:database"))
     implementation(project(":core:datastore"))
     implementation(project(":core:scanner"))
