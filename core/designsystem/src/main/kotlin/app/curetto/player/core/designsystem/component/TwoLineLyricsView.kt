@@ -33,20 +33,28 @@ private val LYRIC_TRANSLATION_SPACING = 2.dp
 private val LYRIC_SLOT_GAP = 6.dp
 
 /**
- * Two centered lyric lines: the active line is highlighted and the following line is shown as a
- * faded preview. Tapping a line seeks to it via [onLineClick]. The active line renders its
- * [LrcLine.primaryText], optional [LrcLine.transliterationText] (pronunciation), and optional
- * [LrcLine.secondaryText] (translation) in that order. The preview renders only the next line's
- * primary text and translation, without transliteration, so the preview block stays compact.
+ * Two centered lyric lines: the active line is highlighted and, when [showNextLine] is true, the
+ * following line is shown as a faded preview. Tapping a line seeks to it via [onLineClick]. The
+ * active line renders its [LrcLine.primaryText], optional [LrcLine.transliterationText]
+ * (pronunciation), and optional [LrcLine.secondaryText] (translation) in that order. The preview
+ * renders only the next line's primary text, without transliteration or translation.
  *
- * The preview keeps a fixed footprint while the track plays. Each row is one line high and long
- * lines scroll horizontally via [MarqueeText] instead of wrapping; the next-line slot is always
- * reserved. When any line in the song has transliteration or translation, the matching slot is
- * reserved on the active row while the preview only reserves a translation slot, so switching to
- * a line such as an instrumental marker does not make the cover or controls jump vertically. Slot
- * heights are driven by invisible placeholder text with the same styles, in primary,
- * transliteration, translation order, so they follow the platform's line-height rounding and font
- * scaling exactly.
+ * The view keeps one fixed outer height across tracks and lyric shapes: empty lyrics, one-line
+ * LRC, two-line LRC, and three-line TTML all occupy the same frame, whether or not the song has
+ * transliteration or translation. The height comes from an invisible, semantics-free placeholder
+ * stack inside the frame that always reserves the active row's primary, transliteration, and
+ * translation slots plus, when [showNextLine] is true, the [LYRIC_SLOT_GAP] and the next row's
+ * primary slot. No dp height is hardcoded: slot heights come from placeholder text with the same
+ * styles, so they follow the platform's line-height rounding and font scale. Real content is
+ * centered vertically inside that fixed frame; the empty-state [emptyText] is centered in the
+ * same frame as well.
+ *
+ * [showNextLine] defaults to true for backward compatibility. When it is false, the next-line
+ * preview and its reserved slot are omitted, and the fixed height shrinks to the active row's
+ * three-layer footprint. Within one track, the active row still reserves transliteration or
+ * translation slots based on whether any line uses them, so switching to a line such as an
+ * instrumental marker does not shift the active row inside the frame. Each row is one line high
+ * and long lines scroll horizontally via [MarqueeText] instead of wrapping.
  */
 @Composable
 fun TwoLineLyricsView(
@@ -54,7 +62,8 @@ fun TwoLineLyricsView(
     currentTimeMs: Long,
     onLineClick: (LrcLine) -> Unit,
     modifier: Modifier = Modifier,
-    emptyText: String = stringResource(R.string.no_lyrics)
+    emptyText: String = stringResource(R.string.no_lyrics),
+    showNextLine: Boolean = true
 ) {
     val currentIndex = remember(lines, currentTimeMs) {
         if (lines.isEmpty()) {
@@ -74,21 +83,21 @@ fun TwoLineLyricsView(
     val nextStyle = MaterialTheme.typography.bodyMedium
     val transliterationStyle = MaterialTheme.typography.labelSmall
     val translationStyle = MaterialTheme.typography.bodySmall
-    if (currentIndex < 0) {
-        Box(
-            modifier = modifier.fillMaxWidth(),
-            contentAlignment = Alignment.Center
+    Box(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                LyricSlotSizer(
-                    style = activeStyle,
-                    transliterationStyle = null,
-                    translationStyle = null,
-                    modifier = Modifier.fillMaxWidth()
-                )
+            LyricSlotSizer(
+                style = activeStyle,
+                transliterationStyle = transliterationStyle,
+                translationStyle = translationStyle,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (showNextLine) {
                 Spacer(modifier = Modifier.height(LYRIC_SLOT_GAP))
                 LyricSlotSizer(
                     style = nextStyle,
@@ -97,6 +106,8 @@ fun TwoLineLyricsView(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
+        }
+        if (currentIndex < 0) {
             Text(
                 text = emptyText,
                 style = MaterialTheme.typography.bodyMedium,
@@ -106,45 +117,47 @@ fun TwoLineLyricsView(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth()
             )
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                val current = lines[currentIndex]
+                LyricLine(
+                    primaryText = current.primaryText,
+                    transliterationText = current.transliterationText,
+                    secondaryText = current.secondaryText,
+                    style = activeStyle,
+                    transliterationStyle = transliterationStyle,
+                    translationStyle = translationStyle,
+                    highlighted = true,
+                    reserveTransliteration = hasTransliteration,
+                    reserveTranslation = hasTranslations,
+                    enabled = true,
+                    onClick = { onLineClick(current) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (showNextLine) {
+                    Spacer(modifier = Modifier.height(LYRIC_SLOT_GAP))
+                    val next = lines.getOrNull(currentIndex + 1)
+                    LyricLine(
+                        primaryText = next?.primaryText,
+                        transliterationText = null,
+                        secondaryText = null,
+                        style = nextStyle,
+                        transliterationStyle = transliterationStyle,
+                        translationStyle = translationStyle,
+                        highlighted = false,
+                        reserveTransliteration = false,
+                        reserveTranslation = false,
+                        enabled = next != null,
+                        onClick = { next?.let(onLineClick) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
         }
-        return
-    }
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        val current = lines[currentIndex]
-        LyricLine(
-            primaryText = current.primaryText,
-            transliterationText = current.transliterationText,
-            secondaryText = current.secondaryText,
-            style = activeStyle,
-            transliterationStyle = transliterationStyle,
-            translationStyle = translationStyle,
-            highlighted = true,
-            reserveTransliteration = hasTransliteration,
-            reserveTranslation = hasTranslations,
-            enabled = true,
-            onClick = { onLineClick(current) },
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(modifier = Modifier.height(LYRIC_SLOT_GAP))
-        val next = lines.getOrNull(currentIndex + 1)
-        LyricLine(
-            primaryText = next?.primaryText,
-            transliterationText = null,
-            secondaryText = next?.secondaryText,
-            style = nextStyle,
-            transliterationStyle = transliterationStyle,
-            translationStyle = translationStyle,
-            highlighted = false,
-            reserveTransliteration = false,
-            reserveTranslation = hasTranslations,
-            enabled = next != null,
-            onClick = { next?.let(onLineClick) },
-            modifier = Modifier.fillMaxWidth()
-        )
     }
 }
 
