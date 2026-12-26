@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.curetto.player.core.designsystem.text.UiText
+import app.curetto.player.core.model.AddonGateway
 import app.curetto.player.core.model.AppBuildInfo
 import app.curetto.player.core.model.AppLanguage
 import app.curetto.player.core.model.AppLanguageGateway
@@ -13,6 +14,7 @@ import app.curetto.player.core.model.FilterRepository
 import app.curetto.player.core.model.FilterRule
 import app.curetto.player.core.model.GridDensity
 import app.curetto.player.core.model.ImportResult
+import app.curetto.player.core.model.InstalledAddon
 import app.curetto.player.core.model.LibraryRepository
 import app.curetto.player.core.model.PreferencesRepository
 import app.curetto.player.core.model.RuleMatchType
@@ -20,6 +22,7 @@ import app.curetto.player.core.model.RuleTargetField
 import app.curetto.player.core.model.UserPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -45,6 +48,7 @@ class SettingsViewModel @Inject constructor(
     private val backupRepository: BackupRepository,
     private val libraryRepository: LibraryRepository,
     private val appLanguageGateway: AppLanguageGateway,
+    private val addonGateway: AddonGateway,
     val buildInfo: AppBuildInfo
 ) : ViewModel() {
 
@@ -53,6 +57,8 @@ class SettingsViewModel @Inject constructor(
 
     val rules: StateFlow<List<FilterRule>> = filterRepository.observeRules()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val addons: StateFlow<List<InstalledAddon>> = addonGateway.addons
 
     private val _currentLanguage = MutableStateFlow(appLanguageGateway.currentLanguage())
     val currentLanguage: StateFlow<AppLanguage> = _currentLanguage.asStateFlow()
@@ -68,6 +74,18 @@ class SettingsViewModel @Inject constructor(
 
     private val _statusMessage = MutableSharedFlow<UiText>(extraBufferCapacity = 1)
     val statusMessage: SharedFlow<UiText> = _statusMessage.asSharedFlow()
+
+    fun refreshAddons() {
+        viewModelScope.launch {
+            try {
+                addonGateway.refreshAddons()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // Ignore transient refresh failures; the StateFlow keeps the last known list.
+            }
+        }
+    }
 
     fun setAppLanguage(language: AppLanguage) {
         appLanguageGateway.setLanguage(language)

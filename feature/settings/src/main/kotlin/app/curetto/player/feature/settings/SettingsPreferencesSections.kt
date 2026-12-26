@@ -1,7 +1,5 @@
 package app.curetto.player.feature.settings
 
-import android.content.Context
-import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +41,7 @@ import app.curetto.player.core.model.AppLanguage
 import app.curetto.player.core.model.ArtworkColorMode
 import app.curetto.player.core.model.GridDensity
 import app.curetto.player.core.model.ImportResult
+import app.curetto.player.core.model.InstalledAddon
 import app.curetto.player.core.model.UserPreferences
 
 @Composable
@@ -148,8 +147,9 @@ internal fun WhitelistSection(
 internal fun LibraryToolsSection(
     pinyinFallbackForHan: Boolean,
     onPinyinFallbackForHanChange: (Boolean) -> Unit,
+    addons: List<InstalledAddon>,
     onOpenFilterAudit: () -> Unit,
-    onOpenBridge: () -> Unit
+    onOpenAddons: () -> Unit
 ) {
     Column {
         SectionHeader(
@@ -168,13 +168,15 @@ internal fun LibraryToolsSection(
                     onClick = onOpenFilterAudit,
                     modifier = Modifier.testTag("settings_filter_audit_row")
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                SettingsNavigationRow(
-                    title = stringResource(R.string.bridge_entry_title),
-                    subtitle = stringResource(R.string.bridge_entry_subtitle),
-                    onClick = onOpenBridge,
-                    modifier = Modifier.testTag("settings_bridge_row")
-                )
+                if (addons.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsNavigationRow(
+                        title = stringResource(R.string.addons_title),
+                        subtitle = stringResource(R.string.addons_entry_subtitle),
+                        onClick = onOpenAddons,
+                        modifier = Modifier.testTag("settings_addons_row")
+                    )
+                }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(
                     modifier = Modifier
@@ -236,28 +238,6 @@ private fun SettingsNavigationRow(
         )
     }
 }
-
-internal fun openBridge(context: Context) {
-    val launchIntent = context.packageManager.getLaunchIntentForPackage(BRIDGE_PACKAGE)
-    if (launchIntent == null) {
-        Toast.makeText(
-            context,
-            context.getString(R.string.bridge_not_installed),
-            Toast.LENGTH_SHORT
-        ).show()
-        return
-    }
-    runCatching { context.startActivity(launchIntent) }
-        .onFailure {
-            Toast.makeText(
-                context,
-                context.getString(R.string.bridge_open_failed),
-                Toast.LENGTH_SHORT
-            ).show()
-        }
-}
-
-private const val BRIDGE_PACKAGE = "app.curetto.mcpbridge"
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
