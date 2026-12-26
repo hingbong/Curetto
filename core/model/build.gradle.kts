@@ -7,6 +7,7 @@ kotlin {
 }
 
 dependencies {
+    api(project(":core:addon-api"))
     api(libs.kotlinx.coroutines.core)
     api(libs.androidx.paging.common)
 

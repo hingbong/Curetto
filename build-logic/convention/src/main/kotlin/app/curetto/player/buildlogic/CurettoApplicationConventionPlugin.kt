@@ -14,7 +14,6 @@ class CurettoApplicationConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) {
         with(target) {
             plugins.apply("com.android.application")
-            plugins.apply("org.jetbrains.kotlin.plugin.compose")
 
             extensions.configure<ApplicationExtension> {
                 namespace = "app.curetto.player"
@@ -40,7 +39,6 @@ class CurettoApplicationConventionPlugin : Plugin<Project> {
 
                 buildFeatures {
                     buildConfig = true
-                    compose = true
                 }
 
                 packaging {
