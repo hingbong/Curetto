@@ -1,4 +1,4 @@
-package app.curetto.mcpbridge.data
+package app.curetto.addons.mcpbridge.data
 
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow

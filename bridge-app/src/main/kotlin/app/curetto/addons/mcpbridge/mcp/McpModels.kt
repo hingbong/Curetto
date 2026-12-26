@@ -1,4 +1,4 @@
-package app.curetto.mcpbridge.mcp
+package app.curetto.addons.mcpbridge.mcp
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement

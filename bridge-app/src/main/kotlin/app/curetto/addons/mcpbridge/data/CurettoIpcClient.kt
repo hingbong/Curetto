@@ -1,4 +1,4 @@
-package app.curetto.mcpbridge.data
+package app.curetto.addons.mcpbridge.data
 
 import android.content.Context
 import android.content.pm.PackageManager
@@ -6,7 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
-import app.curetto.mcpbridge.R
+import app.curetto.addons.R
 
 data class IpcPing(val ok: Boolean, val appVersion: String, val missingSortKeyCount: Int? = null)
 

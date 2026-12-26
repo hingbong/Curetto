@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">Curetto 扩展</string>
     <string name="notification_channel_name">MCP 服务</string>
     <string name="notification_channel_description">Curetto Bridge 本机 MCP 服务状态</string>
     <string name="notification_title">Curetto Bridge</string>

@@ -1,4 +1,4 @@
-package app.curetto.mcpbridge.mcp
+package app.curetto.addons.mcpbridge.mcp
 
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream

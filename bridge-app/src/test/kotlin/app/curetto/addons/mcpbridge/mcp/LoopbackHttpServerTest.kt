@@ -1,6 +1,6 @@
-package app.curetto.mcpbridge.mcp
+package app.curetto.addons.mcpbridge.mcp
 
-import app.curetto.mcpbridge.data.SortKeyIpcGateway
+import app.curetto.addons.mcpbridge.data.SortKeyIpcGateway
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket

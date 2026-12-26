@@ -1,4 +1,4 @@
-package app.curetto.mcpbridge.ui
+package app.curetto.addons.mcpbridge.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,11 +31,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.curetto.mcpbridge.BuildConfig
-import app.curetto.mcpbridge.R
-import app.curetto.mcpbridge.data.BridgeLogEntry
-import app.curetto.mcpbridge.data.BridgePreferences
-import app.curetto.mcpbridge.service.BridgeServiceState
+import app.curetto.addons.BuildConfig
+import app.curetto.addons.R
+import app.curetto.addons.mcpbridge.data.BridgeLogEntry
+import app.curetto.addons.mcpbridge.data.BridgePreferences
+import app.curetto.addons.mcpbridge.service.BridgeServiceState
 
 @Composable
 internal fun BuildInfoFooter() {

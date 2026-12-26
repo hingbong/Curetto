@@ -1,4 +1,4 @@
-package app.curetto.mcpbridge.data
+package app.curetto.addons.mcpbridge.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore

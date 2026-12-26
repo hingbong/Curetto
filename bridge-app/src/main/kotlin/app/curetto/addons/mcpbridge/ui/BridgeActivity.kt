@@ -1,4 +1,4 @@
-package app.curetto.mcpbridge.ui
+package app.curetto.addons.mcpbridge.ui
 
 import android.os.Build
 import android.os.Bundle

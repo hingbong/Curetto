@@ -1,4 +1,4 @@
-package app.curetto.mcpbridge.service
+package app.curetto.addons.mcpbridge.service
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -13,12 +13,12 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
-import app.curetto.mcpbridge.R
-import app.curetto.mcpbridge.data.BridgePreferences
-import app.curetto.mcpbridge.data.CurettoIpcClient
-import app.curetto.mcpbridge.mcp.LoopbackHttpServer
-import app.curetto.mcpbridge.mcp.McpDispatcher
-import app.curetto.mcpbridge.ui.BridgeActivity
+import app.curetto.addons.R
+import app.curetto.addons.mcpbridge.data.BridgePreferences
+import app.curetto.addons.mcpbridge.data.CurettoIpcClient
+import app.curetto.addons.mcpbridge.mcp.LoopbackHttpServer
+import app.curetto.addons.mcpbridge.mcp.McpDispatcher
+import app.curetto.addons.mcpbridge.ui.BridgeActivity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +42,7 @@ data class BridgeServiceState(
     val error: String? = null
 )
 
-/** Process-wide service state observed by [app.curetto.mcpbridge.ui.BridgeScreen]. */
+/** Process-wide service state observed by [app.curetto.addons.mcpbridge.ui.BridgeScreen]. */
 object BridgeRuntime {
     private val _state = MutableStateFlow(BridgeServiceState())
     val state: StateFlow<BridgeServiceState> = _state.asStateFlow()
@@ -230,7 +230,7 @@ class BridgeMcpService : Service() {
     }
 
     companion object {
-        const val ACTION_STOP = "app.curetto.mcpbridge.action.STOP"
+        const val ACTION_STOP = "app.curetto.addons.mcpbridge.action.STOP"
         private const val NOTIFICATION_ID = 38420
         private const val CHANNEL_ID = "curetto_bridge_mcp"
         private const val STOP_REQUEST_CODE = 1
