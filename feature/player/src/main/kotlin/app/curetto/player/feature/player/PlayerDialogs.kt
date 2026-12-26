@@ -49,6 +49,7 @@ import app.curetto.player.core.designsystem.format.formatArtistsLocalized
 import app.curetto.player.core.designsystem.format.formatAudioSpec
 import app.curetto.player.core.designsystem.format.formatDurationMs
 import app.curetto.player.core.designsystem.format.formatSampleRateKHz
+import app.curetto.player.core.model.LyricsSource
 import app.curetto.player.core.model.PlayOrderMode
 import app.curetto.player.core.model.SleepTimerState
 import app.curetto.player.core.model.TrackDetail
@@ -218,6 +219,26 @@ internal fun TrackDetailBottomSheet(detail: TrackDetail, onDismiss: () -> Unit) 
     val sortKey = track.sortKey?.takeIf { it.isNotBlank() }
     val artistSortKey = track.artistSortKey?.takeIf { it.isNotBlank() }
     val semanticKey = track.semanticKey.takeIf { it.isNotBlank() }
+    val lyricsInfo = detail.lyricsInfo
+    val embeddedFormat = embeddedLyricsFormatLabel(track.format)
+    val lyricsSourceValue = when (lyricsInfo.source) {
+        LyricsSource.EXTERNAL_LRC -> stringResource(R.string.track_detail_lyrics_external)
+        LyricsSource.EMBEDDED -> if (embeddedFormat != null) {
+            stringResource(R.string.track_detail_lyrics_embedded_format, embeddedFormat)
+        } else {
+            stringResource(R.string.track_detail_lyrics_embedded)
+        }
+        LyricsSource.NONE -> stringResource(R.string.track_detail_lyrics_none)
+    }
+    val lyricsHint = when {
+        lyricsInfo.source == LyricsSource.EXTERNAL_LRC && lyricsInfo.hasEmbeddedLyrics ->
+            stringResource(R.string.track_detail_lyrics_external_priority_hint)
+        lyricsInfo.source == LyricsSource.EMBEDDED && lyricsInfo.hasExternalLrc ->
+            stringResource(R.string.track_detail_lyrics_external_fallback_hint)
+        lyricsInfo.source == LyricsSource.NONE && lyricsInfo.hasExternalLrc ->
+            stringResource(R.string.track_detail_lyrics_external_unavailable_hint)
+        else -> null
+    }
     val rows = buildList {
         if (track.albumName.isNotBlank()) {
             add(
@@ -317,13 +338,8 @@ internal fun TrackDetailBottomSheet(detail: TrackDetail, onDismiss: () -> Unit) 
             TrackDetailItem(
                 "lyrics_source",
                 stringResource(R.string.track_detail_lyrics_source),
-                when {
-                    !detail.externalLrcUri.isNullOrBlank() ->
-                        stringResource(R.string.track_detail_lyrics_external)
-                    !detail.embeddedLyrics.isNullOrBlank() ->
-                        stringResource(R.string.track_detail_lyrics_embedded)
-                    else -> stringResource(R.string.track_detail_lyrics_none)
-                }
+                lyricsSourceValue,
+                hint = lyricsHint
             )
         )
         add(

@@ -40,7 +40,26 @@ data class TrackDetail(
     val sizeBytes: Long,
     val embeddedLyrics: String?,
     val externalLrcUri: String?,
-    val excludedByRuleId: Long?
+    val excludedByRuleId: Long?,
+    val lyricsInfo: LyricsInfo = LyricsInfo()
+)
+
+/** Where the lyrics displayed for a track come from. */
+enum class LyricsSource {
+    EXTERNAL_LRC,
+    EMBEDDED,
+    NONE
+}
+
+/**
+ * Effective lyrics source resolved with the same precedence used when loading lyrics.
+ * [hasExternalLrc] reports whether an external `.lrc` is bound; [hasEmbeddedLyrics] reports
+ * whether the embedded lyrics parse to at least one line.
+ */
+data class LyricsInfo(
+    val source: LyricsSource = LyricsSource.NONE,
+    val hasExternalLrc: Boolean = false,
+    val hasEmbeddedLyrics: Boolean = false
 )
 
 data class AlbumSummary(

@@ -46,10 +46,14 @@
     <string name="track_detail_bitrate_value">%1$d kbps</string>
     <string name="track_detail_file_size">File size</string>
     <string name="track_detail_path">Path</string>
-    <string name="track_detail_lyrics_source">Lyrics</string>
+    <string name="track_detail_lyrics_source">Lyrics source</string>
     <string name="track_detail_lyrics_external">External .lrc</string>
     <string name="track_detail_lyrics_embedded">Embedded</string>
+    <string name="track_detail_lyrics_embedded_format">Embedded (%1$s)</string>
     <string name="track_detail_lyrics_none">None</string>
+    <string name="track_detail_lyrics_external_priority_hint">Embedded lyrics also present; external .lrc takes priority</string>
+    <string name="track_detail_lyrics_external_fallback_hint">External .lrc unavailable; using embedded lyrics</string>
+    <string name="track_detail_lyrics_external_unavailable_hint">External .lrc unavailable</string>
     <string name="track_detail_fingerprint">Audio fingerprint</string>
     <string name="track_detail_sort_key">Title sort key</string>
     <string name="track_detail_artist_sort_key">Artist sort key</string>

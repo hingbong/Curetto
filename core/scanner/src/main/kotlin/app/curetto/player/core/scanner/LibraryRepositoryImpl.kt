@@ -468,7 +468,14 @@ class LibraryRepositoryImpl @Inject constructor(
     }.flowOn(Dispatchers.Default)
 
     override suspend fun getTrackDetail(fileId: Long): TrackDetail? = withContext(Dispatchers.IO) {
-        trackDao.getEntity(fileId)?.toDetail()
+        trackDao.getEntity(fileId)?.toDetail()?.let { detail ->
+            val resolved = LyricsResolver.resolve(
+                externalLrcUri = detail.externalLrcUri,
+                embeddedLyrics = detail.embeddedLyrics,
+                readExternalBytes = ::readExternalLyricsBytes
+            )
+            detail.copy(lyricsInfo = resolved.info)
+        }
     }
 
     /**
@@ -477,12 +484,11 @@ class LibraryRepositoryImpl @Inject constructor(
      */
     override suspend fun getTrackLyrics(fileId: Long): List<LrcLine> = withContext(Dispatchers.IO) {
         val entity = trackDao.getEntity(fileId) ?: return@withContext emptyList()
-        val external = entity.externalLrcUri?.let { readExternalLyricsBytes(it) }
-        if (external != null && external.isNotEmpty()) {
-            val parsed = LrcParser.parse(external)
-            if (parsed.isNotEmpty()) return@withContext parsed
-        }
-        entity.embeddedLyrics?.let { LrcParser.parse(it) }.orEmpty()
+        LyricsResolver.resolve(
+            externalLrcUri = entity.externalLrcUri,
+            embeddedLyrics = entity.embeddedLyrics,
+            readExternalBytes = ::readExternalLyricsBytes
+        ).lines
     }
 
     override suspend fun createPlaylist(name: String): Long = withContext(Dispatchers.IO) {

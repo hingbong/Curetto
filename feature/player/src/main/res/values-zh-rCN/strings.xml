@@ -49,7 +49,11 @@
     <string name="track_detail_lyrics_source">歌词来源</string>
     <string name="track_detail_lyrics_external">外挂 .lrc</string>
     <string name="track_detail_lyrics_embedded">内嵌歌词</string>
+    <string name="track_detail_lyrics_embedded_format">内嵌歌词（%1$s）</string>
     <string name="track_detail_lyrics_none">无</string>
+    <string name="track_detail_lyrics_external_priority_hint">同时含内嵌歌词，优先使用外挂 .lrc</string>
+    <string name="track_detail_lyrics_external_fallback_hint">外挂 .lrc 不可用，已使用内嵌歌词</string>
+    <string name="track_detail_lyrics_external_unavailable_hint">外挂 .lrc 不可用</string>
     <string name="track_detail_fingerprint">音频指纹</string>
     <string name="track_detail_sort_key">标题排序键</string>
     <string name="track_detail_artist_sort_key">艺人排序键</string>

@@ -5,6 +5,7 @@ import app.curetto.player.core.database.entity.PlayEventEntity
 import app.curetto.player.core.database.entity.TrackEntity
 import app.curetto.player.core.database.model.TrackSummaryProjection
 import app.curetto.player.core.model.FilterRule
+import app.curetto.player.core.model.LyricsInfo
 import app.curetto.player.core.model.PlayEndReason
 import app.curetto.player.core.model.PlayEventRecord
 import app.curetto.player.core.model.RuleMatchType
@@ -270,5 +271,6 @@ class MappersTest {
         assertEquals("[00:00.00]la", detail.embeddedLyrics)
         assertEquals("content://lrc/99", detail.externalLrcUri)
         assertEquals(5L, detail.excludedByRuleId)
+        assertEquals(LyricsInfo(), detail.lyricsInfo)
     }
 }
