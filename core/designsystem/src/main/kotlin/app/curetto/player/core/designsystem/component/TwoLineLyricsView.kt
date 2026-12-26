@@ -44,10 +44,11 @@ private val LYRIC_SLOT_GAP = 6.dp
  * transliteration or translation. The height comes from an invisible, semantics-free placeholder
  * stack inside the frame that always reserves the active row's primary, transliteration, and
  * translation slots plus, when [showNextLine] is true, the [LYRIC_SLOT_GAP] and the next row's
- * primary slot. No dp height is hardcoded: slot heights come from placeholder text with the same
- * styles, so they follow the platform's line-height rounding and font scale. Real content is
- * centered vertically inside that fixed frame; the empty-state [emptyText] is centered in the
- * same frame as well.
+ * primary slot. No dp height is hardcoded: each text line uses a slot fixed to its style's line
+ * height (via `fixedLineHeightSlot`), so the frame follows the platform's line-height rounding and
+ * font scale while staying stable across fallback-font metrics. Real content is centered
+ * vertically inside that fixed frame; the empty-state [emptyText] is centered in the same frame
+ * as well.
  *
  * [showNextLine] defaults to true for backward compatibility. When it is false, the next-line
  * preview and its reserved slot are omitted, and the fixed height shrinks to the active row's
@@ -268,7 +269,8 @@ private fun LyricSlotSizer(
             text = "A",
             style = style,
             maxLines = 1,
-            softWrap = false
+            softWrap = false,
+            modifier = Modifier.fixedLineHeightSlot(style)
         )
         if (transliterationStyle != null) {
             Spacer(modifier = Modifier.height(LYRIC_TRANSLATION_SPACING))
@@ -276,7 +278,8 @@ private fun LyricSlotSizer(
                 text = "A",
                 style = transliterationStyle,
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
+                modifier = Modifier.fixedLineHeightSlot(transliterationStyle)
             )
         }
         if (translationStyle != null) {
@@ -285,7 +288,8 @@ private fun LyricSlotSizer(
                 text = "A",
                 style = translationStyle,
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
+                modifier = Modifier.fixedLineHeightSlot(translationStyle)
             )
         }
     }

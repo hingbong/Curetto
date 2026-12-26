@@ -63,6 +63,7 @@ import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.component.HiResBadge
 import app.curetto.player.core.designsystem.component.MarqueeText
 import app.curetto.player.core.designsystem.component.TwoLineLyricsView
+import app.curetto.player.core.designsystem.component.fixedLineHeightSlot
 import app.curetto.player.core.designsystem.format.formatArtistsLocalized
 import app.curetto.player.core.designsystem.format.formatAudioSpec
 import app.curetto.player.core.designsystem.format.formatDurationMs
@@ -489,16 +490,21 @@ private fun NowPlayingTopBar(
     onOpenQueue: () -> Unit = {},
     onOpenSleepTimer: () -> Unit = {}
 ) {
+    val titleText = stringResource(R.string.now_playing_title)
+    val titleStyle = MaterialTheme.typography.titleMedium
+    val titleMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val topBarHeight = maxOf(
+        48.dp,
+        with(density) { titleStyle.lineHeight.toDp() }
+    ) + 4.dp
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
+            .height(topBarHeight)
             .padding(top = 4.dp)
             .then(topBarModifier)
     ) {
-        val titleText = stringResource(R.string.now_playing_title)
-        val titleStyle = MaterialTheme.typography.titleMedium
-        val titleMeasurer = rememberTextMeasurer()
-        val density = LocalDensity.current
         val leftActionWidth = 48.dp
         val rightActionWidth = if (showSecondaryActions) 192.dp else 96.dp
         val availableTitleWidth = (maxWidth - leftActionWidth - rightActionWidth)
@@ -544,6 +550,7 @@ private fun NowPlayingTopBar(
             modifier = Modifier
                 .align(Alignment.Center)
                 .padding(start = titleStartPadding, end = rightActionWidth)
+                .fixedLineHeightSlot(titleStyle)
         )
         // Detail sits to the left of the lyrics toggle so the toggle keeps the same top-end slot
         // in both the artwork layout and the expanded lyrics page.
@@ -917,8 +924,10 @@ private fun TrackMetadataAndControls(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = stringResource(R.string.queue_title, state.queue.size),
+                    style = typography.labelLarge,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fixedLineHeightSlot(typography.labelLarge)
                 )
             }
             TextButton(
@@ -942,8 +951,10 @@ private fun TrackMetadataAndControls(
                         )
                         else -> stringResource(R.string.sleep_timer_title)
                     },
+                    style = typography.labelLarge,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fixedLineHeightSlot(typography.labelLarge)
                 )
             }
         }

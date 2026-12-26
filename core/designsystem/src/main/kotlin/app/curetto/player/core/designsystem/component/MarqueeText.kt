@@ -12,6 +12,9 @@ import androidx.compose.ui.text.TextStyle
  * available width stays still; text that does not fit scrolls continuously instead of wrapping or
  * being cut to an ellipsis, so the surrounding controls keep their position.
  *
+ * The node always occupies the style's line height, so taller fallback-font metrics (for example
+ * CJK glyphs) never change the height of the slot between tracks.
+ *
  * The marquee measures its content with an unbounded width and then shrinks the node to the text
  * width, so this has to sit in a width-bounded container (a `weight(1f)` slot, a parent with
  * `fillMaxWidth()`, ...) and is centered by that parent's horizontal alignment. Do not pass
@@ -31,6 +34,8 @@ fun MarqueeText(
         color = color,
         maxLines = 1,
         softWrap = false,
-        modifier = modifier.basicMarquee(iterations = Int.MAX_VALUE)
+        modifier = modifier
+            .fixedLineHeightSlot(style)
+            .basicMarquee(iterations = Int.MAX_VALUE)
     )
 }

@@ -30,9 +30,11 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.curetto.player.core.designsystem.R as DesignR
+import app.curetto.player.core.designsystem.component.fixedLineHeightSlot
 import app.curetto.player.core.designsystem.format.formatDurationMs
 import app.curetto.player.core.model.PlayOrderMode
 
@@ -144,6 +146,7 @@ internal fun PlayOrderButton(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
+    val labelSmallStyle = MaterialTheme.typography.labelSmall
     val iconRes = when (mode) {
         PlayOrderMode.SEQUENTIAL -> DesignR.drawable.ic_shuffle
         PlayOrderMode.SHUFFLE -> DesignR.drawable.ic_shuffle_on
@@ -183,11 +186,14 @@ internal fun PlayOrderButton(
         if (badge != null) {
             Text(
                 text = badge,
-                style = MaterialTheme.typography.labelSmall,
+                style = labelSmallStyle,
                 color = scheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 2.dp)
+                    .fixedLineHeightSlot(labelSmallStyle)
             )
         }
     }
