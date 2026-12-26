@@ -46,11 +46,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -380,16 +384,41 @@ private fun NowPlayingTopBar(
     onOpenQueue: () -> Unit = {},
     onOpenSleepTimer: () -> Unit = {}
 ) {
-    Row(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 4.dp)
-            .then(topBarModifier),
-        verticalAlignment = Alignment.CenterVertically
+            .then(topBarModifier)
     ) {
+        val titleText = stringResource(R.string.now_playing_title)
+        val titleStyle = MaterialTheme.typography.titleMedium
+        val titleMeasurer = rememberTextMeasurer()
+        val density = LocalDensity.current
+        val leftActionWidth = 48.dp
+        val rightActionWidth = if (showSecondaryActions) 192.dp else 96.dp
+        val availableTitleWidth = (maxWidth - leftActionWidth - rightActionWidth)
+            .coerceAtLeast(0.dp)
+        val symmetricTitleWidth = (maxWidth - rightActionWidth * 2).coerceAtLeast(0.dp)
+        val measuredTitleWidth = titleMeasurer.measure(
+            text = AnnotatedString(titleText),
+            style = titleStyle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            constraints = Constraints(
+                maxWidth = with(density) { availableTitleWidth.roundToPx() }
+            )
+        ).size.width
+        // Keep the title screen-centered when it fits symmetrically; for longer localized titles
+        // fall back to the full gap between the collapse button and the trailing action buttons.
+        val fitsCentered = measuredTitleWidth <= with(density) {
+            symmetricTitleWidth.roundToPx()
+        }
+        val titleStartPadding = if (fitsCentered) rightActionWidth else leftActionWidth
         IconButton(
             onClick = onCollapse,
-            modifier = Modifier.testTag("player_collapse_button")
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .testTag("player_collapse_button")
         ) {
             Icon(
                 painter = painterResource(DesignR.drawable.ic_keyboard_arrow_down),
@@ -397,16 +426,21 @@ private fun NowPlayingTopBar(
             )
         }
         Text(
-            text = stringResource(R.string.now_playing_title),
-            style = MaterialTheme.typography.titleMedium,
+            text = titleText,
+            style = titleStyle,
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(start = titleStartPadding, end = rightActionWidth)
         )
         // Detail sits to the left of the lyrics toggle so the toggle keeps the same top-end slot
         // in both the artwork layout and the expanded lyrics page.
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.align(Alignment.CenterEnd),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             if (showSecondaryActions) {
                 IconButton(
                     onClick = onOpenQueue,
