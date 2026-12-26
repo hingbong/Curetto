@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,6 +67,11 @@ import app.curetto.player.core.model.PlaybackState
 import app.curetto.player.core.model.RepeatMode
 import app.curetto.player.core.model.TrackDetail
 import app.curetto.player.core.model.TrackSummary
+
+private val WIDE_ARTWORK_MAX_SIZE = 360.dp
+private val PORTRAIT_CHROME_HEIGHT = 520.dp
+private val PORTRAIT_ARTWORK_MIN_SIZE = 160.dp
+private val PORTRAIT_ARTWORK_MAX_SIZE = 312.dp
 
 /**
  * Full-screen now playing destination. It owns [NowPlayingViewModel] and only talks to
@@ -222,14 +228,14 @@ private fun NowPlayingContent(
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val isWideLayout = maxWidth >= 600.dp && track != null
+                    val isCompactLandscape = isWideLayout && maxHeight < 520.dp
                     val artworkMaxSize = if (isWideLayout) {
-                        360.dp
-                    } else if (maxHeight < 760.dp) {
-                        248.dp
-                    } else if (maxHeight < 840.dp) {
-                        276.dp
+                        WIDE_ARTWORK_MAX_SIZE
                     } else {
-                        312.dp
+                        (maxHeight - PORTRAIT_CHROME_HEIGHT).coerceIn(
+                            PORTRAIT_ARTWORK_MIN_SIZE,
+                            PORTRAIT_ARTWORK_MAX_SIZE
+                        )
                     }
                     if (isWideLayout) {
                         ExpandedNowPlayingLayout(
@@ -240,6 +246,7 @@ private fun NowPlayingContent(
                             shownPositionMs = shownPositionMs,
                             shownFraction = shownFraction,
                             artworkMaxSize = artworkMaxSize,
+                            compact = isCompactLandscape,
                             collapseDrag = collapseDrag,
                             onCollapse = onCollapse,
                             onExpandLyrics = { isLyricsExpanded = true },
@@ -366,7 +373,12 @@ private fun NowPlayingTopBar(
     topBarModifier: Modifier,
     onCollapse: () -> Unit,
     onExpandLyrics: () -> Unit,
-    onOpenTrackDetail: () -> Unit
+    onOpenTrackDetail: () -> Unit,
+    showSecondaryActions: Boolean = false,
+    queueCount: Int = 0,
+    sleepTimerActive: Boolean = false,
+    onOpenQueue: () -> Unit = {},
+    onOpenSleepTimer: () -> Unit = {}
 ) {
     Box(
         modifier = Modifier
@@ -393,7 +405,7 @@ private fun NowPlayingTopBar(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .align(Alignment.Center)
-                .padding(horizontal = 96.dp)
+                .padding(horizontal = if (showSecondaryActions) 192.dp else 96.dp)
         )
         // Detail sits to the left of the lyrics toggle so the toggle keeps the same top-end slot
         // in both the artwork layout and the expanded lyrics page.
@@ -401,6 +413,31 @@ private fun NowPlayingTopBar(
             modifier = Modifier.align(Alignment.CenterEnd),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (showSecondaryActions) {
+                IconButton(
+                    onClick = onOpenQueue,
+                    modifier = Modifier.testTag("player_queue_button")
+                ) {
+                    Icon(
+                        painter = painterResource(DesignR.drawable.ic_queue_music),
+                        contentDescription = stringResource(R.string.queue_title, queueCount)
+                    )
+                }
+                IconButton(
+                    onClick = onOpenSleepTimer,
+                    modifier = Modifier.testTag("player_sleep_timer_button")
+                ) {
+                    Icon(
+                        painter = painterResource(DesignR.drawable.ic_timer),
+                        contentDescription = stringResource(R.string.sleep_timer_title),
+                        tint = if (sleepTimerActive) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            LocalContentColor.current
+                        }
+                    )
+                }
+            }
             IconButton(
                 onClick = onOpenTrackDetail,
                 enabled = hasTrack,
@@ -434,6 +471,7 @@ private fun ExpandedNowPlayingLayout(
     shownPositionMs: Long,
     shownFraction: Float,
     artworkMaxSize: androidx.compose.ui.unit.Dp,
+    compact: Boolean,
     collapseDrag: CollapseDragState,
     onCollapse: () -> Unit,
     onExpandLyrics: () -> Unit,
@@ -459,14 +497,19 @@ private fun ExpandedNowPlayingLayout(
             topBarModifier = collapseDrag.topBarModifier,
             onCollapse = onCollapse,
             onExpandLyrics = onExpandLyrics,
-            onOpenTrackDetail = onOpenTrackDetail
+            onOpenTrackDetail = onOpenTrackDetail,
+            showSecondaryActions = compact,
+            queueCount = state.queue.size,
+            sleepTimerActive = state.sleepTimer.isActive,
+            onOpenQueue = onOpenQueue,
+            onOpenSleepTimer = onOpenSleepTimer
         )
         Row(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(28.dp),
+                .padding(vertical = if (compact) 4.dp else 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 20.dp else 28.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BoxWithConstraints(
@@ -489,8 +532,10 @@ private fun ExpandedNowPlayingLayout(
             Column(
                 modifier = Modifier
                     .weight(1f)
+                    .then(if (compact) Modifier.fillMaxHeight() else Modifier)
                     .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = if (compact) Arrangement.Center else Arrangement.Top
             ) {
                 TrackMetadataAndControls(
                     state = state,
@@ -510,7 +555,9 @@ private fun ExpandedNowPlayingLayout(
                     onCyclePlayOrderMode = onCyclePlayOrderMode,
                     onCycleRepeatMode = onCycleRepeatMode,
                     onOpenQueue = onOpenQueue,
-                    onOpenSleepTimer = onOpenSleepTimer
+                    onOpenSleepTimer = onOpenSleepTimer,
+                    compact = compact,
+                    showSecondaryActionsRow = !compact
                 )
             }
         }
@@ -536,27 +583,40 @@ private fun TrackMetadataAndControls(
     onCyclePlayOrderMode: () -> Unit,
     onCycleRepeatMode: () -> Unit,
     onOpenQueue: () -> Unit,
-    onOpenSleepTimer: () -> Unit
+    onOpenSleepTimer: () -> Unit,
+    compact: Boolean = false,
+    showSecondaryActionsRow: Boolean = true
 ) {
     val scheme = MaterialTheme.colorScheme
     MarqueeText(
         text = track.title,
-        style = MaterialTheme.typography.headlineSmall
+        style = if (compact) {
+            MaterialTheme.typography.titleLarge
+        } else {
+            MaterialTheme.typography.headlineSmall
+        }
     )
     MarqueeText(
         text = formatArtistsLocalized(track),
-        style = MaterialTheme.typography.titleMedium,
+        style = if (compact) {
+            MaterialTheme.typography.bodyMedium
+        } else {
+            MaterialTheme.typography.titleMedium
+        },
         color = scheme.primary,
-        modifier = Modifier.padding(top = 4.dp)
+        modifier = Modifier.padding(top = if (compact) 2.dp else 4.dp)
     )
     val audioSpec = formatAudioSpec(track)
     if (track.isHiRes || audioSpec.isNotEmpty()) {
         Row(
             modifier = Modifier
-                .padding(top = 6.dp)
+                .padding(top = if (compact) 2.dp else 6.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .clickable(onClick = onOpenTrackDetail)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(
+                    horizontal = if (compact) 6.dp else 8.dp,
+                    vertical = if (compact) 2.dp else 4.dp
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (track.isHiRes) {
@@ -575,20 +635,21 @@ private fun TrackMetadataAndControls(
         }
     }
 
-    Spacer(modifier = Modifier.height(10.dp))
+    Spacer(modifier = Modifier.height(if (compact) 4.dp else 10.dp))
     PlaybackProgressSection(
         durationMs = durationMs,
         shownPositionMs = shownPositionMs,
         shownFraction = shownFraction,
         isPlaying = state.isPlaying,
         onDragUpdate = onDragUpdate,
-        onSeekToFraction = onSeekToFraction
+        onSeekToFraction = onSeekToFraction,
+        compact = compact
     )
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp),
+            .padding(top = if (compact) 0.dp else 4.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -609,8 +670,8 @@ private fun TrackMetadataAndControls(
         PlayPauseButton(
             isPlaying = state.isPlaying,
             onClick = onTogglePlayPause,
-            size = 72.dp,
-            iconSize = 36.dp,
+            size = if (compact) 56.dp else 72.dp,
+            iconSize = if (compact) 30.dp else 36.dp,
             modifier = Modifier.testTag("player_play_pause_button")
         )
         IconButton(
@@ -649,71 +710,73 @@ private fun TrackMetadataAndControls(
         }
     }
 
-    Spacer(modifier = Modifier.height(8.dp))
+    Spacer(modifier = Modifier.height(if (compact) 4.dp else 8.dp))
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
+            .testTag("player_lyrics_card")
+            .padding(vertical = if (compact) 0.dp else 4.dp)
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onExpandLyrics)
+            .clickable(
+                onClickLabel = stringResource(R.string.lyrics_expand),
+                onClick = onExpandLyrics
+            )
             .background(scheme.surfaceContainerLow.copy(alpha = 0.6f))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(
+                horizontal = 12.dp,
+                vertical = if (compact) 6.dp else 8.dp
+            ),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         TwoLineLyricsView(
             lines = lyrics,
             currentTimeMs = shownPositionMs,
             onLineClick = { line -> onSeek(line.startTimeMs) },
-            modifier = Modifier.fillMaxWidth()
-        )
-        Text(
-            text = stringResource(R.string.lyrics_tap_to_expand),
-            style = MaterialTheme.typography.labelSmall,
-            color = scheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp)
+            modifier = Modifier.fillMaxWidth(),
+            showNextLine = !compact
         )
     }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        TextButton(
-            onClick = onOpenQueue,
-            modifier = Modifier.testTag("player_queue_button")
+    if (showSecondaryActionsRow) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                painter = painterResource(DesignR.drawable.ic_queue_music),
-                contentDescription = null
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(stringResource(R.string.queue_title, state.queue.size))
-        }
-        TextButton(
-            onClick = onOpenSleepTimer,
-            modifier = Modifier.testTag("player_sleep_timer_button")
-        ) {
-            Icon(
-                painter = painterResource(DesignR.drawable.ic_timer),
-                contentDescription = null
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = when {
-                    state.sleepTimer.stopAfterCurrentTrack ->
-                        stringResource(R.string.sleep_timer_stop_after_track)
-                    state.sleepTimer.isActive -> stringResource(
-                        R.string.sleep_timer_remaining,
-                        formatDurationMs(state.sleepTimer.remainingMs)
-                    )
-                    else -> stringResource(R.string.sleep_timer_title)
-                }
-            )
+            TextButton(
+                onClick = onOpenQueue,
+                modifier = Modifier.testTag("player_queue_button")
+            ) {
+                Icon(
+                    painter = painterResource(DesignR.drawable.ic_queue_music),
+                    contentDescription = null
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(stringResource(R.string.queue_title, state.queue.size))
+            }
+            TextButton(
+                onClick = onOpenSleepTimer,
+                modifier = Modifier.testTag("player_sleep_timer_button")
+            ) {
+                Icon(
+                    painter = painterResource(DesignR.drawable.ic_timer),
+                    contentDescription = null
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = when {
+                        state.sleepTimer.stopAfterCurrentTrack ->
+                            stringResource(R.string.sleep_timer_stop_after_track)
+                        state.sleepTimer.isActive -> stringResource(
+                            R.string.sleep_timer_remaining,
+                            formatDurationMs(state.sleepTimer.remainingMs)
+                        )
+                        else -> stringResource(R.string.sleep_timer_title)
+                    }
+                )
+            }
         }
     }
 }

@@ -4,7 +4,6 @@
     <string name="now_playing_empty">暂无正在播放的歌曲</string>
     <string name="player_collapse">收起播放页</string>
     <string name="lyrics_expand">展开歌词</string>
-    <string name="lyrics_tap_to_expand">点击展开歌词</string>
     <string name="lyrics_back_to_artwork">返回封面</string>
     <string name="lyrics_collapse">收起歌词</string>
     <string name="queue_title">播放队列 (%1$d)</string>

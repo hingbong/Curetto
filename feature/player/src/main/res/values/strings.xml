@@ -4,7 +4,6 @@
     <string name="now_playing_empty">No track playing</string>
     <string name="player_collapse">Collapse player</string>
     <string name="lyrics_expand">Expand lyrics</string>
-    <string name="lyrics_tap_to_expand">Tap to expand lyrics</string>
     <string name="lyrics_back_to_artwork">Back to artwork</string>
     <string name="lyrics_collapse">Collapse lyrics</string>
     <string name="queue_title">Queue (%1$d)</string>
