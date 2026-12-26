@@ -20,6 +20,7 @@ import app.curetto.addon.api.AddonStatus
 import app.curetto.player.core.model.AddonGateway
 import app.curetto.player.core.model.AddonStartFailureReason
 import app.curetto.player.core.model.AddonStartResult
+import app.curetto.player.core.model.AppLanguageGateway
 import app.curetto.player.core.model.InstalledAddon
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.Locale
@@ -45,11 +46,14 @@ import kotlinx.coroutines.withContext
 class AddonGatewayImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val signatureVerifier: AddonSignatureVerifier,
-    private val packageMonitor: AddonPackageMonitor
+    private val packageMonitor: AddonPackageMonitor,
+    private val appLanguageGateway: AppLanguageGateway
 ) : AddonGateway {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshMutex = Mutex()
-    private val lastKnownDescriptors = HashMap<String, List<AddonDescriptor>>()
+    private val discoveryPreferences =
+        context.getSharedPreferences(DISCOVERY_PREFERENCES_NAME, Context.MODE_PRIVATE)
+    private val lastKnownDescriptors = loadCachedDescriptors()
     private val _addons = MutableStateFlow<List<InstalledAddon>>(emptyList())
 
     override val addons: StateFlow<List<InstalledAddon>> = _addons.asStateFlow()
@@ -156,24 +160,25 @@ class AddonGatewayImpl @Inject constructor(
             activePackages += packageName
             try {
                 if (!signatureVerifier.isTrustedPackage(packageName)) {
-                    lastKnownDescriptors.remove(packageName)
+                    removeDescriptors(packageName)
                     continue
                 }
                 val forceStopped = readForceStopped(packageName)
                 if (forceStopped == null) {
-                    lastKnownDescriptors.remove(packageName)
+                    removeDescriptors(packageName)
                     continue
                 }
                 val descriptors = fetchDescriptors(endpoint.authority, localeTag)
                 if (descriptors == null) {
                     if (forceStopped) {
                         appendForceStoppedEntries(discovered, packageName)
+                        activePackages += packageName
                     } else {
-                        lastKnownDescriptors.remove(packageName)
+                        removeDescriptors(packageName)
                     }
                     continue
                 }
-                lastKnownDescriptors[packageName] = descriptors
+                storeDescriptors(packageName, descriptors)
                 for (descriptor in descriptors) {
                     val status = if (forceStopped) {
                         null
@@ -190,7 +195,22 @@ class AddonGatewayImpl @Inject constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                lastKnownDescriptors.remove(packageName)
+                removeDescriptors(packageName)
+            }
+        }
+        for (packageName in lastKnownDescriptors.keys.toList()) {
+            if (packageName in activePackages) continue
+            if (!signatureVerifier.isTrustedPackage(packageName)) {
+                removeDescriptors(packageName)
+                continue
+            }
+            when (readForceStopped(packageName)) {
+                true -> {
+                    appendForceStoppedEntries(discovered, packageName)
+                    activePackages += packageName
+                }
+                null -> removeDescriptors(packageName)
+                false -> removeDescriptors(packageName)
             }
         }
         lastKnownDescriptors.keys.retainAll(activePackages)
@@ -346,12 +366,40 @@ class AddonGatewayImpl @Inject constructor(
     private fun resolveLocaleTag(explicitLocaleTag: String?): String {
         val explicit = explicitLocaleTag?.takeIf { it.isNotBlank() }
         if (explicit != null) return explicit
+        val appLanguageTag = appLanguageGateway.currentLanguage().languageTag
+        if (!appLanguageTag.isNullOrBlank()) return appLanguageTag
         val locales = context.resources.configuration.locales
         if (locales != null && !locales.isEmpty) {
             val tag = locales[0]?.toLanguageTag()
             if (!tag.isNullOrBlank()) return tag
         }
         return Locale.getDefault().toLanguageTag()
+    }
+
+    private fun loadCachedDescriptors(): HashMap<String, List<AddonDescriptor>> {
+        val result = HashMap<String, List<AddonDescriptor>>()
+        for ((key, value) in discoveryPreferences.all) {
+            if (key.isBlank() || value !is String) continue
+            val descriptors = runCatching {
+                AddonCodec.decodeDescriptorList(value)
+            }.getOrNull() ?: continue
+            if (descriptors.isNotEmpty()) {
+                result[key] = descriptors
+            }
+        }
+        return result
+    }
+
+    private fun storeDescriptors(packageName: String, descriptors: List<AddonDescriptor>) {
+        lastKnownDescriptors[packageName] = descriptors
+        discoveryPreferences.edit()
+            .putString(packageName, AddonCodec.encodeDescriptorList(descriptors))
+            .apply()
+    }
+
+    private fun removeDescriptors(packageName: String) {
+        lastKnownDescriptors.remove(packageName)
+        discoveryPreferences.edit().remove(packageName).apply()
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
@@ -374,4 +422,8 @@ class AddonGatewayImpl @Inject constructor(
         val packageName: String,
         val authority: String
     )
+
+    private companion object {
+        const val DISCOVERY_PREFERENCES_NAME = "curetto_addon_discovery"
+    }
 }

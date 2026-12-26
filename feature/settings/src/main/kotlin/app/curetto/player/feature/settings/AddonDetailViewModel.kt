@@ -136,7 +136,7 @@ class AddonDetailViewModel @Inject constructor(
                     _events.emit(
                         AddonDetailEvent.Message(
                             messageRes = R.string.addon_action_failed,
-                            detail = error.message
+                            detail = error.message ?: error.javaClass.simpleName
                         )
                     )
                 }

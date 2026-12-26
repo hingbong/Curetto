@@ -35,6 +35,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -89,6 +91,7 @@ class BridgeMcpService : Service() {
     private var server: LoopbackHttpServer? = null
     private var startJob: Job? = null
     private var idleJob: Job? = null
+    private var localeJob: Job? = null
 
     @Volatile
     private var lastActivityElapsedMs = 0L
@@ -102,6 +105,12 @@ class BridgeMcpService : Service() {
         preferences = BridgePreferences(applicationContext)
         ipcClient = CurettoIpcClient(applicationContext)
         createNotificationChannel(this)
+        localeJob = serviceScope.launch {
+            AddonHostPreferences(applicationContext).hostLocaleTag
+                .filterNotNull()
+                .distinctUntilChanged()
+                .collect { refreshLocalizedNotification() }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -193,6 +202,7 @@ class BridgeMcpService : Service() {
     override fun onDestroy() {
         idleJob?.cancel()
         startJob?.cancel()
+        localeJob?.cancel()
         server?.stop()
         server = null
         serviceScope.cancel()
@@ -208,6 +218,18 @@ class BridgeMcpService : Service() {
             AddonHostPreferences(applicationContext).currentHostLocaleTag()
         }
         return AddonLocaleHelper.localizedContext(this, localeTag)
+    }
+
+    private suspend fun refreshLocalizedNotification() {
+        withContext(Dispatchers.IO) {
+            createNotificationChannel(this@BridgeMcpService)
+            if (server != null) {
+                getSystemService(NotificationManager::class.java)?.notify(
+                    NOTIFICATION_ID,
+                    buildNotification(activePort)
+                )
+            }
+        }
     }
 
     private fun buildNotification(port: Int): Notification {
