@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <permission
+        android:name="app.curetto.player.permission.ADDON_ACCESS"
+        android:protectionLevel="signature" />
+
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="app.curetto.player.permission.SORTKEY_BRIDGE" />
+    <uses-permission android:name="app.curetto.player.permission.ADDON_ACCESS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -20,29 +24,29 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.CurettoBridge">
-        <activity
-            android:name=".mcpbridge.ui.BridgeActivity"
+        <provider
+            android:name=".runtime.AddonsControlProvider"
+            android:authorities="app.curetto.addons.control"
             android:exported="true"
-            android:windowSoftInputMode="adjustResize">
+            android:permission="app.curetto.player.permission.ADDON_ACCESS">
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-
-                <category android:name="android.intent.category.LAUNCHER" />
+                <action android:name="app.curetto.player.action.ADDON" />
             </intent-filter>
-        </activity>
-
-        <service
-            android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
-            android:enabled="false"
-            android:exported="false">
-            <meta-data
-                android:name="autoStoreLocales"
-                android:value="true" />
-        </service>
+        </provider>
 
         <service
             android:name=".mcpbridge.service.BridgeMcpService"
-            android:exported="false"
+            android:exported="true"
+            android:permission="app.curetto.player.permission.ADDON_ACCESS"
             android:foregroundServiceType="dataSync" />
+
+        <activity
+            android:name=".runtime.AddonPermissionActivity"
+            android:exported="true"
+            android:permission="app.curetto.player.permission.ADDON_ACCESS"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
     </application>
 </manifest>

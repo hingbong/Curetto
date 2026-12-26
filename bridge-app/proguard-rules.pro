@@ -1,5 +1,7 @@
-# Keep the MCP JSON-RPC / tool schema models and their generated serializers.
+# Keep the shared add-on contract models, MCP schema models, and generated serializers.
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
+-keep class app.curetto.addon.api.** { *; }
+-keepclassmembers class app.curetto.addon.api.** { *; }
 -keep class app.curetto.addons.mcpbridge.mcp.McpModels* { *; }
 -keep class app.curetto.addons.mcpbridge.mcp.JsonRpc* { *; }
 -keep class app.curetto.addons.mcpbridge.mcp.Mcp* { *; }
