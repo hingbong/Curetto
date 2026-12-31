@@ -6,6 +6,7 @@ import app.curetto.player.core.model.StatsPeriod
 import app.curetto.player.core.model.TrackSummary
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -14,6 +15,24 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class StatsCalculatorFlowTest {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `rolling report expires without any database emission`() = runTest {
+        val week = 7L * 24 * 60 * 60 * 1000
+        val rows = listOf(buildEvent("a", 0L), buildEvent("b", 100L))
+        StatsCalculator.observe(
+            events = MutableStateFlow(rows),
+            currentTracks = MutableStateFlow(emptyList<TrackSummary>()),
+            period = StatsPeriod.Last7Days,
+            nowMs = { week + testScheduler.currentTime }
+        ).test {
+            assertEquals(2, awaitItem().totalValidPlays)
+            assertEquals(1, awaitItem().totalValidPlays)
+            assertEquals(0, awaitItem().totalValidPlays)
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
     @Test
     fun `observe recomputes when events or library tracks change`() = runTest {
         val events = MutableStateFlow<List<PlayEventRecord>>(emptyList())

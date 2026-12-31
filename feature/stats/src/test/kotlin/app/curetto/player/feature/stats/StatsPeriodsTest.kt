@@ -15,6 +15,14 @@ class StatsPeriodsTest {
     private val utc = ZoneId.of("UTC")
 
     @Test
+    fun selectedDayKeepsItsOriginalLabelWhenTravelling() {
+        val date = pickerDate(LocalDate.of(2026, 10, 4))
+        val period = customPeriodFromPickerSelection(date, date, ZoneId.of("Australia/Melbourne"))
+        assertEquals("2026.10.04", customRangeLabel(period, ZoneId.of("America/Los_Angeles")))
+        assertEquals(23L * 3_600_000L, period.endMs - period.startMs + 1L)
+    }
+
+    @Test
     fun customPeriodCoversInclusiveLocalDayBoundaries() {
         val startDate = LocalDate.of(2026, 3, 10)
         val endDate = LocalDate.of(2026, 3, 12)

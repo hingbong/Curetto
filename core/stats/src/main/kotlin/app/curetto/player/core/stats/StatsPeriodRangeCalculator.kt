@@ -16,6 +16,10 @@ data class StatsPeriodRange(val startMs: Long, val endMs: Long)
  */
 object StatsPeriodRangeCalculator {
     private const val MILLIS_PER_DAY = 24L * 60L * 60L * 1000L
+    private const val WEEK_MS = 7L * MILLIS_PER_DAY
+
+    internal fun firstExpiredMs(startedAtMs: Long): Long? =
+        if (startedAtMs >= Long.MAX_VALUE - WEEK_MS) null else startedAtMs + WEEK_MS + 1L
 
     fun rangeFor(
         period: StatsPeriod,
@@ -23,7 +27,7 @@ object StatsPeriodRangeCalculator {
         zoneId: ZoneId = ZoneId.systemDefault()
     ): StatsPeriodRange = when (period) {
         StatsPeriod.Last7Days -> StatsPeriodRange(
-            startMs = saturatedAdd(nowMs, -7L * MILLIS_PER_DAY),
+            startMs = saturatedAdd(nowMs, -WEEK_MS),
             endMs = saturatedAdd(nowMs, 1L)
         )
         StatsPeriod.ThisMonth -> {

@@ -33,7 +33,7 @@ internal fun customPeriodFromPickerSelection(
     val endDate = utcDateOf(lastUtc)
     val startMs = startDate.atStartOfDay(zoneId).toInstant().toEpochMilli()
     val nextDayStartMs = endDate.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
-    return StatsPeriod.Custom(startMs = startMs, endMs = nextDayStartMs - 1L)
+    return StatsPeriod.Custom(startMs, nextDayStartMs - 1L, selectionZone = zoneId)
 }
 
 private fun utcDateOf(utcMillis: Long): LocalDate =
@@ -61,12 +61,13 @@ internal fun customRangeLabel(
     period: StatsPeriod.Custom,
     zoneId: ZoneId = ZoneId.systemDefault()
 ): String {
+    val zone = period.selectionZone ?: zoneId
     val start = Instant.ofEpochMilli(period.startMs)
-        .atZone(zoneId)
+        .atZone(zone)
         .toLocalDate()
         .format(RANGE_DATE_FORMAT)
     val end = Instant.ofEpochMilli(period.endMs)
-        .atZone(zoneId)
+        .atZone(zone)
         .toLocalDate()
         .format(RANGE_DATE_FORMAT)
     return if (start == end) start else "$start - $end"

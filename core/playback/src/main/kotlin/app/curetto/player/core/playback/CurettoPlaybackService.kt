@@ -46,6 +46,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -108,13 +109,10 @@ class CurettoPlaybackService : MediaSessionService() {
     private var consecutivePlayerErrors = 0
     private val alarmManager: AlarmManager? by lazy { getSystemService(AlarmManager::class.java) }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val eventWriterScope = CoroutineScope(
-        SupervisorJob() + Dispatchers.IO.limitedParallelism(1)
-    )
+    private val eventWrites = Channel<PlayEventRecord>(Channel.UNLIMITED)
     private val statePersistenceScope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO.limitedParallelism(1)
     )
-    private val activeEventWrites = mutableSetOf<Job>()
     private var lastStatePersistJob: Job? = null
     private var playEventCheckpointJob: Job? = null
 
@@ -141,6 +139,7 @@ class CurettoPlaybackService : MediaSessionService() {
                 isManualSelection = manualSelection,
                 previousEndReason = endReasonForTransition(reason)
             )
+            if (exoPlayer.isPlaying) startPlayEventCheckpoints()
             persistServiceQueueState()
         }
 
@@ -161,12 +160,12 @@ class CurettoPlaybackService : MediaSessionService() {
                 if (durationMs > 0L) {
                     playEventTracker.onDurationResolved(durationMs)
                 }
+            }
+            playEventTracker.onPlayingChanged(isPlaying)
+            if (isPlaying) {
                 startPlayEventCheckpoints()
             } else {
                 stopPlayEventCheckpoints()
-            }
-            playEventTracker.onPlayingChanged(isPlaying)
-            if (!isPlaying) {
                 persistServiceQueueState()
             }
         }
@@ -177,6 +176,7 @@ class CurettoPlaybackService : MediaSessionService() {
                 val durationMs = exoPlayer.duration
                 if (durationMs > 0L) {
                     playEventTracker.onDurationResolved(durationMs)
+                    if (exoPlayer.isPlaying) startPlayEventCheckpoints()
                 }
             } else if (playbackState == Player.STATE_ENDED) {
                 playEventTracker.onPlaybackStopped(PlayEndReason.COMPLETED)
@@ -270,10 +270,17 @@ class CurettoPlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .experimentalSetDynamicSchedulingEnabled(true)
             .build()
+        CoroutineScope(Dispatchers.IO).launch {
+            drainPlayEvents(
+                eventWrites,
+                onFailure = { Log.w(TAG, "Unable to persist play event", it) },
+                write = statsRepository::recordPlayEvent
+            )
+        }
         playEventTracker = PlayEventTracker(
             elapsedRealtimeMs = { SystemClock.elapsedRealtime() },
             currentTimeMs = { System.currentTimeMillis() },
-            onRecord = { record -> writePlayEvent(record) }
+            onRecord = { record -> eventWrites.trySend(record) }
         )
         exoPlayer.addListener(playerListener)
         exoPlayer.addAnalyticsListener(analyticsListener)
@@ -322,7 +329,7 @@ class CurettoPlaybackService : MediaSessionService() {
         mediaSession = null
         artworkBitmapLoader.release()
         exoPlayer.release()
-        finishEventWrites()
+        eventWrites.close()
         finishStatePersistence()
         super.onDestroy()
     }
@@ -521,7 +528,7 @@ class CurettoPlaybackService : MediaSessionService() {
                     AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
                 }
             )
-            .setIsGaplessSupportRequired(true)
+            .setIsGaplessSupportRequired(enabled)
             .build()
         exoPlayer.setTrackSelectionParameters(
             exoPlayer.trackSelectionParameters.buildUpon()
@@ -557,29 +564,14 @@ class CurettoPlaybackService : MediaSessionService() {
         return provider
     }
 
-    private fun writePlayEvent(record: PlayEventRecord) {
-        val job = eventWriterScope.launch {
-            withContext(NonCancellable) {
-                try {
-                    statsRepository.recordPlayEvent(record)
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (error: Exception) {
-                    Log.w(TAG, "Unable to persist play event", error)
-                }
-            }
-        }
-        synchronized(activeEventWrites) { activeEventWrites.add(job) }
-        job.invokeOnCompletion {
-            synchronized(activeEventWrites) { activeEventWrites.remove(job) }
-        }
-    }
-
     private fun startPlayEventCheckpoints() {
-        if (playEventCheckpointJob?.isActive == true) return
+        stopPlayEventCheckpoints()
         playEventCheckpointJob = serviceScope.launch {
             while (true) {
-                delay(PLAY_EVENT_CHECKPOINT_INTERVAL_MS)
+                val waitMs = playEventTracker.nextCheckpointDelayMs(
+                    PLAY_EVENT_CHECKPOINT_INTERVAL_MS
+                ) ?: break
+                delay(waitMs)
                 playEventTracker.checkpointIfQualified()
             }
         }
@@ -617,18 +609,6 @@ class CurettoPlaybackService : MediaSessionService() {
             }
         }
         lastStatePersistJob = job
-    }
-
-    private fun finishEventWrites() {
-        val pending = synchronized(activeEventWrites) { activeEventWrites.toList() }
-        if (pending.isEmpty()) {
-            eventWriterScope.cancel()
-            return
-        }
-        eventWriterScope.launch {
-            pending.forEach { job -> job.join() }
-            eventWriterScope.cancel()
-        }
     }
 
     private fun finishStatePersistence() {

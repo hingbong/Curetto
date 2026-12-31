@@ -1,5 +1,7 @@
 package app.curetto.player.core.model
 
+import java.time.ZoneId
+
 /**
  * Artist name reported when a play event carries no usable artist credit. It is part of the
  * statistics contract rather than of the aggregation implementation, because presentation layers
@@ -42,7 +44,8 @@ sealed interface StatsPeriod {
 
     data object AllTime : StatsPeriod
 
-    data class Custom(val startMs: Long, val endMs: Long) : StatsPeriod
+    data class Custom(val startMs: Long, val endMs: Long, val selectionZone: ZoneId? = null) :
+        StatsPeriod
 }
 
 data class RankedTrackStat(

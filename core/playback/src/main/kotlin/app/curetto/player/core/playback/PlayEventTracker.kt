@@ -5,19 +5,26 @@ import app.curetto.player.core.model.PlayEventRecord
 import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.ReceiveChannel
 
-/**
- * State machine that turns player callbacks into at most one [PlayEventRecord] per playback
- * session.
- *
- * Listening time is measured exclusively with the monotonic [elapsedRealtimeMs] clock while the
- * player reports `isPlaying == true`. Pauses and buffering do not accrue time, and seeking never
- * adds the jumped-to position (or any extra time) to the session. A session ends when the track
- * changes, repeats, playback ends or stops, or the service is destroyed.
- *
- * This class deliberately has no Android dependencies. The service supplies [elapsedRealtimeMs],
- * [currentTimeMs] and [onRecord]; unit tests drive it with fake clocks.
- */
+internal suspend fun drainPlayEvents(
+    events: ReceiveChannel<PlayEventRecord>,
+    onFailure: (Exception) -> Unit,
+    write: suspend (PlayEventRecord) -> Unit
+) {
+    for (event in events) {
+        try {
+            write(event)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            onFailure(e)
+        }
+    }
+}
+
+/** Checkpoints and the final record share one UUID for each playback session. */
 class PlayEventTracker(
     private val elapsedRealtimeMs: () -> Long,
     private val currentTimeMs: () -> Long,
@@ -103,6 +110,18 @@ class PlayEventTracker(
                 checkpointIfQualified()
             }
         }
+    }
+
+    fun nextCheckpointDelayMs(intervalMs: Long): Long? {
+        val session = activeSession ?: return null
+        if (!playing) return null
+        flushListening()
+        val target = if (session.eventUuid == null) {
+            PlayValidity.thresholdMs(session.snapshot.durationMs)
+        } else {
+            session.lastCheckpointedListenedMs + intervalMs
+        }
+        return (target - session.listenedMs).coerceAtLeast(1L)
     }
 
     /**

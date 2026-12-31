@@ -9,6 +9,52 @@ import org.junit.Test
 
 class StatsCalculatorTest {
     @Test
+    fun `single track albums in different folders rank separately`() {
+        val keys = listOf("best of::Music/Ａ", "best of::Music/A")
+        val tracks = keys.mapIndexed { index, key ->
+            buildTrack(index.toLong(), albumKey = key, albumArtists = emptyList())
+        }
+        val report = StatsCalculator.calculate(
+            StatsPeriod.AllTime,
+            tracks.map { buildEvent(it.trackFingerprint) },
+            tracks,
+            0L
+        )
+        assertEquals(keys.toSet(), report.topAlbums.map { it.albumKey }.toSet())
+        assertTrue(report.topAlbums.all { it.validPlayCount == 1 })
+    }
+
+    @Test
+    fun `a slash in a tagged album artist does not split its album`() {
+        val tracks = listOf("AC/DC", "ac/dc").mapIndexed { index, credit ->
+            buildTrack(index.toLong(), albumKey = "best of::$credit", albumArtists = listOf(credit))
+        }
+        val report = StatsCalculator.calculate(
+            StatsPeriod.AllTime,
+            tracks.map { buildEvent(it.trackFingerprint) },
+            tracks,
+            0L
+        )
+        assertEquals(2, report.topAlbums.single().distinctTracksPlayed)
+    }
+
+    @Test
+    fun `offline albums keep known folders and fold artist names`() {
+        val folderKey = "best of::Music/Ａ"
+        val track = buildTrack(albumKey = folderKey, albumArtists = emptyList())
+        val events = listOf(
+            buildEvent("missing-1", albumKeySnapshot = "best of::AC/DC"),
+            buildEvent("missing-2", albumKeySnapshot = "best of::ac/dc"),
+            buildEvent("missing-3", albumKeySnapshot = folderKey),
+            buildEvent(track.trackFingerprint)
+        )
+        val report = StatsCalculator.calculate(StatsPeriod.AllTime, events, listOf(track), 0L)
+        assertEquals(2, report.topAlbums.size)
+        assertEquals(2, report.topAlbums.single { it.albumKey == folderKey }.distinctTracksPlayed)
+        assertTrue(report.topAlbums.all { it.validPlayCount == 2 })
+    }
+
+    @Test
     fun `invalid events are excluded from every metric`() {
         val events = listOf(
             buildEvent(

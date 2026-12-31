@@ -13,8 +13,12 @@ import java.text.Normalizer
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.abs
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.transformLatest
 
 /**
  * Pure aggregation of play events into a [RecapReport].
@@ -27,8 +31,7 @@ import kotlinx.coroutines.flow.combine
  * a multi-artist credit across every name would let a single group or duet play count for the
  * group and each of its members at once, crowding the ranking with the same songs.
  *
- * Album keys are normalized on read for aggregation (trim, NFKC, lowercase, collapsed whitespace)
- * so casing or whitespace variations unify without mutating historical `albumKeySnapshot` rows.
+ * Folder names can differ by case or character width on the same device.
  */
 object StatsCalculator {
     const val NO_PEAK_HOUR_LABEL: String = "—"
@@ -55,14 +58,40 @@ object StatsCalculator {
         topTracksLimit: Int = TOP_TRACKS_LIMIT,
         topArtistsLimit: Int = TOP_ARTISTS_LIMIT,
         topAlbumsLimit: Int = TOP_ALBUMS_LIMIT
-    ): RecapReport {
-        // Both whole-library indexes are built once per calculation and dropped with it. They used
-        // to live in a process-wide single-entry memo, which pinned the latest List<TrackSummary>
-        // for the lifetime of the process; a caller that emitted only new events kept re-deriving
-        // the same indexes, which a per-calculation build also does, without the retained list.
-        val resolution = TrackResolution(currentTracks)
-        val libraryAlbumTrackCounts = libraryAlbumTrackCounts(currentTracks)
+    ): RecapReport = aggregate(
+        period,
+        events,
+        LibraryIndex(currentTracks),
+        generatedAtMs,
+        topTracksLimit,
+        topArtistsLimit,
+        topAlbumsLimit
+    )
 
+    private class LibraryIndex(tracks: List<TrackSummary>) {
+        val resolution = TrackResolution(tracks)
+        val albumCounts = libraryAlbumTrackCounts(tracks)
+        val folderAlbumKeys = buildSet {
+            for (track in tracks) {
+                if (isFolderAlbum(track)) add(track.albumKey)
+            }
+            for (track in tracks) {
+                if (!isFolderAlbum(track)) remove(track.albumKey)
+            }
+        }
+    }
+
+    private fun aggregate(
+        period: StatsPeriod,
+        events: List<PlayEventRecord>,
+        library: LibraryIndex,
+        generatedAtMs: Long,
+        topTracksLimit: Int = TOP_TRACKS_LIMIT,
+        topArtistsLimit: Int = TOP_ARTISTS_LIMIT,
+        topAlbumsLimit: Int = TOP_ALBUMS_LIMIT
+    ): RecapReport {
+        val resolution = library.resolution
+        val libraryAlbumTrackCounts = library.albumCounts
         var totalValidPlays = 0
         var hiResPlayCount = 0
         var totalListenedMs = 0L
@@ -106,7 +135,8 @@ object StatsCalculator {
                 resolved,
                 artworkUri,
                 uniqueTrackKey,
-                listenedMs
+                listenedMs,
+                library.folderAlbumKeys
             )
         }
 
@@ -133,27 +163,36 @@ object StatsCalculator {
      * Cold flow that recomputes the report whenever either query emits. [nowMs] supplies the
      * report timestamp and [zoneIdProvider] resolves the active timezone on each recomputation.
      */
+    @OptIn(ExperimentalCoroutinesApi::class)
     internal fun observe(
         events: Flow<List<PlayEventRecord>>,
         currentTracks: Flow<List<TrackSummary>>,
         period: StatsPeriod,
         nowMs: () -> Long = { System.currentTimeMillis() },
         zoneIdProvider: () -> ZoneId
-    ): Flow<RecapReport> = combine(events, currentTracks) { eventList, trackList ->
-        val now = nowMs()
-        val zoneId = zoneIdProvider()
-        val scopedEvents = when (period) {
-            StatsPeriod.Last7Days,
-            StatsPeriod.ThisMonth,
-            StatsPeriod.ThisYear -> {
-                val liveRange = StatsPeriodRangeCalculator.rangeFor(period, now, zoneId)
-                eventList.filter {
-                    it.startedAtMs >= liveRange.startMs && it.startedAtMs < liveRange.endMs
-                }
+    ): Flow<RecapReport> = combine(
+        events,
+        currentTracks.map { LibraryIndex(it) }
+    ) { rows, library -> rows to library }.transformLatest { (rows, library) ->
+        while (true) {
+            val now = nowMs()
+            val zone = zoneIdProvider()
+            val range = StatsPeriodRangeCalculator.rangeFor(period, now, zone)
+            val scoped = when (period) {
+                StatsPeriod.AllTime, is StatsPeriod.Custom -> rows
+                else -> rows.filter { it.startedAtMs in range.startMs until range.endMs }
             }
-            else -> eventList
+            emit(aggregate(period, scoped, library, now))
+            if (period != StatsPeriod.Last7Days) break
+            val expiry = scoped.minOfOrNull { it.startedAtMs }?.let {
+                StatsPeriodRangeCalculator.firstExpiredMs(it)
+            }
+            // A clock correction can put a recorded play in the future.
+            val arrival = rows.asSequence().map { it.startedAtMs }.filter { it > now }.minOrNull()
+            val next = listOfNotNull(expiry, arrival).minOrNull() ?: break
+            val after = nowMs()
+            if (next > after) delay((next - after).takeIf { it > 0L } ?: Long.MAX_VALUE)
         }
-        calculate(period, scopedEvents, trackList, now)
     }
 
     /** Overload keeping fixed-[ZoneId] injection convenient and unambiguous for callers/tests. */
@@ -178,6 +217,10 @@ object StatsCalculator {
 
     private fun anonymousTrackKey(event: PlayEventRecord, sequence: Int): String =
         if (event.eventUuid.isNotBlank()) "\u0000${event.eventUuid}" else "\u0000#$sequence"
+
+    private fun isFolderAlbum(track: TrackSummary): Boolean =
+        track.albumKey.substringAfter("::", "").isNotEmpty() &&
+            track.albumArtists.none { it.isNotBlank() }
 
     private fun normalizeAlbumKey(rawKey: String): String =
         Normalizer.normalize(rawKey.trim(), Normalizer.Form.NFKC)
@@ -260,12 +303,19 @@ object StatsCalculator {
         resolved: TrackSummary?,
         artworkUri: String?,
         trackKey: String,
-        listenedMs: Long
+        listenedMs: Long,
+        folderAlbumKeys: Set<String>
     ) {
-        val rawAlbumKey = resolved?.albumKey?.takeIf { it.isNotBlank() }
+        val liveAlbumTrack = resolved?.takeIf { it.albumKey.isNotBlank() }
+        val rawAlbumKey = liveAlbumTrack?.albumKey
             ?: event.albumKeySnapshot.takeIf { it.isNotBlank() }
             ?: return
-        val normalizedKey = normalizeAlbumKey(rawAlbumKey)
+        val isFolder = if (liveAlbumTrack != null) {
+            isFolderAlbum(liveAlbumTrack)
+        } else {
+            rawAlbumKey in folderAlbumKeys
+        }
+        val normalizedKey = if (isFolder) rawAlbumKey else normalizeAlbumKey(rawAlbumKey)
         val aggregate = aggregates.getOrPut(normalizedKey) {
             AlbumAggregate(latestEvent = event, displayAlbumKey = rawAlbumKey)
         }
@@ -398,8 +448,9 @@ object StatsCalculator {
         val counts = HashMap<String, Int>()
         for (track in tracks) {
             if (track.isExcluded && !track.isForceIncluded) continue
-            if (track.albumKey.isBlank()) continue
-            val key = normalizeAlbumKey(track.albumKey)
+            val rawKey = track.albumKey
+            if (rawKey.isBlank()) continue
+            val key = if (isFolderAlbum(track)) rawKey else normalizeAlbumKey(rawKey)
             counts[key] = (counts[key] ?: 0) + 1
         }
         return counts
