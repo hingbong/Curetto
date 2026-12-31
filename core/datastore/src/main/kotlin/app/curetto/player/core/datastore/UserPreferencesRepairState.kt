@@ -2,6 +2,7 @@ package app.curetto.player.core.datastore
 
 import androidx.datastore.core.DataStore
 import app.curetto.player.core.datastore.di.UserPreferencesDataStore
+import app.curetto.player.core.model.WhitelistPathPolicy
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -18,6 +19,9 @@ import kotlinx.coroutines.flow.map
  * and refuse to reconcile.
  */
 interface UserPreferencesRepairState {
+    /** Only an explicitly saved empty list permits clearing the library. */
+    suspend fun readScanFolders(): List<String>?
+
     /** True while the file still carries the repair marker, that is until a whitelist is stored. */
     suspend fun wasRepairedFromCorruption(): Boolean
 
@@ -33,9 +37,16 @@ interface UserPreferencesRepairState {
 class UserPreferencesRepairStateImpl @Inject constructor(
     @UserPreferencesDataStore private val dataStore: DataStore<UserPreferencesData>
 ) : UserPreferencesRepairState {
+    override suspend fun readScanFolders(): List<String>? = dataStore.data.first().scanFolders()
+
     override suspend fun wasRepairedFromCorruption(): Boolean =
         dataStore.data.first().repairedFromCorruption
 
     override fun observeRepairedFromCorruption(): Flow<Boolean> =
         dataStore.data.map { data -> data.repairedFromCorruption }
+}
+
+internal fun UserPreferencesData.scanFolders(): List<String>? {
+    if (repairedFromCorruption || whitelistPaths.size > WhitelistPathPolicy.MAX_PATHS) return null
+    return whitelistPaths.map { WhitelistPathPolicy.normalize(it) ?: return null }.distinct()
 }

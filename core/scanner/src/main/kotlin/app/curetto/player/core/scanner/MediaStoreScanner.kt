@@ -15,7 +15,6 @@ import android.provider.MediaStore
 import androidx.core.net.toUri
 import app.curetto.player.core.datastore.LocalDeviceStateStore
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -489,17 +488,8 @@ class MediaStoreScanner @Inject constructor(
 
     private fun readBoundedExternalLyricsBytes(uri: String): ByteArray? = try {
         context.contentResolver.openInputStream(uri.toUri())?.use { input ->
-            val buffer = ByteArray(8 * 1024)
-            val output = ByteArrayOutputStream()
-            var total = 0
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                total += read
-                if (total > MAX_EXTERNAL_LYRICS_VALIDATION_BYTES) return null
-                output.write(buffer, 0, read)
-            }
-            output.toByteArray()
+            ByteStreams.readUpTo(input, MAX_EXTERNAL_LYRICS_VALIDATION_BYTES + 1)
+                .takeIf { it.size <= MAX_EXTERNAL_LYRICS_VALIDATION_BYTES }
         }
     } catch (e: CancellationException) {
         throw e

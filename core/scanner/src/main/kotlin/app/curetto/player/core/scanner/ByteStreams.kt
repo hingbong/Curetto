@@ -1,8 +1,15 @@
 package app.curetto.player.core.scanner
 
+import java.io.IOException
 import java.io.InputStream
 
 internal object ByteStreams {
+    fun readChunk(input: InputStream, buffer: ByteArray, offset: Int, length: Int): Int {
+        val read = input.read(buffer, offset, length)
+        if (read == 0 && length > 0) throw IOException("Input stream made no progress")
+        return read
+    }
+
     /** Initial read buffer; the buffer only grows as bytes actually arrive. */
     private const val READ_CHUNK_BYTES = 64 * 1024
 
@@ -19,9 +26,9 @@ internal object ByteStreams {
                 val grown = minOf(length.toLong(), buffer.size.toLong() * 2L).toInt()
                 buffer = buffer.copyOf(grown)
             }
-            val read = input.read(buffer, offset, buffer.size - offset)
+            val read = readChunk(input, buffer, offset, buffer.size - offset)
             if (read < 0) break
-            if (read > 0) offset += read
+            offset += read
         }
         return if (offset == buffer.size) buffer else buffer.copyOf(offset)
     }
@@ -58,7 +65,7 @@ internal object ByteStreams {
             }
             val buffer = scratch ?: ByteArray(8192).also { scratch = it }
             val request = minOf(buffer.size.toLong(), remaining).toInt()
-            val read = input.read(buffer, 0, request)
+            val read = readChunk(input, buffer, 0, request)
             if (read < 0) break
             remaining -= read.toLong()
         }

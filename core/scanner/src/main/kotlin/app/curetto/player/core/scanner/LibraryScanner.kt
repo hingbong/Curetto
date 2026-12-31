@@ -15,7 +15,6 @@ import app.curetto.player.core.database.toDomain
 import app.curetto.player.core.datastore.LocalDeviceStateStore
 import app.curetto.player.core.datastore.UserPreferencesRepairState
 import app.curetto.player.core.model.JapaneseSortText
-import app.curetto.player.core.model.PreferencesRepository
 import app.curetto.player.core.model.ScanProgress
 import app.curetto.player.core.model.SemanticKeys
 import java.util.Locale
@@ -39,11 +38,6 @@ import kotlinx.coroutines.withContext
  * dateModifiedSec + sizeBytes) are never opened; filter rules and overrides are still re-applied.
  * Deleted files are removed, new/changed files are tag-parsed and fingerprinted. Only one scan
  * can run at a time (a [Mutex] serialises UI, WorkManager and ContentObserver callers).
- *
- * Because the reconciliation deletes every stored row the query did not return, a scan is refused
- * whenever the resolved folder whitelist cannot be trusted - it is empty, or it comes from a
- * `user_preferences` file that was repaired from corruption. Nothing is queried, written or
- * deleted in that case.
  */
 @Singleton
 class LibraryScanner @Inject constructor(
@@ -54,7 +48,6 @@ class LibraryScanner @Inject constructor(
     private val filterRuleDao: FilterRuleDao,
     private val trackOverrideDao: TrackOverrideDao,
     private val trackSortKeyDao: TrackSortKeyDao,
-    private val preferencesRepository: PreferencesRepository,
     private val preferencesRepairState: UserPreferencesRepairState,
     private val localDeviceStateStore: LocalDeviceStateStore,
     private val identityManager: DeviceIdentityManager
@@ -96,27 +89,17 @@ class LibraryScanner @Inject constructor(
                         refuseScan(MISSING_AUDIO_PERMISSION_ERROR)
                         return@withLock ScanOutcome.REFUSED_PERMANENT
                     }
-                    if (identityManager.ensureIdentityMigrated()) fullScan = true
-                    // Fail closed: check the repair marker directly in DataStore (no
-                    // empty-preferences fallback) before reading the whitelist. An IOException here
-                    // lands in the catch below and aborts the scan before any MediaStore query or
-                    // reconcile runs.
-                    if (preferencesRepairState.wasRepairedFromCorruption()) {
-                        // A `user_preferences` file repaired from corruption reports the documented
-                        // default instead of the folders the user configured; report this as a
-                        // repair rather than as an unconfigured whitelist.
-                        refuseScan(PREFERENCES_REPAIRED_ERROR)
-                        return@withLock ScanOutcome.REFUSED_PERMANENT
-                    }
-                    val whitelist = preferencesRepository.readPreferences().whitelistPaths
-                    if (!LibraryPathMatcher.hasUsableDirectoryPrefix(whitelist)) {
-                        // The reconciliation below deletes every stored row the MediaStore query
-                        // did not return, so it may only run against a whitelist known to be the
-                        // user's own. An empty whitelist yields an empty query. Refuse the scan
-                        // instead.
+                    val whitelist = preferencesRepairState.readScanFolders()
+                    if (whitelist == null) {
                         refuseScan(UNTRUSTED_WHITELIST_ERROR)
                         return@withLock ScanOutcome.REFUSED_PERMANENT
                     }
+                    if (whitelist.isEmpty()) {
+                        // Removing the last folder can be interrupted between DataStore and Room.
+                        check(clearEmptySelection()) { "Scan folders changed during removal" }
+                        return@withLock ScanOutcome.SUCCESS
+                    }
+                    if (identityManager.ensureIdentityMigrated()) fullScan = true
                     val rows = withContext(Dispatchers.IO) {
                         mediaStoreScanner.queryTracks(whitelist)
                     }
@@ -336,6 +319,9 @@ class LibraryScanner @Inject constructor(
                             refreshUpsertEntity(entity, refreshedIndex)
                         }
                         upsertInBatches(refreshedUpserts)
+                        check(preferencesRepairState.readScanFolders() == whitelist) {
+                            "Scan folders changed during scan"
+                        }
                         refreshedIndex
                     }
                     previousStoredTitleKeys = latestStoredSortKeys.titleFingerprints
@@ -368,28 +354,23 @@ class LibraryScanner @Inject constructor(
         fail(error)
     }
 
-    /**
-     * Clears all indexed tracks after the user explicitly removes the last configured scan folder.
-     *
-     * Preserves the corruption-repair guard and re-verifies that the saved whitelist has no usable
-     * directory prefix before deleting anything. Returns true when tracks were cleared.
-     */
     suspend fun clearTracksForEmptyWhitelist(): Boolean = withContext(Dispatchers.Default) {
-        scanMutex.withLock {
-            if (preferencesRepairState.wasRepairedFromCorruption()) {
-                return@withLock false
+        scanMutex.withLock { clearEmptySelection() }
+    }
+
+    private suspend fun clearEmptySelection(): Boolean {
+        val cleared = database.withWriteTransaction {
+            if (preferencesRepairState.readScanFolders()?.isEmpty() != true) {
+                return@withWriteTransaction false
             }
-            val whitelist = preferencesRepository.readPreferences().whitelistPaths
-            if (LibraryPathMatcher.hasUsableDirectoryPrefix(whitelist)) {
-                return@withLock false
-            }
-            database.withWriteTransaction {
-                trackDao.deleteAll()
-            }
-            mutableScanRevision.value += 1L
-            mutableProgress.value = ScanProgress()
+            trackDao.deleteAll()
             true
         }
+        if (cleared) {
+            mutableScanRevision.value += 1L
+            mutableProgress.value = ScanProgress()
+        }
+        return cleared
     }
 
     /**
@@ -827,11 +808,8 @@ class LibraryScanner @Inject constructor(
         private const val HI_RES_SAMPLE_RATE = 48_000
         private const val HI_RES_BIT_DEPTH = 24
         private const val UNTRUSTED_WHITELIST_ERROR =
-            "Scan skipped: no scanned folder is configured. Re-select folders to resume scanning."
+            "Check your scan folders in Settings before scanning again."
         private const val MISSING_AUDIO_PERMISSION_ERROR = "Audio permission not granted."
-        private const val PREFERENCES_REPAIRED_ERROR =
-            "Scan skipped: preferences were repaired from corruption. " +
-                "Re-confirm or reset scan folders to resume."
     }
 
     internal enum class ScanOutcome {

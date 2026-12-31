@@ -20,6 +20,18 @@ import org.junit.Test
 
 class TypedDataStoreSerializerTest {
     @Test
+    fun distinguishesEmptyFoldersFromInvalidPreferences() = runTest {
+        suspend fun folders(json: String) =
+            UserPreferencesDataSerializer.readFrom(json.byteInputStream()).scanFolders()
+
+        assertEquals(listOf("Music/sync/"), folders("{}"))
+        assertEquals(emptyList<String>(), folders("""{"whitelistPaths":[]}"""))
+        assertNull(folders("""{"whitelistPaths":["Music/","../"]}"""))
+        assertNull(folders("""{"whitelistPaths":[""]}"""))
+        assertNull(folders("""{"whitelistPaths":[],"repairedFromCorruption":true}"""))
+    }
+
+    @Test
     fun userPreferencesRoundTripsAllFields() = runTest {
         val original = UserPreferencesData(
             whitelistPaths = listOf("Music/sync/", "Music/lossless/"),

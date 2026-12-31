@@ -764,15 +764,11 @@ class BackupRepositoryImpl @Inject constructor(
         var totalBytes = 0L
         while (true) {
             currentCoroutineContext().ensureActive()
-            val read = input.read(buffer)
+            val read = ByteStreams.readChunk(input, buffer, 0, buffer.size)
             if (read < 0) break
-            if (read > 0) {
-                if (totalBytes > maxBytes - read.toLong()) {
-                    throw IOException(BACKUP_TOO_LARGE_MESSAGE)
-                }
-                totalBytes += read.toLong()
-                output.write(buffer, 0, read)
-            }
+            if (totalBytes > maxBytes - read) throw IOException(BACKUP_TOO_LARGE_MESSAGE)
+            totalBytes += read
+            output.write(buffer, 0, read)
         }
         output.flush()
     }
