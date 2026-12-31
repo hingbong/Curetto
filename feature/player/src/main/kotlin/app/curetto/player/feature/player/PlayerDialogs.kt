@@ -43,10 +43,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -96,6 +98,13 @@ internal fun QueueBottomSheet(
     )
     val scope = rememberCoroutineScope()
     var closing by remember { mutableStateOf(false) }
+    var confirmClear by remember(queue, queueEntryIds) { mutableStateOf(false) }
+    val currentRow = currentIndex.takeIf { it in queue.indices }
+    val listState = if (queue.isEmpty()) {
+        null
+    } else {
+        rememberLazyListState(initialFirstVisibleItemIndex = currentRow ?: 0)
+    }
     val modeToggleDescription = when (playOrderMode) {
         PlayOrderMode.SEQUENTIAL -> stringResource(R.string.order_desc_sequential)
         PlayOrderMode.SHUFFLE -> stringResource(R.string.order_desc_shuffle)
@@ -140,32 +149,36 @@ internal fun QueueBottomSheet(
                     )
                 }
             }
-            if (queue.isNotEmpty()) {
-                TextButton(
-                    onClick = {
-                        closing = true
-                        scope.launch {
-                            try {
-                                sheetState.hide()
-                            } finally {
-                                onClear()
-                                onDismiss()
-                            }
-                        }
-                    },
-                    enabled = !closing
+            if (listState != null) {
+                if (currentRow != null) {
+                    IconButton(
+                        onClick = { scope.launch { listState.scrollToItem(currentRow) } },
+                        enabled = !closing,
+                        modifier = Modifier.testTag("queue_locate")
+                    ) {
+                        Icon(
+                            painter = painterResource(DesignR.drawable.ic_my_location_rounded),
+                            contentDescription = stringResource(
+                                R.string.queue_locate,
+                                currentRow + 1,
+                                queue.size
+                            )
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { confirmClear = true },
+                    enabled = !closing,
+                    modifier = Modifier.testTag("queue_clear")
                 ) {
                     Icon(
                         painter = painterResource(DesignR.drawable.ic_delete),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        contentDescription = stringResource(R.string.queue_clear_action)
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(text = stringResource(R.string.queue_clear))
                 }
             }
         }
-        if (queue.isEmpty()) {
+        if (listState == null) {
             Text(
                 text = stringResource(R.string.queue_empty),
                 style = MaterialTheme.typography.bodyMedium,
@@ -173,18 +186,12 @@ internal fun QueueBottomSheet(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
             )
         } else {
-            val initialIndex = if (currentIndex in queue.indices) {
-                (currentIndex - 1).coerceAtLeast(0)
-            } else {
-                0
-            }
-            val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
             var lastOrderMode by remember { mutableStateOf(playOrderMode) }
             LaunchedEffect(playOrderMode, currentIndex) {
                 if (playOrderMode != lastOrderMode) {
                     lastOrderMode = playOrderMode
-                    if (queue.isNotEmpty() && currentIndex in queue.indices) {
-                        listState.scrollToItem((currentIndex - 1).coerceAtLeast(0))
+                    if (currentRow != null) {
+                        listState.scrollToItem(currentRow)
                     }
                 }
             }
@@ -208,6 +215,7 @@ internal fun QueueBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 420.dp)
+                    .testTag("queue_list")
             ) {
                 itemsIndexed(
                     items = queue,
@@ -218,6 +226,7 @@ internal fun QueueBottomSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .testTag("queue_row_$index")
                             .clickable(enabled = !closing) {
                                 closing = true
                                 // Select before hiding so queue mutations mid-animation cannot
@@ -285,7 +294,11 @@ internal fun QueueBottomSheet(
                         ) {
                             Icon(
                                 painter = painterResource(DesignR.drawable.ic_close),
-                                contentDescription = stringResource(R.string.queue_remove)
+                                contentDescription = stringResource(
+                                    R.string.queue_remove,
+                                    track.title,
+                                    index + 1
+                                )
                             )
                         }
                     }
@@ -293,6 +306,41 @@ internal fun QueueBottomSheet(
             }
         }
         Spacer(modifier = Modifier.height(24.dp))
+        if (confirmClear) {
+            AlertDialog(
+                onDismissRequest = { confirmClear = false },
+                title = { Text(stringResource(R.string.queue_clear_title)) },
+                text = {
+                    Text(
+                        text = stringResource(R.string.queue_clear_message),
+                        modifier = Modifier.verticalScroll(rememberScrollState())
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            if (!closing) {
+                                closing = true
+                                confirmClear = false
+                                onClear()
+                                onDismiss()
+                            }
+                        },
+                        modifier = Modifier.testTag("queue_clear_confirm")
+                    ) {
+                        Text(stringResource(R.string.queue_clear))
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { confirmClear = false },
+                        modifier = Modifier.testTag("queue_clear_cancel")
+                    ) {
+                        Text(stringResource(DesignR.string.action_cancel))
+                    }
+                }
+            )
+        }
     }
 }
 
@@ -624,6 +672,11 @@ internal fun SleepTimerDialog(
     onStopAfterCurrentTrack: () -> Unit,
     onCancel: () -> Unit
 ) {
+    var custom by rememberSaveable { mutableStateOf(false) }
+    if (custom) {
+        CustomSleepDialog(onSetMinutes = onSetMinutes, onBack = { custom = false })
+        return
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.sleep_timer_title)) },
@@ -673,6 +726,14 @@ internal fun SleepTimerDialog(
                         onClick = { onSetMinutes(60) },
                         modifier = Modifier.weight(1f)
                     )
+                }
+                OutlinedButton(
+                    onClick = { custom = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("sleep_custom")
+                ) {
+                    Text(stringResource(R.string.sleep_timer_custom))
                 }
                 OutlinedButton(
                     onClick = onStopAfterCurrentTrack,
