@@ -2,10 +2,51 @@ package app.curetto.player.feature.library.components
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FastScrollbarTest {
+    @Test
+    fun adjustsProgressByGridRow() {
+        val grid = FastScrollMetrics(101, 30f, 80f, 0.25f, 0.1f, true, 3)
+        assertEquals(FastScrollTarget(45, 0), fastScrollAdjustment(0.5f, grid, false))
+        assertEquals(FastScrollTarget(100, 0), fastScrollAdjustment(2f, grid, false))
+        assertEquals(FastScrollTarget(0, 0), fastScrollAdjustment(-1f, grid, false))
+    }
+
+    @Test
+    fun rejectsInvalidProgressChanges() {
+        val list = FastScrollMetrics(100, 90f, 80f, 0.5f, 0.1f, true)
+        assertNull(fastScrollAdjustment(0.5f, list, false))
+        assertNull(fastScrollAdjustment(Float.NaN, list, false))
+        assertNull(fastScrollAdjustment(Float.POSITIVE_INFINITY, list, false))
+        assertNull(fastScrollAdjustment(1f, list, true))
+        assertNull(fastScrollAdjustment(1f, list.copy(canScroll = false), false))
+        assertNull(fastScrollAdjustment(1f, list.copy(totalItems = 0), false))
+    }
+
+    @Test
+    fun estimatesLeaveBothEndpointsReachable() {
+        val estimates = listOf(
+            listOf(Triple(0, 20, 100), Triple(1, 120, 100)),
+            listOf(Triple(15, -40, 70), Triple(16, 30, 70))
+        )
+        for (rows in estimates) {
+            val metrics = computeListScrollMetrics(
+                totalItems = 20,
+                visibleIndicesAndSizes = rows,
+                viewportHeightPx = 500,
+                itemSpacingPx = 0,
+                canScrollBackward = true,
+                canScrollForward = true
+            )
+            assertTrue(metrics.scrollFraction > 0f && metrics.scrollFraction < 1f)
+            assertEquals(FastScrollTarget(0, 0), fastScrollAdjustment(0f, metrics, false))
+            assertEquals(FastScrollTarget(19, 0), fastScrollAdjustment(1f, metrics, false))
+        }
+    }
+
     @Test
     fun listMetricsHandlesEmptyListAndInvalidViewport() {
         val empty = computeListScrollMetrics(

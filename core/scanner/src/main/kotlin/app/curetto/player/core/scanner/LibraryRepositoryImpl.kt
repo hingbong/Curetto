@@ -583,8 +583,9 @@ class LibraryRepositoryImpl @Inject constructor(
     override suspend fun addTracksToPlaylist(playlistId: Long, tracks: List<TrackSummary>) {
         if (tracks.isEmpty()) return
         database.withWriteTransaction {
-            val playlist = playlistDao.getPlaylist(playlistId)
-                ?: return@withWriteTransaction
+            val playlist = checkNotNull(playlistDao.getPlaylist(playlistId)) {
+                "Playlist no longer exists"
+            }
             var position = playlistDao.maxPosition(playlistId) + 1
             val entries = tracks.map { track ->
                 PlaylistTrackEntity(

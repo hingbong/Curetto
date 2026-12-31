@@ -1,8 +1,11 @@
 package app.curetto.player.feature.library
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -14,7 +17,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -56,10 +58,12 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -90,7 +94,8 @@ fun LibraryScreen(
     onOpenPlaylist: (Long) -> Unit,
     onOpenSettings: () -> Unit,
     viewModel: LibraryViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    atLibraryRoot: Boolean = false
 ) {
     val libraryEmpty by viewModel.libraryEmpty.collectAsStateWithLifecycle()
     val isLibraryLoaded = libraryEmpty != null
@@ -103,6 +108,7 @@ fun LibraryScreen(
     val locateRequest by viewModel.locateRequest.collectAsStateWithLifecycle()
 
     var selectedTab by rememberSaveable { mutableStateOf(LibraryTab.SONGS) }
+    val showSetup = isLibraryEmpty && selectedTab != LibraryTab.PLAYLISTS
     var addToPlaylistTargetFileId by rememberSaveable { mutableStateOf<Long?>(null) }
     var addToPlaylistTarget by remember { mutableStateOf<TrackSummary?>(null) }
     var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
@@ -134,7 +140,7 @@ fun LibraryScreen(
     }
 
     val headerState = rememberCollapsibleHeaderState(
-        isCollapseEnabled = { isLibraryHasTracks && query.isEmpty() },
+        isCollapseEnabled = { isLibraryLoaded && !showSetup && query.isEmpty() },
         canCollapse = { tabScrollable[selectedTab] ?: false }
     )
 
@@ -169,7 +175,7 @@ fun LibraryScreen(
                 .nestedScroll(headerState.nestedScrollConnection)
         ) {
             LibraryPinnedHeader(
-                showLocateButton = currentPlayingFileId != null,
+                showLocateButton = isLibraryHasTracks && currentPlayingFileId != null,
                 onLocateClick = {
                     selectedTab = LibraryTab.SONGS
                     headerState.expand(animate = true)
@@ -195,7 +201,9 @@ fun LibraryScreen(
                             placeable.placeRelative(0, clampedOffset.roundToInt())
                         }
                     }
-            ) {
+            ) header@{
+                if (!isLibraryLoaded || showSetup) return@header
+
                 LibrarySearchField(
                     query = query,
                     onQueryChange = viewModel::onQueryChange,
@@ -203,51 +211,50 @@ fun LibraryScreen(
                     modifier = Modifier.padding(
                         horizontal = 16.dp,
                         vertical = if (isCompactHeight) 4.dp else 6.dp
-                    )
+                    ),
+                    atLibraryRoot = atLibraryRoot
                 )
                 LibraryTabChips(
                     selected = selectedTab,
                     onSelect = { selectedTab = it },
                     compactHeight = isCompactHeight
                 )
-                if (isLibraryHasTracks) {
-                    when (selectedTab) {
-                        LibraryTab.SONGS -> SongsActionBar(
-                            sortField = preferences.trackSortField,
-                            sortDirection = preferences.trackSortDirection,
-                            onPlayAll = viewModel::playAll,
-                            onPlayRandom = { viewModel.playRandom(smartPick = false) },
-                            onSmartPick = { viewModel.playRandom(smartPick = true) },
-                            onSortSelect = viewModel::setTrackSort,
-                            compactHeight = isCompactHeight
-                        )
-                        LibraryTab.ALBUMS -> CollectionSortBar(
-                            field = preferences.albumSortField,
-                            direction = preferences.albumSortDirection,
-                            options = AlbumSortField.entries,
-                            labelFor = { field -> stringResource(albumSortLabelRes(field)) },
-                            onSelect = viewModel::setAlbumSort,
-                            compactHeight = isCompactHeight
-                        )
-                        LibraryTab.ARTISTS,
-                        LibraryTab.ALBUM_ARTISTS -> CollectionSortBar(
-                            field = preferences.artistSortField,
-                            direction = preferences.artistSortDirection,
-                            options = ArtistSortField.entries,
-                            labelFor = { field -> stringResource(artistSortLabelRes(field)) },
-                            onSelect = viewModel::setArtistSort,
-                            compactHeight = isCompactHeight
-                        )
-                        LibraryTab.PLAYLISTS -> PlaylistsActionBar(
-                            sortField = preferences.playlistSortField,
-                            sortDirection = preferences.playlistSortDirection,
-                            onSortSelect = viewModel::setPlaylistSort,
-                            onCreateClick = { showCreatePlaylistDialog = true },
-                            compactHeight = isCompactHeight
-                        )
-                        LibraryTab.FOLDERS,
-                        LibraryTab.GENRES -> Unit
-                    }
+                when (selectedTab) {
+                    LibraryTab.SONGS -> SongsActionBar(
+                        sortField = preferences.trackSortField,
+                        sortDirection = preferences.trackSortDirection,
+                        onPlayAll = viewModel::playAll,
+                        onPlayRandom = { viewModel.playRandom(smartPick = false) },
+                        onSmartPick = { viewModel.playRandom(smartPick = true) },
+                        onSortSelect = viewModel::setTrackSort,
+                        compactHeight = isCompactHeight
+                    )
+                    LibraryTab.ALBUMS -> CollectionSortBar(
+                        field = preferences.albumSortField,
+                        direction = preferences.albumSortDirection,
+                        options = AlbumSortField.entries,
+                        labelFor = { field -> stringResource(albumSortLabelRes(field)) },
+                        onSelect = viewModel::setAlbumSort,
+                        compactHeight = isCompactHeight
+                    )
+                    LibraryTab.ARTISTS,
+                    LibraryTab.ALBUM_ARTISTS -> CollectionSortBar(
+                        field = preferences.artistSortField,
+                        direction = preferences.artistSortDirection,
+                        options = ArtistSortField.entries,
+                        labelFor = { field -> stringResource(artistSortLabelRes(field)) },
+                        onSelect = viewModel::setArtistSort,
+                        compactHeight = isCompactHeight
+                    )
+                    LibraryTab.PLAYLISTS -> PlaylistsActionBar(
+                        sortField = preferences.playlistSortField,
+                        sortDirection = preferences.playlistSortDirection,
+                        onSortSelect = viewModel::setPlaylistSort,
+                        onCreateClick = { showCreatePlaylistDialog = true },
+                        compactHeight = isCompactHeight
+                    )
+                    LibraryTab.FOLDERS,
+                    LibraryTab.GENRES -> Unit
                 }
             }
             Box(
@@ -268,13 +275,15 @@ fun LibraryScreen(
                             CircularProgressIndicator()
                         }
                     }
-                    isLibraryEmpty -> {
+                    showSetup -> {
                         val scanProgress by viewModel.scanProgress.collectAsStateWithLifecycle()
                         EmptyLibraryCard(
+                            hasFolders = preferences.whitelistPaths.isNotEmpty(),
                             scanProgress = scanProgress,
                             onTriggerScan = viewModel::triggerScan,
                             onOpenSettings = onOpenSettings,
                             onPermissionGranted = viewModel::onPermissionGranted,
+                            onOpenPlaylists = { selectedTab = LibraryTab.PLAYLISTS },
                             bottomPadding = contentBottomPadding,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -471,25 +480,79 @@ fun LibraryScreen(
 
 @Composable
 private fun EmptyLibraryCard(
+    hasFolders: Boolean,
     scanProgress: ScanProgress,
     onTriggerScan: () -> Unit,
     onOpenSettings: () -> Unit,
     onPermissionGranted: () -> Unit,
+    onOpenPlaylists: () -> Unit,
     bottomPadding: Dp,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val permission = Manifest.permission.READ_MEDIA_AUDIO
-    var hasPermission by remember { mutableStateOf(hasAudioPermission(context, permission)) }
+    var hasPermission by rememberSaveable {
+        mutableStateOf(hasAudioPermission(context, permission))
+    }
+    var denied by rememberSaveable { mutableStateOf(false) }
+    var settingsFailed by rememberSaveable { mutableStateOf(false) }
+    fun updatePermission(granted: Boolean) {
+        val newlyGranted = granted && !hasPermission
+        hasPermission = granted
+        if (granted) {
+            denied = false
+            settingsFailed = false
+        }
+        if (newlyGranted && hasFolders) onPermissionGranted()
+    }
     val launcher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            val nowGranted = granted || hasAudioPermission(context, permission)
-            hasPermission = nowGranted
-            if (nowGranted) onPermissionGranted()
+            updatePermission(granted || hasAudioPermission(context, permission))
+            denied = !hasPermission
         }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        hasPermission = hasAudioPermission(context, permission)
+        updatePermission(hasAudioPermission(context, permission))
     }
+    LibrarySetupCard(
+        step = librarySetupStep(hasFolders, hasPermission, denied),
+        scanProgress = scanProgress,
+        settingsFailed = settingsFailed,
+        onGrant = { launcher.launch(permission) },
+        onAppSettings = {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                "package:${context.packageName}".toUri()
+            )
+            settingsFailed = try {
+                context.startActivity(intent)
+                false
+            } catch (_: ActivityNotFoundException) {
+                true
+            } catch (_: SecurityException) {
+                true
+            }
+        },
+        onTriggerScan = onTriggerScan,
+        onOpenSettings = onOpenSettings,
+        onOpenPlaylists = onOpenPlaylists,
+        bottomPadding = bottomPadding,
+        modifier = modifier
+    )
+}
+
+@Composable
+internal fun LibrarySetupCard(
+    step: LibrarySetupStep,
+    scanProgress: ScanProgress,
+    settingsFailed: Boolean,
+    onGrant: () -> Unit,
+    onAppSettings: () -> Unit,
+    onTriggerScan: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenPlaylists: () -> Unit,
+    bottomPadding: Dp,
+    modifier: Modifier = Modifier
+) {
     Card(modifier = modifier.padding(bottom = (bottomPadding - 16.dp).coerceAtLeast(0.dp))) {
         Column(
             modifier = Modifier
@@ -507,27 +570,49 @@ private fun EmptyLibraryCard(
                 style = MaterialTheme.typography.titleLarge
             )
             Text(
-                text = stringResource(R.string.library_empty_body),
+                text = stringResource(
+                    when (step) {
+                        LibrarySetupStep.FOLDERS -> R.string.library_no_folders
+                        LibrarySetupStep.REQUEST -> R.string.library_empty_body
+                        LibrarySetupStep.RECOVER -> R.string.library_permission_help
+                        LibrarySetupStep.SCAN -> R.string.library_permission_granted_body
+                    }
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (!hasPermission) {
-                Button(onClick = { launcher.launch(permission) }) {
-                    Text(stringResource(R.string.library_grant_permission))
+            when (step) {
+                LibrarySetupStep.FOLDERS -> {
+                    Button(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.testTag("setup_folders")
+                    ) {
+                        Text(stringResource(R.string.library_setup_allowlist))
+                    }
                 }
-                TextButton(onClick = onOpenSettings) {
-                    Text(stringResource(R.string.library_setup_allowlist))
+                LibrarySetupStep.REQUEST, LibrarySetupStep.RECOVER -> {
+                    Button(onClick = onGrant) {
+                        Text(stringResource(R.string.library_grant_permission))
+                    }
+                    if (step == LibrarySetupStep.RECOVER) {
+                        OutlinedButton(
+                            onClick = onAppSettings,
+                            modifier = Modifier.testTag("setup_app_settings")
+                        ) {
+                            Text(stringResource(R.string.library_app_settings))
+                        }
+                        if (settingsFailed) {
+                            Text(
+                                text = stringResource(R.string.library_app_settings_failed),
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                    TextButton(onClick = onOpenSettings) {
+                        Text(stringResource(R.string.library_setup_allowlist))
+                    }
                 }
-            } else {
-                Text(
-                    text = stringResource(R.string.library_permission_granted_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                LibrarySetupStep.SCAN -> {
                     Button(onClick = onTriggerScan, enabled = !scanProgress.isScanning) {
                         Text(
                             if (scanProgress.isScanning) {
@@ -561,6 +646,12 @@ private fun EmptyLibraryCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
+            }
+            TextButton(
+                onClick = onOpenPlaylists,
+                modifier = Modifier.testTag("setup_playlists")
+            ) {
+                Text(stringResource(R.string.tab_playlists))
             }
         }
     }

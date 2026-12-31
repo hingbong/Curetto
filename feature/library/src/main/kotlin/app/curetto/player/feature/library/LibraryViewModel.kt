@@ -170,14 +170,7 @@ class LibraryViewModel @Inject constructor(
         allPlaylists,
         trimmedQuery
     ) { playlists, search ->
-        if (search.isEmpty()) {
-            playlists
-        } else {
-            val folded = JapaneseSortText.foldForKanaSearch(search)
-            playlists.filter { playlist ->
-                JapaneseSortText.containsKanaInsensitive(playlist.name, search, folded)
-            }
-        }
+        matchingPlaylists(playlists, search)
     }
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

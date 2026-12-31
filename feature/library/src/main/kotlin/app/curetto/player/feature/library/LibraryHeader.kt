@@ -1,5 +1,6 @@
 package app.curetto.player.feature.library
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -11,7 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -253,7 +254,8 @@ internal fun LibrarySearchField(
     query: String,
     onQueryChange: (String) -> Unit,
     compactHeight: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    atLibraryRoot: Boolean = false
 ) {
     val focusManager = LocalFocusManager.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -270,19 +272,26 @@ internal fun LibrarySearchField(
     LaunchedEffect(searchState) {
         snapshotFlow { searchState.text.toString() }.collect { currentOnQueryChange(it) }
     }
-    // Locating the playing track clears the query in the view model; mirror that reset back into
-    // the field. Typing is the only other writer and it flows the other way.
+    // Mirror a reset from locating the playing track without interfering with IME edits.
     LaunchedEffect(query) {
         if (query.isEmpty() && searchState.text.isNotEmpty()) searchState.clearText()
     }
     val hasQuery = searchState.text.isNotEmpty()
+    fun clearSearch() {
+        searchState.clearText()
+        onQueryChange("")
+    }
+    BackHandler(enabled = atLibraryRoot && hasQuery) {
+        clearSearch()
+        focusManager.clearFocus()
+    }
 
     BasicTextField(
         state = searchState,
         modifier = modifier
             .fillMaxWidth()
             .minimumInteractiveComponentSize()
-            .height(fieldHeight)
+            .heightIn(min = fieldHeight)
             .testTag("library_search_input"),
         textStyle = MaterialTheme.typography.bodyLarge.copy(
             color = MaterialTheme.colorScheme.onSurface
@@ -322,10 +331,7 @@ internal fun LibrarySearchField(
             trailingIcon = if (hasQuery) {
                 {
                     IconButton(
-                        onClick = {
-                            searchState.clearText()
-                            onQueryChange("")
-                        },
+                        onClick = ::clearSearch,
                         modifier = Modifier.testTag("library_search_clear_button")
                     ) {
                         Icon(

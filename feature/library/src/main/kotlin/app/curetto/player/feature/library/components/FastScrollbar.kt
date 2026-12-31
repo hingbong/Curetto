@@ -39,9 +39,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -70,6 +74,7 @@ private val DEFAULT_BUBBLE_HALF_HEIGHT = 22.dp
 private val OVERLAY_WIDTH = BUBBLE_MAX_WIDTH + BUBBLE_GAP + THUMB_WIDTH_DRAGGING
 private const val SCROLL_LINGER_MS = 900L
 private const val END_SNAP_FRACTION = 0.995f
+private val INTERIOR_SCROLL_RANGE = (1f - END_SNAP_FRACTION)..END_SNAP_FRACTION
 private const val FALLBACK_HAPTIC_BUCKETS = 20
 
 private val YEAR_MONTH_FORMATTER: DateTimeFormatter =
@@ -183,9 +188,10 @@ private fun computeScrollMetricsForUnits(
     val scrollFraction = when {
         !canScrollBackward -> 0f
         !canScrollForward -> 1f
-        maxScrollUnits > 0f -> (rawScrollUnits / maxScrollUnits).coerceIn(0f, 1f)
+        // Reserve the endpoints for real scroll boundaries, even with uneven rows.
+        maxScrollUnits > 0f -> (rawScrollUnits / maxScrollUnits).coerceIn(INTERIOR_SCROLL_RANGE)
         else -> (firstVisible.first.toFloat() / (totalUnits - 1).coerceAtLeast(1))
-            .coerceIn(0f, 1f)
+            .coerceIn(INTERIOR_SCROLL_RANGE)
     }
 
     return FastScrollMetrics(
@@ -213,6 +219,19 @@ internal fun computeScrollTarget(fraction: Float, metrics: FastScrollMetrics): F
     val itemIndex = (unitIndex * metrics.itemsPerRow).coerceIn(0, lastItemIndex)
     val offsetPx = ((targetFloat - unitIndex) * metrics.avgStepPx).roundToInt().coerceAtLeast(0)
     return FastScrollTarget(itemIndex = itemIndex, scrollOffsetPx = offsetPx)
+}
+
+internal fun fastScrollAdjustment(
+    value: Float,
+    metrics: FastScrollMetrics,
+    isDragging: Boolean
+): FastScrollTarget? {
+    if (isDragging || !metrics.canScroll || metrics.totalItems <= 0 || !value.isFinite()) {
+        return null
+    }
+    val fraction = value.coerceIn(0f, 1f)
+    if (fraction == metrics.scrollFraction) return null
+    return computeScrollTarget(fraction, metrics)
 }
 
 internal fun formatYearMonth(epochMs: Long): String = Instant.ofEpochMilli(epochMs)
@@ -486,12 +505,31 @@ internal fun DraggableFastScrollbarCore(
                     .offset { IntOffset(x = 0, y = computeHitBoxTopPx()) }
                     .width(THUMB_HIT_WIDTH)
                     .height(hitBoxHeightDp)
-                    .semantics { contentDescription = scrollbarDescription }
+                    .testTag("fast_scroll_thumb")
+                    .semantics {
+                        contentDescription = scrollbarDescription
+                        progressBarRangeInfo = ProgressBarRangeInfo(
+                            current = dragFraction ?: currentMetricsState.value.scrollFraction,
+                            range = 0f..1f,
+                            steps = 0
+                        )
+                        setProgress { value ->
+                            val target = fastScrollAdjustment(
+                                value,
+                                currentMetricsState.value,
+                                isDragging
+                            ) ?: return@setProgress false
+                            scrollJob?.cancel()
+                            scrollJob = scope.launch { currentOnScrollTo(target) }
+                            true
+                        }
+                    }
                     .pointerInput(scrollKey) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             if (currentTrackHeightPx <= 0) return@awaitEachGesture
                             down.consume()
+                            scrollJob?.cancel()
                             val anchorTopPx = computeRestingThumbTopPx().toFloat()
                             val grabOffsetY = down.position.y
                             val initialMetrics = currentMetricsState.value
