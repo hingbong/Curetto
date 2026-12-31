@@ -78,6 +78,59 @@ class TtmlParserTest {
     """.trimIndent()
 
     @Test
+    fun clipsNestedLinesToTheirSection() {
+        val lines = TtmlParser.parse(
+            """
+            <tt><body begin="3s">
+              <div begin="7s" dur="8s">
+                <p begin="2s" end="4s">First</p>
+                <p begin="5s" dur="6s">Clipped</p>
+                <p begin="9s">Outside</p>
+              </div>
+              <div><p begin="1s" dur="1s">Earlier</p></div>
+            </body></tt>
+            """.trimIndent()
+        )
+        assertEquals(listOf(4000L, 12000L, 15000L), lines.map { it.startTimeMs })
+        assertEquals(listOf(5000L, 14000L, 18000L), lines.map { it.endTimeMs })
+    }
+
+    @Test
+    fun ignoresReversedLineEndsButSkipsReversedSections() {
+        val lines = TtmlParser.parse(
+            """
+            <tt><body>
+              <div begin="3s" end="2s"><p begin="0s">Outside</p></div>
+              <div><p begin="5s" end="4s">Reversed</p><p begin="6s">Valid</p></div>
+            </body></tt>
+            """.trimIndent()
+        )
+
+        assertEquals(listOf("Reversed", "Valid"), lines.map { it.primaryText })
+        assertEquals(5000L, lines.first().startTimeMs)
+        assertNull(lines.first().endTimeMs)
+    }
+
+    @Test
+    fun usesDurationAndSectionEndWhenLineEndsAreInvalid() {
+        val lines = TtmlParser.parse(
+            """
+            <tt><body>
+              <div begin="bad"><p begin="0s">Invalid section</p></div>
+              <div begin="2s" end="7s">
+                <p begin="1s" end="bad">Clipped</p>
+                <p begin="2s" end="9s" dur="1s">Short</p>
+                <p begin="3s" end="1s" dur="1s">Reversed</p>
+              </div>
+            </body></tt>
+            """.trimIndent()
+        )
+        assertEquals(listOf("Clipped", "Short", "Reversed"), lines.map { it.primaryText })
+        assertEquals(listOf(3000L, 4000L, 5000L), lines.map { it.startTimeMs })
+        assertEquals(listOf(7000L, 5000L, 6000L), lines.map { it.endTimeMs })
+    }
+
+    @Test
     fun parsesSampleWithTimingMetadataAndDeduplication() {
         val previous = Locale.getDefault()
         try {

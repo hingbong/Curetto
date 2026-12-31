@@ -1,5 +1,6 @@
 package app.curetto.player.feature.player
 
+import android.os.SystemClock
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -27,10 +28,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -47,6 +50,17 @@ import app.curetto.player.core.model.LrcLine
 import app.curetto.player.core.model.PlayOrderMode
 import app.curetto.player.core.model.TrackSummary
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+
+private const val LYRICS_SCROLL_GRACE_MS = 3_000L
+private const val WAIT_FOR_USER_SCROLL = -1L
+
+internal fun remainingLyricsScrollDelay(deadlineMs: Long, nowMs: Long): Long =
+    if (deadlineMs == WAIT_FOR_USER_SCROLL) {
+        LYRICS_SCROLL_GRACE_MS
+    } else {
+        (deadlineMs - nowMs).coerceIn(0L, LYRICS_SCROLL_GRACE_MS)
+    }
 
 /**
  * Full-bleed lyrics page shown on top of the player. It owns a `LazyColumn` so it must never be
@@ -204,8 +218,8 @@ private fun FullLyricsPane(
         }
         return
     }
-    val isTimed = remember(lines) { lines.any { it.startTimeMs > 0L } }
     val timeline = remember(lines) { LyricTimeline(lines) }
+    val isTimed = timeline.isTimed
     val activeIndex = remember(timeline, currentTimeMs, isTimed) {
         if (!isTimed) {
             -1
@@ -235,7 +249,8 @@ private fun FullLyricsList(
     val listState = rememberLazyListState()
     val isDragged by listState.interactionSource.collectIsDraggedAsState()
     val isScrollInProgress = listState.isScrollInProgress
-    var autoScrollPaused by remember(trackFileId) { mutableStateOf(false) }
+    var resumeFollowAtMs by rememberSaveable(trackFileId) { mutableLongStateOf(0L) }
+    val autoScrollPaused = resumeFollowAtMs != 0L
     var preserveUserPosition by rememberSaveable(trackFileId) { mutableStateOf(false) }
     var programmaticScroll by remember(trackFileId) { mutableStateOf(false) }
     var lastScrolledTrackId by rememberSaveable { mutableStateOf(trackFileId) }
@@ -248,32 +263,31 @@ private fun FullLyricsList(
     LaunchedEffect(trackFileId, isDragged, isScrollInProgress, programmaticScroll) {
         val userScrolling = isDragged || (isScrollInProgress && !programmaticScroll)
         if (userScrolling) {
-            autoScrollPaused = true
+            resumeFollowAtMs = WAIT_FOR_USER_SCROLL
             preserveUserPosition = true
         } else if (!isScrollInProgress && autoScrollPaused) {
-            delay(3_000L)
-            autoScrollPaused = false
+            val now = SystemClock.elapsedRealtime()
+            val remaining = remainingLyricsScrollDelay(resumeFollowAtMs, now)
+            resumeFollowAtMs = now + remaining
+            delay(remaining)
+            resumeFollowAtMs = 0L
         }
     }
     LaunchedEffect(trackFileId, activeIndex, autoScrollPaused, isTimed) {
         if (!isTimed || activeIndex < 0 || autoScrollPaused) return@LaunchedEffect
-        val layoutInfo = listState.layoutInfo
+        val layoutInfo = snapshotFlow { listState.layoutInfo }.first {
+            it.viewportSize.height > 0 && it.visibleItemsInfo.isNotEmpty()
+        }
         val viewportHeight = layoutInfo.viewportSize.height
         val activeItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeIndex }
-        if (preserveUserPosition && activeItem != null && viewportHeight > 0 &&
+        if (preserveUserPosition && activeItem != null &&
             activeItem.offset >= layoutInfo.viewportStartOffset &&
             activeItem.offset + activeItem.size <= layoutInfo.viewportEndOffset
         ) {
             return@LaunchedEffect
         }
-        val itemHeight = activeItem?.size
-            ?: layoutInfo.visibleItemsInfo.firstOrNull()?.size
-            ?: 0
-        val centerOffset = if (viewportHeight > 0) {
-            -((viewportHeight - itemHeight).coerceAtLeast(0) / 2)
-        } else {
-            0
-        }
+        val itemHeight = activeItem?.size ?: layoutInfo.visibleItemsInfo.first().size
+        val centerOffset = -((viewportHeight - itemHeight).coerceAtLeast(0) / 2)
         programmaticScroll = true
         try {
             listState.animateScrollToItem(index = activeIndex, scrollOffset = centerOffset)

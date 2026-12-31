@@ -17,34 +17,29 @@ data class RuleTestEvaluation(
  * case-insensitive regular expression for [RuleMatchType.REGEX] compiled via
  * [FilterPatternPolicy]. An invalid or policy-rejected regular expression never matches and is
  * reported through [RuleTestEvaluation.invalidPattern].
- *
- * [text] is truncated to [MAX_RULE_TEST_TEXT_LENGTH] so one keystroke cannot pin the caller.
  */
 fun evaluateFilterRules(
     rules: List<FilterRule>,
     text: String,
     onEachRule: () -> Unit = {}
-): List<RuleTestEvaluation> {
-    val boundedText = text.take(MAX_RULE_TEST_TEXT_LENGTH)
-    return rules.map { rule ->
-        onEachRule()
-        when (rule.matchType) {
-            RuleMatchType.CONTAINS_IGNORE_CASE -> RuleTestEvaluation(
+): List<RuleTestEvaluation> = rules.map { rule ->
+    onEachRule()
+    when (rule.matchType) {
+        RuleMatchType.CONTAINS_IGNORE_CASE -> RuleTestEvaluation(
+            rule = rule,
+            matched = text.isNotEmpty() &&
+                rule.pattern.isNotEmpty() &&
+                text.contains(rule.pattern, ignoreCase = true),
+            invalidPattern = false
+        )
+        RuleMatchType.REGEX -> {
+            val regex = FilterPatternPolicy.compileRegex(rule.pattern)
+            RuleTestEvaluation(
                 rule = rule,
-                matched = boundedText.isNotEmpty() &&
-                    rule.pattern.isNotEmpty() &&
-                    boundedText.contains(rule.pattern, ignoreCase = true),
-                invalidPattern = false
+                matched = regex != null &&
+                    FilterPatternPolicy.findWithBudget(regex, text),
+                invalidPattern = rule.pattern.isNotEmpty() && regex == null
             )
-            RuleMatchType.REGEX -> {
-                val regex = FilterPatternPolicy.compileRegex(rule.pattern)
-                RuleTestEvaluation(
-                    rule = rule,
-                    matched = regex != null &&
-                        FilterPatternPolicy.findWithBudget(regex, boundedText),
-                    invalidPattern = rule.pattern.isNotEmpty() && regex == null
-                )
-            }
         }
     }
 }
@@ -57,6 +52,3 @@ fun isValidRulePattern(pattern: String, matchType: RuleMatchType): Boolean {
         RuleMatchType.REGEX -> FilterPatternPolicy.compileRegex(pattern) != null
     }
 }
-
-/** Longest tester input that is matched; the remainder is ignored. */
-private const val MAX_RULE_TEST_TEXT_LENGTH = 512

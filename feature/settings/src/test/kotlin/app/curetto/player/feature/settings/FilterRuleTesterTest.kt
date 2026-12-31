@@ -98,6 +98,17 @@ class FilterRuleTesterTest {
         assertFalse(results.last().invalidPattern)
     }
 
+    @Test
+    fun matchesAgainstTheFullInput() {
+        val rules = listOf(
+            rule(RuleMatchType.CONTAINS_IGNORE_CASE, "vocal"),
+            rule(RuleMatchType.REGEX, "VOCAL$"),
+            rule(RuleMatchType.REGEX, "x$")
+        )
+        val results = evaluateFilterRules(rules, "x".repeat(512) + " vocal")
+        assertEquals(listOf(true, true, false), results.map { it.matched })
+    }
+
     private fun rule(matchType: RuleMatchType, pattern: String): FilterRule = FilterRule(
         name = "Test rule",
         pattern = pattern,

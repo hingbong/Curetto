@@ -200,8 +200,7 @@ private fun expandUnicodeCaseVariants(variants: List<String>): List<String> {
         while (offset < variant.length) {
             val cp = variant.codePointAt(offset)
             offset += Character.charCount(cp)
-            val isFullWidthAsciiLetter = cp in 0xFF21..0xFF3A || cp in 0xFF41..0xFF5A
-            if (cp > 0x7E && !isFullWidthAsciiLetter && Character.isLetter(cp)) {
+            if (cp > 0x7E && Character.isLetter(cp)) {
                 val lower = Character.toLowerCase(cp)
                 val upper = Character.toUpperCase(cp)
                 if (lower != upper) {

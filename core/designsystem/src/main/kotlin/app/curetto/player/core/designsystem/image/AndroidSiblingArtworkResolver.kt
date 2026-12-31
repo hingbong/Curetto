@@ -29,10 +29,12 @@ class AndroidSiblingArtworkResolver(
 ) : SiblingArtworkResolver {
     private val appContext: Context = context.applicationContext
 
-    override suspend fun findSiblingArtworkUri(audioContentUri: String): String? =
-        withContext(Dispatchers.IO) {
-            findSiblingArtwork(appContext, audioContentUri, safTreeUriProvider)?.toString()
-        }
+    override suspend fun <T : Any> decodeSiblingArtwork(
+        audioContentUri: String,
+        decode: (String) -> T?
+    ): T? = withContext(Dispatchers.IO) {
+        findSiblingArtwork(appContext, audioContentUri, safTreeUriProvider, decode)
+    }
 
     companion object {
         private val SIBLING_ART_NAMES = listOf(
@@ -55,11 +57,12 @@ class AndroidSiblingArtworkResolver(
         private val SIBLING_ART_PRIORITY: Map<String, Int> =
             SIBLING_ART_NAMES.withIndex().associate { (index, name) -> name to index }
 
-        private suspend fun findSiblingArtwork(
+        private suspend fun <T : Any> findSiblingArtwork(
             context: Context,
             audioUriString: String,
-            safTreeUriProvider: SafTreeUriProvider?
-        ): Uri? {
+            safTreeUriProvider: SafTreeUriProvider?,
+            decode: (String) -> T?
+        ): T? {
             val resolver = context.contentResolver
             val audioUri = audioUriString.toUri()
             if (audioUri.scheme != ContentResolver.SCHEME_CONTENT ||
@@ -91,22 +94,20 @@ class AndroidSiblingArtworkResolver(
             }
             val folder = relativePath?.takeIf { it.isNotBlank() } ?: return null
 
-            val mediaStoreUri = findSiblingArtworkInMediaStore(resolver, folder, volumeName)
-            if (mediaStoreUri != null) return mediaStoreUri
+            val volume = volumeName?.takeIf { it.isNotBlank() } ?: return null
+            val candidates = findSiblingArtworkInMediaStore(resolver, folder, volume)
+            decodeCandidates(candidates, decode)?.let { return it }
 
+            if (safTreeUriProvider == null) return null
             val normalizedFolder = WhitelistPathPolicy.normalize(folder) ?: return null
-            return if (safTreeUriProvider != null) {
-                findSiblingArtworkViaSaf(resolver, normalizedFolder, safTreeUriProvider)
-            } else {
-                null
-            }
+            return findSiblingArtworkViaSaf(resolver, normalizedFolder, safTreeUriProvider, decode)
         }
 
         private fun findSiblingArtworkInMediaStore(
             resolver: ContentResolver,
             folder: String,
-            volumeName: String?
-        ): Uri? {
+            volumeName: String
+        ): List<Pair<Int, String>> {
             val placeholders = SIBLING_ART_NAMES.joinToString(separator = ",") { "?" }
             val selection = "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND " +
                 "${MediaStore.Files.FileColumns.MEDIA_TYPE} = ? AND " +
@@ -115,14 +116,9 @@ class AndroidSiblingArtworkResolver(
                 folder,
                 MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString()
             ) + SIBLING_ART_NAMES
-            val collection = if (!volumeName.isNullOrBlank()) {
-                MediaStore.Files.getContentUri(volumeName)
-            } else {
-                MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
-            }
-            return try {
-                var bestId = -1L
-                var bestPriority = Int.MAX_VALUE
+            val collection = MediaStore.Files.getContentUri(volumeName)
+            val matches = mutableListOf<Pair<Int, String>>()
+            try {
                 resolver.query(
                     collection,
                     arrayOf(BaseColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME),
@@ -134,23 +130,22 @@ class AndroidSiblingArtworkResolver(
                         val id = cursor.getLong(0)
                         val name = cursor.getString(1)?.lowercase(Locale.ROOT) ?: continue
                         val priority = SIBLING_ART_PRIORITY[name] ?: continue
-                        if (priority < bestPriority) {
-                            bestPriority = priority
-                            bestId = id
-                        }
+                        val uri = ContentUris.withAppendedId(collection, id)
+                        matches.add(priority to uri.toString())
                     }
                 }
-                if (bestId >= 0L) ContentUris.withAppendedId(collection, bestId) else null
             } catch (_: RuntimeException) {
-                null
+                return emptyList()
             }
+            return matches
         }
 
-        private suspend fun findSiblingArtworkViaSaf(
+        private suspend fun <T : Any> findSiblingArtworkViaSaf(
             resolver: ContentResolver,
             normalizedFolder: String,
-            safTreeUriProvider: SafTreeUriProvider
-        ): Uri? {
+            safTreeUriProvider: SafTreeUriProvider,
+            decode: (String) -> T?
+        ): T? {
             val safTrees = try {
                 safTreeUriProvider.getSafTreeUris()
             } catch (e: CancellationException) {
@@ -191,8 +186,8 @@ class AndroidSiblingArtworkResolver(
                         segments = relativeSubPath.split('/')
                     ) ?: continue
                 }
-                val match = findBestSiblingInSafDirectory(resolver, treeUri, targetDocId)
-                if (match != null) return match
+                val candidates = findSiblingsInSafDirectory(resolver, treeUri, targetDocId)
+                decodeCandidates(candidates, decode)?.let { return it }
             }
             return null
         }
@@ -247,23 +242,22 @@ class AndroidSiblingArtworkResolver(
             return currentDocId
         }
 
-        private fun findBestSiblingInSafDirectory(
+        private fun findSiblingsInSafDirectory(
             resolver: ContentResolver,
             treeUri: Uri,
             dirDocId: String
-        ): Uri? {
+        ): List<Pair<Int, String>> {
             val childrenUri = try {
                 DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirDocId)
             } catch (_: RuntimeException) {
-                return null
+                return emptyList()
             }
             val projection = arrayOf(
                 DocumentsContract.Document.COLUMN_DOCUMENT_ID,
                 DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                 DocumentsContract.Document.COLUMN_MIME_TYPE
             )
-            var bestDocId: String? = null
-            var bestPriority = Int.MAX_VALUE
+            val matches = mutableListOf<Pair<Int, String>>()
             try {
                 resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
                     val idIndex = cursor.getColumnIndex(
@@ -287,21 +281,35 @@ class AndroidSiblingArtworkResolver(
                             continue
                         }
                         val priority = SIBLING_ART_PRIORITY[name.lowercase(Locale.ROOT)] ?: continue
-                        if (priority < bestPriority) {
-                            bestPriority = priority
-                            bestDocId = docId
+                        val uri = try {
+                            DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                        } catch (_: RuntimeException) {
+                            continue
                         }
+                        matches.add(priority to uri.toString())
                     }
                 }
             } catch (_: RuntimeException) {
-                return null
+                return emptyList()
             }
-            val winner = bestDocId ?: return null
-            return try {
-                DocumentsContract.buildDocumentUriUsingTree(treeUri, winner)
-            } catch (_: RuntimeException) {
-                null
-            }
+            return matches
         }
     }
+}
+
+internal suspend fun <T : Any> decodeCandidates(
+    candidates: List<Pair<Int, String>>,
+    decode: (String) -> T?
+): T? {
+    for ((_, uri) in candidates.sortedBy { it.first }) {
+        currentCoroutineContext().ensureActive()
+        try {
+            decode(uri)?.let { return it }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Another image in this folder may still decode.
+        }
+    }
+    return null
 }

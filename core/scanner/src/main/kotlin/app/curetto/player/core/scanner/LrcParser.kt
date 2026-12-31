@@ -24,6 +24,8 @@ object LrcParser {
     /** Upper bound for `[offset:N]` magnitude (1 hour) to avoid shifting timestamps wildly. */
     private const val MAX_OFFSET_MS: Long = 3_600_000L
 
+    private const val MAX_LINES = 20_000
+
     private val TIME_TAG = Regex(
         "\\[(?:(\\d{1,2}):(\\d{1,2}):(\\d{1,2})\\.(\\d{1,3})|" +
             "(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?)\\]"
@@ -44,18 +46,25 @@ object LrcParser {
         val timed = LinkedHashMap<Long, MutableList<String>>()
         val plainLines = mutableListOf<String>()
         var hasTimed = false
+        var remainingTags = MAX_LINES
+        var remainingText = MAX_LRC_BYTES
         for (rawLine in cleaned.lineSequence()) {
             val line = rawLine.trim()
             if (line.isEmpty()) continue
-            val matches = leadingTimeTags(line)
+            val matches = leadingTimeTags(line, remainingTags) ?: return emptyList()
+            remainingTags -= matches.size
             if (matches.isEmpty()) {
                 if (!METADATA_TAG.matches(line)) plainLines.add(line)
+                if (plainLines.size > MAX_LINES) return emptyList()
                 continue
             }
             hasTimed = true
             val rawContent = line.substring(matches.last().range.last + 1)
             val content = ELRC_INLINE_TAG.replace(rawContent, "").trim()
             if (content.isEmpty()) continue
+            // Each timestamp gets a copy of the line.
+            if (content.length > remainingText / matches.size) return emptyList()
+            remainingText -= content.length * matches.size
             for (match in matches) {
                 val hasHours = match.groupValues[1].isNotEmpty()
                 val hours = if (hasHours) match.groupValues[1].toLongOrNull() ?: 0L else 0L
@@ -114,11 +123,12 @@ object LrcParser {
      * optional whitespace between them). A timestamp that appears inside the lyric text is content,
      * not a second timed line.
      */
-    private fun leadingTimeTags(line: String): List<MatchResult> {
+    private fun leadingTimeTags(line: String, limit: Int): List<MatchResult>? {
         val matches = mutableListOf<MatchResult>()
         var index = 0
         while (true) {
             val match = TIME_TAG.matchAt(line, index) ?: break
+            if (matches.size >= limit) return null
             matches.add(match)
             index = match.range.last + 1
             while (index < line.length && line[index].isWhitespace()) index++

@@ -1,6 +1,7 @@
 package app.curetto.player.core.scanner
 
 import app.curetto.player.core.model.LyricsSource
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,6 +23,51 @@ class LyricsResolverTest {
     @After
     fun tearDown() {
         TtmlParser.parserFactory = originalParserFactory
+    }
+
+    @Test
+    fun skipsUnreadableSidecars() = runTest {
+        val damaged = "content://media/external/file/7"
+        val missing = "content://media/external/file/8"
+        val lrc = "content://media/external/file/9"
+        fun read(uri: String): ByteArray? = when (uri) {
+            damaged -> "<body><p>truncated".toByteArray()
+            lrc -> "[00:01]External".toByteArray()
+            else -> null
+        }
+        suspend fun bind(vararg candidates: Pair<String, Int>): String? {
+            val chosen = selectReadableLyricsCandidate(candidates.toList(), ::read)
+            val result = ExternalLyricsScanResult(
+                files = chosen?.let { mapOf("song" to it.first) }.orEmpty(),
+                mediaStoreComplete = true
+            )
+            return result.resolveUri("song", damaged)
+        }
+        for (uri in listOf(bind(damaged to 3), bind(damaged to 3, missing to 2))) {
+            assertEquals(null, uri)
+            val resolved = LyricsResolver.resolve(uri, "Embedded", ::read)
+            assertEquals(LyricsSource.EMBEDDED, resolved.info.source)
+        }
+        val selected = bind(damaged to 3, lrc to 2)
+        assertEquals(lrc, selected)
+        val lines = LyricsResolver.resolveLines(selected, "Embedded", ::read)
+        assertEquals("External", lines.single().primaryText)
+        val stale = LyricsResolver.resolveLines(damaged, "Embedded", ::read)
+        assertEquals("Embedded", stale.single().primaryText)
+    }
+
+    @Test
+    fun readsTtmlAfterALongXmlComment() = runTest {
+        val uri = "content://media/external/file/7"
+        val bytes = (
+            "<!--" + "comment ".repeat(100) + "-->" +
+                "<tt><body><p begin=\"0s\" dur=\"1s\">Line</p></body></tt>"
+            ).toByteArray()
+        val selected = selectReadableLyricsCandidate(listOf(uri to 3)) { bytes }
+        assertEquals(uri to 3, selected)
+        val lyrics = LyricsResolver.resolve(selected?.first, "Embedded", { bytes })
+        assertEquals(LyricsSource.EXTERNAL_TTML, lyrics.info.source)
+        assertEquals("Line", lyrics.lines.single().primaryText)
     }
 
     @Test

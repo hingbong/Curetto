@@ -8,6 +8,13 @@ import org.junit.Test
 
 class TrackSearchQueryTest {
     @Test
+    fun shortTermsIncludeMixedCaseUnicodePairs() {
+        val variants = parseTrackSearchQuery("юя tv").shortTokenGroups
+        assertTrue("Юя" in variants.first())
+        assertTrue("Ｔｖ" in variants.last())
+    }
+
+    @Test
     fun blankAndWhitespaceQueriesReturnEmpty() {
         val empty = ParsedTrackSearchQuery("", emptyList())
         assertEquals(empty, parseTrackSearchQuery(""))
@@ -22,7 +29,7 @@ class TrackSearchQueryTest {
                 ftsMatchQuery = "",
                 shortTokenGroups = listOf(
                     listOf("夜"),
-                    listOf("TV", "ＴＶ", "ｔｖ")
+                    listOf("TV", "ＴＶ", "ｔｖ", "ｔＶ", "Ｔｖ")
                 )
             ),
             parseTrackSearchQuery("夜 TV")
@@ -71,7 +78,7 @@ class TrackSearchQueryTest {
         assertEquals(
             ParsedTrackSearchQuery(
                 ftsMatchQuery = "(\"ぷりきゅあ\" OR \"プリキュア\" OR \"ﾌﾟﾘｷｭｱ\")",
-                shortTokenGroups = listOf(listOf("TV", "ＴＶ", "ｔｖ"))
+                shortTokenGroups = listOf(listOf("TV", "ＴＶ", "ｔｖ", "ｔＶ", "Ｔｖ"))
             ),
             parseTrackSearchQuery("プリキュア TV")
         )
@@ -83,7 +90,7 @@ class TrackSearchQueryTest {
             ParsedTrackSearchQuery(
                 ftsMatchQuery = "(\"abc\" OR \"ａｂｃ\" OR \"ＡＢＣ\") " +
                     "AND (\"かたかな\" OR \"カタカナ\" OR \"ｶﾀｶﾅ\")",
-                shortTokenGroups = listOf(listOf("tv", "ｔｖ", "ＴＶ"))
+                shortTokenGroups = listOf(listOf("tv", "ｔｖ", "ｔＶ", "Ｔｖ", "ＴＶ"))
             ),
             parseTrackSearchQuery("abc ABC ＡＢＣ tv TV かたかな カタカナ")
         )
@@ -95,9 +102,9 @@ class TrackSearchQueryTest {
             ParsedTrackSearchQuery(
                 ftsMatchQuery = "(\"long\" OR \"ｌｏｎｇ\" OR \"ＬＯＮＧ\")",
                 shortTokenGroups = listOf(
-                    listOf("ab", "ａｂ", "ＡＢ"),
-                    listOf("cd", "ｃｄ", "ＣＤ"),
-                    listOf("ef", "ｅｆ", "ＥＦ")
+                    listOf("ab", "ａｂ", "ａＢ", "Ａｂ", "ＡＢ"),
+                    listOf("cd", "ｃｄ", "ｃＤ", "Ｃｄ", "ＣＤ"),
+                    listOf("ef", "ｅｆ", "ｅＦ", "Ｅｆ", "ＥＦ")
                 )
             ),
             parseTrackSearchQuery("ab cd ef long")
@@ -255,13 +262,19 @@ class TrackSearchQueryTest {
                 1 to "(\"long\" OR \"ｌｏｎｇ\" OR \"ＬＯＮＧ\")",
                 2 to "%ab%",
                 3 to "%ａｂ%",
-                4 to "%ＡＢ%",
-                5 to "%cd%",
-                6 to "%ｃｄ%",
-                7 to "%ＣＤ%",
-                8 to "%ef%",
-                9 to "%ｅｆ%",
-                10 to "%ＥＦ%"
+                4 to "%ａＢ%",
+                5 to "%Ａｂ%",
+                6 to "%ＡＢ%",
+                7 to "%cd%",
+                8 to "%ｃｄ%",
+                9 to "%ｃＤ%",
+                10 to "%Ｃｄ%",
+                11 to "%ＣＤ%",
+                12 to "%ef%",
+                13 to "%ｅｆ%",
+                14 to "%ｅＦ%",
+                15 to "%Ｅｆ%",
+                16 to "%ＥＦ%"
             ),
             asciiRecorder.textBindings
         )

@@ -92,8 +92,13 @@ object LyricsResolver {
 
     internal fun isReadableExternalLyrics(
         bytes: ByteArray,
-        preferredLocale: Locale = Locale.getDefault()
-    ): Boolean = bytes.isNotEmpty() && parseExternal(bytes, preferredLocale) != null
+        preferredLocale: Locale = Locale.getDefault(),
+        expectTtml: Boolean = false
+    ): Boolean = if (expectTtml) {
+        TtmlParser.looksLikeTtml(bytes) && TtmlParser.parse(bytes, preferredLocale).isNotEmpty()
+    } else {
+        bytes.isNotEmpty() && parseExternal(bytes, preferredLocale) != null
+    }
 
     private fun parseExternal(bytes: ByteArray, preferredLocale: Locale): ParsedLyrics? =
         if (TtmlParser.looksLikeTtml(bytes)) {

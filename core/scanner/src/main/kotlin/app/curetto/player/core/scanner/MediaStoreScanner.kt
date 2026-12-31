@@ -184,8 +184,8 @@ class MediaStoreScanner @Inject constructor(
         val priorities = HashMap<String, Int>(candidates.size)
         for ((key, list) in candidates) {
             currentCoroutineContext().ensureActive()
-            if (list.isEmpty()) continue
-            val selected = selectReadableLyricsCandidate(list)
+            val selected = selectReadableLyricsCandidate(list, ::readBoundedExternalLyricsBytes)
+                ?: continue
             result[key] = selected.first
             priorities[key] = selected.second
         }
@@ -485,21 +485,6 @@ class MediaStoreScanner @Inject constructor(
         } else {
             list.add(uri to priority)
         }
-    }
-
-    private suspend fun selectReadableLyricsCandidate(
-        candidates: List<Pair<String, Int>>
-    ): Pair<String, Int> {
-        if (candidates.size == 1) return candidates[0]
-        val ordered = candidates.sortedByDescending { it.second }
-        for (candidate in ordered) {
-            currentCoroutineContext().ensureActive()
-            val bytes = readBoundedExternalLyricsBytes(candidate.first)
-            if (bytes != null && LyricsResolver.isReadableExternalLyrics(bytes)) {
-                return candidate
-            }
-        }
-        return ordered.first()
     }
 
     private fun readBoundedExternalLyricsBytes(uri: String): ByteArray? = try {
@@ -868,4 +853,20 @@ internal fun externalLyricsPriority(isTtml: Boolean, isPending: Boolean): Int = 
     !isTtml && !isPending -> 2
     isTtml && isPending -> 1
     else -> 0
+}
+
+internal suspend fun selectReadableLyricsCandidate(
+    candidates: List<Pair<String, Int>>,
+    read: (String) -> ByteArray?
+): Pair<String, Int>? {
+    for (candidate in candidates.sortedByDescending { it.second }) {
+        currentCoroutineContext().ensureActive()
+        val bytes = read(candidate.first) ?: continue
+        val isTtml = candidate.second == externalLyricsPriority(isTtml = true, isPending = false) ||
+            candidate.second == externalLyricsPriority(isTtml = true, isPending = true)
+        if (LyricsResolver.isReadableExternalLyrics(bytes, expectTtml = isTtml)) {
+            return candidate
+        }
+    }
+    return null
 }

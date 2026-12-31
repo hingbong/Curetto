@@ -97,30 +97,23 @@ class AudioArtworkFetcher private constructor(
             }
 
             if (audioUri != null) {
-                val sibling = try {
-                    siblingArtworkResolver.findSiblingArtworkUri(audioUri)
+                val decoded = try {
+                    siblingArtworkResolver.decodeSiblingArtwork(audioUri) { uri ->
+                        decodeUri(uri, target, options.scale, options.allowHardware)
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     null
                 }
                 currentCoroutineContext().ensureActive()
-                if (sibling != null) {
-                    val decoded = decodeUri(
-                        sibling,
-                        target,
-                        options.scale,
-                        options.allowHardware
+                if (decoded != null) {
+                    if (useNegativeCache) clearNegativeArtwork(audioUri)
+                    return@withPermit ImageFetchResult(
+                        decoded.image,
+                        isSampled = decoded.isSampled,
+                        dataSource = DataSource.DISK
                     )
-                    currentCoroutineContext().ensureActive()
-                    if (decoded != null) {
-                        if (useNegativeCache) clearNegativeArtwork(audioUri)
-                        return@withPermit ImageFetchResult(
-                            decoded.image,
-                            isSampled = decoded.isSampled,
-                            dataSource = DataSource.DISK
-                        )
-                    }
                 }
             }
 

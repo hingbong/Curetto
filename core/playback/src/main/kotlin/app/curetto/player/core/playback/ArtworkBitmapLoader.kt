@@ -61,23 +61,16 @@ internal class ArtworkBitmapLoader(
         cacheKey = uri.toString()
     ) {
         decodeEmbeddedArtwork(uri)?.let { return@submitRequest it }
-        val siblingUri = try {
-            siblingArtworkResolver?.findSiblingArtworkUri(uri.toString())
+        val sibling = try {
+            siblingArtworkResolver?.decodeSiblingArtwork(uri.toString()) { candidate ->
+                decodeImage(ImageDecoder.createSource(resolver, candidate.toUri()))
+            }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Exception) {
             null
         }
-        if (siblingUri != null) {
-            val siblingBitmap = try {
-                decodeImage(ImageDecoder.createSource(resolver, siblingUri.toUri()))
-            } catch (_: Exception) {
-                null
-            }
-            if (siblingBitmap != null) {
-                return@submitRequest siblingBitmap
-            }
-        }
+        if (sibling != null) return@submitRequest sibling
         val mimeType = resolver.getType(uri)
         if (mimeType != null && supportsMimeType(mimeType)) {
             decodeImage(ImageDecoder.createSource(resolver, uri))

@@ -37,6 +37,7 @@ private val LYRIC_SLOT_GAP = 6.dp
  * Sorted lists are searched by binary search; an unsorted list keeps the linear last-match scan.
  */
 class LyricTimeline(lines: List<LrcLine>) {
+    val isTimed = lines.any { it.startTimeMs > 0L || it.endTimeMs != null }
     private val starts = LongArray(lines.size) { index -> lines[index].startTimeMs }
     private val ends = Array(lines.size) { index -> lines[index].endTimeMs }
     private val isSorted = (1 until starts.size).all { index -> starts[index] >= starts[index - 1] }
@@ -115,8 +116,8 @@ fun TwoLineLyricsView(
     emptyText: String = stringResource(R.string.no_lyrics),
     showNextLine: Boolean = true
 ) {
-    val isTimed = remember(lines) { lines.any { it.startTimeMs > 0L } }
     val timeline = remember(lines) { LyricTimeline(lines) }
+    val isTimed = timeline.isTimed
     val activeIndex = remember(timeline, currentTimeMs, isTimed, lines.size) {
         when {
             lines.isEmpty() -> -1

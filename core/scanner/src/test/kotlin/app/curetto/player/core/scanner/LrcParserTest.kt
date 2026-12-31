@@ -7,6 +7,16 @@ import org.junit.Test
 
 class LrcParserTest {
     @Test
+    fun limitsRepeatedTextAndTimestamps() {
+        val distinct = (0 until 3000).joinToString("") { "[${it / 60}:${it % 60}]" }
+        assertEquals(3000, LrcParser.parse(distinct + "a").size)
+        assertTrue(LrcParser.parse(distinct + "a".repeat(1000)).isEmpty())
+        val repeated = "[00:01]".repeat(3000) + "a".repeat(1000)
+        assertTrue(LrcParser.parse(repeated).isEmpty())
+        assertTrue(LrcParser.parse("[00:01]".repeat(21_000) + "a").isEmpty())
+    }
+
+    @Test
     fun parsesCentisecondAndMillisecondTimestamps() {
         val text = "[00:01.00]First\n[00:02.50]Second\n[00:03.500]Third"
         val lines = LrcParser.parse(text)

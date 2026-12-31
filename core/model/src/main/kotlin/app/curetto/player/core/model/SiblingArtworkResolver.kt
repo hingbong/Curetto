@@ -6,5 +6,5 @@ package app.curetto.player.core.model
  * `:core:designsystem`.
  */
 interface SiblingArtworkResolver {
-    suspend fun findSiblingArtworkUri(audioContentUri: String): String?
+    suspend fun <T : Any> decodeSiblingArtwork(audioContentUri: String, decode: (String) -> T?): T?
 }
