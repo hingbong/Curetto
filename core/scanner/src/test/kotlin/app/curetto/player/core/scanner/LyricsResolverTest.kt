@@ -129,7 +129,7 @@ class LyricsResolverTest {
             "<!--" + "comment ".repeat(100) + "-->" +
                 "<tt><body><p begin=\"0s\" dur=\"1s\">Line</p></body></tt>"
             ).toByteArray()
-        val selected = selectReadableLyricsCandidate(listOf(uri to 3)) { bytes }
+        val selected = selectReadableLyricsCandidate(listOf(uri to 3), read = { bytes })
         assertEquals(uri to 3, selected)
         val lyrics = LyricsResolver.resolve(selected?.first, "Embedded", { bytes })
         assertEquals(LyricsSource.EXTERNAL_TTML, lyrics.info.source)
