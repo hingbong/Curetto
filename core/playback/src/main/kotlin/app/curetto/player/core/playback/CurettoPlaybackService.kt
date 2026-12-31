@@ -109,6 +109,7 @@ class CurettoPlaybackService : MediaSessionService() {
     private var consecutivePlayerErrors = 0
     private val alarmManager: AlarmManager? by lazy { getSystemService(AlarmManager::class.java) }
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val eventWriterScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val eventWrites = Channel<PlayEventRecord>(Channel.UNLIMITED)
     private val statePersistenceScope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO.limitedParallelism(1)
@@ -270,12 +271,16 @@ class CurettoPlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .experimentalSetDynamicSchedulingEnabled(true)
             .build()
-        CoroutineScope(Dispatchers.IO).launch {
-            drainPlayEvents(
-                eventWrites,
-                onFailure = { Log.w(TAG, "Unable to persist play event", it) },
-                write = statsRepository::recordPlayEvent
-            )
+        eventWriterScope.launch {
+            try {
+                drainPlayEvents(
+                    eventWrites,
+                    onFailure = { Log.w(TAG, "Unable to persist play event", it) },
+                    write = statsRepository::recordPlayEvent
+                )
+            } finally {
+                eventWriterScope.cancel()
+            }
         }
         playEventTracker = PlayEventTracker(
             elapsedRealtimeMs = { SystemClock.elapsedRealtime() },

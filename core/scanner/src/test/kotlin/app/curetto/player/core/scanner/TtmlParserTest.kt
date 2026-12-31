@@ -112,6 +112,20 @@ class TtmlParserTest {
     }
 
     @Test
+    fun ignoresMalformedSectionEndAttribute() {
+        val lines = TtmlParser.parse(
+            """
+            <tt><body>
+              <div begin="2s" end="bad"><p begin="1s" dur="2s">Kept</p></div>
+            </body></tt>
+            """.trimIndent()
+        )
+        assertEquals(listOf("Kept"), lines.map { it.primaryText })
+        assertEquals(listOf(3000L), lines.map { it.startTimeMs })
+        assertEquals(listOf(5000L), lines.map { it.endTimeMs })
+    }
+
+    @Test
     fun usesDurationAndSectionEndWhenLineEndsAreInvalid() {
         val lines = TtmlParser.parse(
             """

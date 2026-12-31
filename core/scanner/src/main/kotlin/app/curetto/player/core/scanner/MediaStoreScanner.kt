@@ -164,7 +164,11 @@ class MediaStoreScanner @Inject constructor(
      * priority entry wins: published `.ttml`, published `.lrc`, pending `.ttml`, then pending
      * `.lrc`.
      */
-    internal suspend fun queryLrcFiles(whitelistPaths: List<String>): ExternalLyricsScanResult {
+    internal suspend fun queryLrcFiles(
+        whitelistPaths: List<String>,
+        trustedExistingUris: Set<String> = emptySet(),
+        bypassValidationCache: Boolean = false
+    ): ExternalLyricsScanResult {
         val prefixes = whitelistPaths
             .mapNotNull { LibraryPathMatcher.normalizeDirectoryPrefix(it) }
             .distinct()
@@ -177,14 +181,34 @@ class MediaStoreScanner @Inject constructor(
             )
         }
         val candidates = HashMap<String, MutableList<Pair<String, Int>>>()
-        val mediaStoreFailed = queryMediaStoreLrcFiles(prefixes, candidates)
-        val safStatus = querySafLrcFiles(prefixes, candidates)
+        val stamps = HashMap<String, LyricsFileStamp>()
+        val mediaStoreFailed = queryMediaStoreLrcFiles(prefixes, candidates, stamps)
+        val safStatus = querySafLrcFiles(prefixes, candidates, stamps)
         val result = HashMap<String, String>(candidates.size)
         val priorities = HashMap<String, Int>(candidates.size)
         for ((key, list) in candidates) {
             currentCoroutineContext().ensureActive()
-            val selected = selectReadableLyricsCandidate(list, ::readBoundedExternalLyricsBytes)
-                ?: continue
+            val selected = selectReadableLyricsCandidate(
+                candidates = list,
+                read = ::readBoundedExternalLyricsBytes,
+                canSkipSingleValidation = { uri ->
+                    !bypassValidationCache &&
+                        uri in trustedExistingUris &&
+                        !hasLyricsStampChanged(uri, stamps[uri])
+                },
+                cachedReadability = { uri, isTtml ->
+                    if (bypassValidationCache) {
+                        null
+                    } else {
+                        getCachedLyricsReadability(uri, stamps[uri], isTtml)
+                    }
+                },
+                onValidated = { uri, isTtml, readable ->
+                    stamps[uri]?.let { stamp ->
+                        putCachedLyricsReadability(uri, stamp, isTtml, readable)
+                    }
+                }
+            ) ?: continue
             result[key] = selected.first
             priorities[key] = selected.second
         }
@@ -199,7 +223,8 @@ class MediaStoreScanner @Inject constructor(
 
     private suspend fun queryMediaStoreLrcFiles(
         prefixes: List<String>,
-        candidates: MutableMap<String, MutableList<Pair<String, Int>>>
+        candidates: MutableMap<String, MutableList<Pair<String, Int>>>,
+        stamps: MutableMap<String, LyricsFileStamp>
     ): Boolean = try {
         val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
         val projection = arrayOf(
@@ -207,7 +232,9 @@ class MediaStoreScanner @Inject constructor(
             "_display_name",
             "relative_path",
             MediaStore.MediaColumns.IS_PENDING,
-            MediaStore.MediaColumns.DATE_EXPIRES
+            MediaStore.MediaColumns.DATE_EXPIRES,
+            MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.SIZE
         )
         val allMatch = prefixes.any { it.isEmpty() }
         val pathClause: String
@@ -231,6 +258,8 @@ class MediaStoreScanner @Inject constructor(
             val pathIndex = activeCursor.getColumnIndexOrThrow("relative_path")
             val pendingIndex = activeCursor.getColumnIndex(MediaStore.MediaColumns.IS_PENDING)
             val expiresIndex = activeCursor.getColumnIndex(MediaStore.MediaColumns.DATE_EXPIRES)
+            val modifiedIndex = activeCursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+            val sizeIndex = activeCursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
             while (activeCursor.moveToNext()) {
                 currentCoroutineContext().ensureActive()
                 val id = activeCursor.getLong(idIndex)
@@ -247,6 +276,11 @@ class MediaStoreScanner @Inject constructor(
                 val priority = externalLyricsPriority(isTtml = isTtml, isPending = isPending)
                 val key = lrcKey(path, name)
                 val uri = ContentUris.withAppendedId(collection, id).toString()
+                val modified = activeCursor.getLongOrNull(modifiedIndex)
+                val size = activeCursor.getLongOrNull(sizeIndex)
+                if (modified != null && size != null && modified >= 0L && size >= 0L) {
+                    stamps[uri] = LyricsFileStamp(modified = modified, size = size)
+                }
                 recordExternalLyrics(candidates, key, uri, priority)
             }
         }
@@ -259,7 +293,8 @@ class MediaStoreScanner @Inject constructor(
 
     private suspend fun querySafLrcFiles(
         prefixes: List<String>,
-        candidates: MutableMap<String, MutableList<Pair<String, Int>>>
+        candidates: MutableMap<String, MutableList<Pair<String, Int>>>,
+        stamps: MutableMap<String, LyricsFileStamp>
     ): SafLyricsScanStatus {
         val safTrees = try {
             localDeviceStateStore.getSafTreeUris()
@@ -322,7 +357,8 @@ class MediaStoreScanner @Inject constructor(
                 visitedDocs = visitedDocs,
                 budget = budget,
                 treeState = treeState,
-                candidates = candidates
+                candidates = candidates,
+                stamps = stamps
             )
             if (treeState.incomplete) {
                 val effectivePrefix = treePrefix ?: safTreePrefix(treeUri.toString())
@@ -346,7 +382,8 @@ class MediaStoreScanner @Inject constructor(
         visitedDocs: MutableSet<String>,
         budget: SafTraversalBudget,
         treeState: SafTreeState,
-        candidates: MutableMap<String, MutableList<Pair<String, Int>>>
+        candidates: MutableMap<String, MutableList<Pair<String, Int>>>,
+        stamps: MutableMap<String, LyricsFileStamp>
     ) {
         if (depth > MAX_SAF_DEPTH) {
             treeState.incomplete = true
@@ -366,7 +403,9 @@ class MediaStoreScanner @Inject constructor(
         val projection = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+            DocumentsContract.Document.COLUMN_SIZE
         )
         val sortOrder = "${DocumentsContract.Document.COLUMN_DISPLAY_NAME} ASC"
         val subDirs = ArrayList<Pair<String, String>>()
@@ -391,6 +430,12 @@ class MediaStoreScanner @Inject constructor(
                 )
                 val mimeIndex = activeCursor.getColumnIndex(
                     DocumentsContract.Document.COLUMN_MIME_TYPE
+                )
+                val modifiedIndex = activeCursor.getColumnIndex(
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED
+                )
+                val sizeIndex = activeCursor.getColumnIndex(
+                    DocumentsContract.Document.COLUMN_SIZE
                 )
                 while (activeCursor.moveToNext()) {
                     currentCoroutineContext().ensureActive()
@@ -434,6 +479,11 @@ class MediaStoreScanner @Inject constructor(
                         treeState.incomplete = true
                         continue
                     }
+                    val modified = activeCursor.getLongOrNull(modifiedIndex)
+                    val size = activeCursor.getLongOrNull(sizeIndex)
+                    if (modified != null && size != null && modified >= 0L && size >= 0L) {
+                        stamps[docUri] = LyricsFileStamp(modified = modified, size = size)
+                    }
                     val priority = externalLyricsPriority(isTtml = isTtml, isPending = false)
                     recordExternalLyrics(
                         candidates = candidates,
@@ -464,7 +514,8 @@ class MediaStoreScanner @Inject constructor(
                 visitedDocs = visitedDocs,
                 budget = budget,
                 treeState = treeState,
-                candidates = candidates
+                candidates = candidates,
+                stamps = stamps
             )
         }
     }
@@ -659,6 +710,59 @@ class MediaStoreScanner @Inject constructor(
     private fun Cursor.getIntOrNull(index: Int): Int? =
         if (index < 0 || isNull(index)) null else getInt(index)
 
+    private val lyricsReadabilityLock = Any()
+    private val lyricsReadabilityCache =
+        object : LinkedHashMap<String, CachedLyricsReadability>(64, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<String, CachedLyricsReadability>?
+            ): Boolean = size > MAX_LYRICS_VALIDATION_CACHE_SIZE
+        }
+
+    private fun hasLyricsStampChanged(uri: String, currentStamp: LyricsFileStamp?): Boolean {
+        if (currentStamp == null) return false
+        val cached = synchronized(lyricsReadabilityLock) { lyricsReadabilityCache[uri] }
+            ?: return false
+        return cached.stamp != currentStamp
+    }
+
+    private fun getCachedLyricsReadability(
+        uri: String,
+        currentStamp: LyricsFileStamp?,
+        isTtml: Boolean
+    ): Boolean? {
+        if (currentStamp == null) return null
+        val cached = synchronized(lyricsReadabilityLock) { lyricsReadabilityCache[uri] }
+            ?: return null
+        return if (cached.stamp == currentStamp && cached.isTtml == isTtml) {
+            cached.readable
+        } else {
+            null
+        }
+    }
+
+    private fun putCachedLyricsReadability(
+        uri: String,
+        stamp: LyricsFileStamp,
+        isTtml: Boolean,
+        readable: Boolean
+    ) {
+        synchronized(lyricsReadabilityLock) {
+            lyricsReadabilityCache[uri] = CachedLyricsReadability(
+                stamp = stamp,
+                isTtml = isTtml,
+                readable = readable
+            )
+        }
+    }
+
+    private data class LyricsFileStamp(val modified: Long, val size: Long)
+
+    private data class CachedLyricsReadability(
+        val stamp: LyricsFileStamp,
+        val isTtml: Boolean,
+        val readable: Boolean
+    )
+
     private data class SafLyricsScanStatus(
         val allIncomplete: Boolean,
         val incompleteTreePrefixes: Set<String>
@@ -676,6 +780,7 @@ class MediaStoreScanner @Inject constructor(
         private const val MAX_SAF_VISITED_DOCUMENTS = 100_000
         private const val MAX_SAF_LYRICS_FILES = 25_000
         private const val MAX_EXTERNAL_LYRICS_VALIDATION_BYTES = 2 * 1024 * 1024
+        private const val MAX_LYRICS_VALIDATION_CACHE_SIZE = 8_192
     }
 }
 
@@ -847,16 +952,29 @@ internal fun externalLyricsPriority(isTtml: Boolean, isPending: Boolean): Int = 
 
 internal suspend fun selectReadableLyricsCandidate(
     candidates: List<Pair<String, Int>>,
-    read: (String) -> ByteArray?
+    read: (String) -> ByteArray?,
+    canSkipSingleValidation: (String) -> Boolean = { false },
+    cachedReadability: (String, Boolean) -> Boolean? = { _, _ -> null },
+    onValidated: (String, Boolean, Boolean) -> Unit = { _, _, _ -> }
 ): Pair<String, Int>? {
+    if (candidates.isEmpty()) return null
+    if (candidates.size == 1 && canSkipSingleValidation(candidates[0].first)) {
+        return candidates[0]
+    }
+    val ttmlPublished = externalLyricsPriority(isTtml = true, isPending = false)
+    val ttmlPending = externalLyricsPriority(isTtml = true, isPending = true)
     for (candidate in candidates.sortedByDescending { it.second }) {
         currentCoroutineContext().ensureActive()
-        val bytes = read(candidate.first) ?: continue
-        val isTtml = candidate.second == externalLyricsPriority(isTtml = true, isPending = false) ||
-            candidate.second == externalLyricsPriority(isTtml = true, isPending = true)
-        if (LyricsResolver.isReadableExternalLyrics(bytes, expectTtml = isTtml)) {
-            return candidate
+        val isTtml = candidate.second == ttmlPublished || candidate.second == ttmlPending
+        val cached = cachedReadability(candidate.first, isTtml)
+        if (cached != null) {
+            if (cached) return candidate
+            continue
         }
+        val bytes = read(candidate.first) ?: continue
+        val readable = LyricsResolver.isReadableExternalLyrics(bytes, expectTtml = isTtml)
+        onValidated(candidate.first, isTtml, readable)
+        if (readable) return candidate
     }
     return null
 }

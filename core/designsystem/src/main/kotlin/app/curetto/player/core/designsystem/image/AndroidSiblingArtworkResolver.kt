@@ -94,7 +94,7 @@ class AndroidSiblingArtworkResolver(
             }
             val folder = relativePath?.takeIf { it.isNotBlank() } ?: return null
 
-            val volume = volumeName?.takeIf { it.isNotBlank() } ?: return null
+            val volume = volumeName?.takeIf { it.isNotBlank() } ?: MediaStore.VOLUME_EXTERNAL
             val candidates = findSiblingArtworkInMediaStore(resolver, folder, volume)
             decodeCandidates(candidates, decode)?.let { return it }
 

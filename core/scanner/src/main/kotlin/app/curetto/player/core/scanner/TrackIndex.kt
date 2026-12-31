@@ -50,12 +50,21 @@ class TrackIndex(projections: List<TrackSummaryProjection>) {
         fun distance(track: TrackSummaryProjection): Long =
             expectedDurationMs?.let { abs(track.durationMs - it) } ?: 0L
 
+        fun isVisible(track: TrackSummaryProjection): Boolean =
+            !track.isExcluded || track.isForceIncluded
+
         val best = minWithOrNull(
             compareBy<TrackSummaryProjection> { distance(it) }.then(PREFERRED_ORDER)
         ) ?: return null
         val closest = distance(best)
+        val bestVisible = isVisible(best)
         for (other in this) {
-            if (other.fileId == best.fileId || distance(other) != closest) continue
+            if (other.fileId == best.fileId ||
+                distance(other) != closest ||
+                isVisible(other) != bestVisible
+            ) {
+                continue
+            }
             if (best.trackFingerprint.isBlank() ||
                 other.trackFingerprint != best.trackFingerprint
             ) {

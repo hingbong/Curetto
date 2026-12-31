@@ -57,6 +57,72 @@ class LyricsResolverTest {
     }
 
     @Test
+    fun skipsReadingSingleTrustedExistingSidecar() = runTest {
+        val uri = "content://media/external/file/7"
+        var reads = 0
+        val selected = selectReadableLyricsCandidate(
+            candidates = listOf(uri to 2),
+            read = {
+                reads++
+                "[00:01]External".toByteArray()
+            },
+            canSkipSingleValidation = { it == uri }
+        )
+        assertEquals(uri to 2, selected)
+        assertEquals(0, reads)
+    }
+
+    @Test
+    fun validatesMultipleCandidatesEvenWhenTrusted() = runTest {
+        val ttml = "content://media/external/file/7"
+        val lrc = "content://media/external/file/8"
+        var reads = 0
+        val selected = selectReadableLyricsCandidate(
+            candidates = listOf(ttml to 3, lrc to 2),
+            read = { uri ->
+                reads++
+                if (uri == ttml) "<body><p>broken".toByteArray() else "[00:01]Ok".toByteArray()
+            },
+            canSkipSingleValidation = { true }
+        )
+        assertEquals(lrc to 2, selected)
+        assertEquals(2, reads)
+    }
+
+    @Test
+    fun usesCachedReadabilityWithoutRereading() = runTest {
+        val damaged = "content://media/external/file/7"
+        val lrc = "content://media/external/file/8"
+        val cache = mutableMapOf<Pair<String, Boolean>, Boolean>()
+        var reads = 0
+        fun read(uri: String): ByteArray {
+            reads++
+            return if (uri == damaged) {
+                "<body><p>broken".toByteArray()
+            } else {
+                "[00:01]Ok".toByteArray()
+            }
+        }
+        val first = selectReadableLyricsCandidate(
+            candidates = listOf(damaged to 3, lrc to 2),
+            read = ::read,
+            cachedReadability = { uri, isTtml -> cache[uri to isTtml] },
+            onValidated = { uri, isTtml, readable -> cache[uri to isTtml] = readable }
+        )
+        assertEquals(lrc to 2, first)
+        assertEquals(2, reads)
+
+        val second = selectReadableLyricsCandidate(
+            candidates = listOf(damaged to 3, lrc to 2),
+            read = ::read,
+            cachedReadability = { uri, isTtml -> cache[uri to isTtml] },
+            onValidated = { uri, isTtml, readable -> cache[uri to isTtml] = readable }
+        )
+        assertEquals(lrc to 2, second)
+        assertEquals(2, reads)
+    }
+
+    @Test
     fun readsTtmlAfterALongXmlComment() = runTest {
         val uri = "content://media/external/file/7"
         val bytes = (

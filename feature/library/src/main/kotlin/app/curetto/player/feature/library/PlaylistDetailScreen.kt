@@ -123,6 +123,7 @@ class PlaylistDetailViewModel @AssistedInject constructor(
     val mutating: StateFlow<Boolean> = _mutating.asStateFlow()
 
     fun playEntry(current: List<PlaylistEntry>, index: Int) {
+        if (index !in current.indices) return
         if (current[index].resolvedTrack == null) return
         val startIndex = current.subList(0, index).count { it.resolvedTrack != null }
         val resolved = current.mapNotNull { it.resolvedTrack }
@@ -136,6 +137,7 @@ class PlaylistDetailViewModel @AssistedInject constructor(
 
     fun moveEntry(current: List<PlaylistEntry>, index: Int, up: Boolean) {
         if (_mutating.value) return
+        if (index !in current.indices) return
         val entry = current[index]
         val target = current.getOrNull(if (up) index - 1 else index + 1) ?: return
         _mutating.value = true

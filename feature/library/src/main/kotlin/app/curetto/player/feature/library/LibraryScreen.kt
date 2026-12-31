@@ -113,6 +113,12 @@ fun LibraryScreen(
     var addToPlaylistTarget by remember { mutableStateOf<TrackSummary?>(null) }
     var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
 
+    LaunchedEffect(showSetup) {
+        if (showSetup && query.isNotEmpty()) {
+            viewModel.onQueryChange("")
+        }
+    }
+
     LaunchedEffect(addToPlaylistTargetFileId) {
         val id = addToPlaylistTargetFileId
         if (id == null) {

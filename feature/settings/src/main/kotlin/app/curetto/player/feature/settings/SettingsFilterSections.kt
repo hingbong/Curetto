@@ -113,6 +113,9 @@ internal fun FilterRulesSection(
                         .fillMaxWidth()
                         .testTag("settings_rule_tester_input"),
                     lineLimits = TextFieldLineLimits.SingleLine,
+                    inputTransformation = InputTransformation {
+                        if (length > MAX_RULE_TEST_INPUT_LENGTH) revertAllChanges()
+                    },
                     label = { Text(text = stringResource(R.string.rule_tester_input_label)) },
                     placeholder = {
                         Text(text = stringResource(R.string.rule_tester_placeholder))
@@ -501,3 +504,4 @@ private fun ChoiceRow(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 private const val RULE_TESTER_DEBOUNCE_MS = 150L
+private const val MAX_RULE_TEST_INPUT_LENGTH = 4_096

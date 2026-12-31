@@ -192,9 +192,9 @@ object TtmlParser {
                     ends[depth] = 0L
                 } else {
                     starts[depth] = start
-                    val end = getAttribute(parser, "end")?.let { absoluteTime(it, parent) ?: 0L }
+                    val end = getAttribute(parser, "end")?.let { absoluteTime(it, parent) }
                     val durationEnd = getAttribute(parser, "dur")?.let {
-                        absoluteTime(it, start) ?: 0L
+                        absoluteTime(it, start)
                     }
                     ends[depth] = earlier(ends[depth], earlier(end, durationEnd))
                 }

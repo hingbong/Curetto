@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
@@ -26,8 +27,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -97,16 +98,22 @@ internal fun AddToPlaylistDialog(
             } else {
                 val focusManager = LocalFocusManager.current
                 val query = searchState.text.toString().trim()
-                val matches = if (query.isEmpty()) {
-                    playlists
-                } else {
-                    key(query, playlists) {
-                        produceState<List<PlaylistSummary>?>(null) {
-                            value = withContext(Dispatchers.Default) {
-                                matchingPlaylists(playlists, query)
-                            }
-                        }.value
+                val matches by produceState<List<PlaylistSummary>?>(
+                    initialValue = if (query.isEmpty()) playlists else null,
+                    key1 = query,
+                    key2 = playlists
+                ) {
+                    value = if (query.isEmpty()) {
+                        playlists
+                    } else {
+                        withContext(Dispatchers.Default) {
+                            matchingPlaylists(playlists, query)
+                        }
                     }
+                }
+                val listState = rememberLazyListState()
+                LaunchedEffect(query) {
+                    listState.scrollToItem(0)
                 }
                 Column(modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
@@ -135,20 +142,20 @@ internal fun AddToPlaylistDialog(
                             .padding(bottom = 8.dp)
                             .testTag("playlist_search")
                     )
-                    key(query) {
-                        LazyColumn(
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .testTag("playlist_choices")
-                        ) {
-                            if (matches == null) {
-                                item { CircularProgressIndicator() }
-                            } else if (matches.isEmpty()) {
-                                item { Text(stringResource(R.string.library_search_no_match)) }
-                            } else {
-                                items(items = matches, key = { it.id }) { playlist ->
-                                    PlaylistChoice(playlist, onSelectPlaylist)
-                                }
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .testTag("playlist_choices")
+                    ) {
+                        val currentMatches = matches
+                        if (currentMatches == null) {
+                            item { CircularProgressIndicator() }
+                        } else if (currentMatches.isEmpty()) {
+                            item { Text(stringResource(R.string.library_search_no_match)) }
+                        } else {
+                            items(items = currentMatches, key = { it.id }) { playlist ->
+                                PlaylistChoice(playlist, onSelectPlaylist)
                             }
                         }
                     }

@@ -96,7 +96,10 @@ class LibraryScanner @Inject constructor(
                     }
                     if (whitelist.isEmpty()) {
                         // Removing the last folder can be interrupted between DataStore and Room.
-                        check(clearEmptySelection()) { "Scan folders changed during removal" }
+                        if (!clearEmptySelection()) {
+                            mutableProgress.value = mutableProgress.value.copy(isScanning = false)
+                            return@withLock ScanOutcome.FAILED_TRANSIENT
+                        }
                         return@withLock ScanOutcome.SUCCESS
                     }
                     if (identityManager.ensureIdentityMigrated()) fullScan = true
@@ -115,8 +118,17 @@ class LibraryScanner @Inject constructor(
                         .associate { it.trackFingerprint to it.isForceIncluded }
                     val existingRows = trackDao.getScanRows().associateBy { it.fileId }
                     val storedSortKeys = StoredSortKeyIndex(trackSortKeyDao.getAll())
+                    val trustedExistingLrcUris = if (fullScan) {
+                        emptySet()
+                    } else {
+                        existingRows.values.mapNotNullTo(HashSet()) { it.externalLrcUri }
+                    }
                     val initialLrcScan = withContext(Dispatchers.IO) {
-                        mediaStoreScanner.queryLrcFiles(whitelist)
+                        mediaStoreScanner.queryLrcFiles(
+                            whitelistPaths = whitelist,
+                            trustedExistingUris = trustedExistingLrcUris,
+                            bypassValidationCache = fullScan
+                        )
                     }
                     val lrcScan = if (
                         !initialLrcScan.mediaStoreComplete &&
@@ -319,8 +331,8 @@ class LibraryScanner @Inject constructor(
                             refreshUpsertEntity(entity, refreshedIndex)
                         }
                         upsertInBatches(refreshedUpserts)
-                        check(preferencesRepairState.readScanFolders() == whitelist) {
-                            "Scan folders changed during scan"
+                        if (preferencesRepairState.readScanFolders() != whitelist) {
+                            throw ScanFoldersChangedException()
                         }
                         refreshedIndex
                     }
@@ -340,6 +352,9 @@ class LibraryScanner @Inject constructor(
                 } catch (e: CancellationException) {
                     mutableProgress.value = mutableProgress.value.copy(isScanning = false)
                     throw e
+                } catch (_: ScanFoldersChangedException) {
+                    mutableProgress.value = mutableProgress.value.copy(isScanning = false)
+                    ScanOutcome.FAILED_TRANSIENT
                 } catch (e: SecurityException) {
                     fail(e)
                     ScanOutcome.REFUSED_PERMANENT
@@ -359,19 +374,21 @@ class LibraryScanner @Inject constructor(
     }
 
     private suspend fun clearEmptySelection(): Boolean {
-        val cleared = database.withWriteTransaction {
+        val deletedCount = database.withWriteTransaction {
             if (preferencesRepairState.readScanFolders()?.isEmpty() != true) {
-                return@withWriteTransaction false
+                return@withWriteTransaction -1
             }
             trackDao.deleteAll()
-            true
         }
-        if (cleared) {
+        if (deletedCount < 0) return false
+        if (deletedCount > 0) {
             mutableScanRevision.value += 1L
-            mutableProgress.value = ScanProgress()
         }
-        return cleared
+        mutableProgress.value = ScanProgress()
+        return true
     }
+
+    private class ScanFoldersChangedException : Exception()
 
     /**
      * Updates a track's force-include override and its materialized `tracks.isForceIncluded` flag

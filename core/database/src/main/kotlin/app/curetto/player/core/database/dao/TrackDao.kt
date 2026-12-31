@@ -324,7 +324,7 @@ interface TrackDao {
     suspend fun deleteByIdsChunk(fileIds: List<Long>)
 
     @Query("DELETE FROM tracks")
-    suspend fun deleteAll()
+    suspend fun deleteAll(): Int
 
     @Query(
         "UPDATE tracks SET isExcluded = :isExcluded, excludedByRuleId = :ruleId " +

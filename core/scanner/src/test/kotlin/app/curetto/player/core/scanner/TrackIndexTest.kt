@@ -7,6 +7,24 @@ import org.junit.Test
 
 class TrackIndexTest {
     @Test
+    fun visibleRecordingWinsOverExcludedTie() {
+        val key = "song|artist|100"
+        val excluded = projection(
+            fileId = 1L,
+            fingerprint = "excluded",
+            semanticKey = key,
+            durationMs = 100_000L,
+            hasArtwork = true,
+            isExcluded = true
+        )
+        val visible = projection(2L, "visible", key, 100_000L, isExcluded = false)
+        for (tracks in listOf(listOf(excluded, visible), listOf(visible, excluded))) {
+            val index = TrackIndex(tracks)
+            assertEquals(visible, index.resolve("missing", key))
+        }
+    }
+
+    @Test
     fun artworkDoesNotBreakATieBetweenRecordings() {
         val key = "song|artist|100"
         val mix = projection(1L, "mix", key, 100_000L, hasArtwork = true)
