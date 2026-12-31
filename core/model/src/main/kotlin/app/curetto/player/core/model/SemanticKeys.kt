@@ -34,7 +34,9 @@ object SemanticKeys {
         return semanticKey.substring(index + 1).toLongOrNull()
     }
 
-    fun durationMs(semanticKey: String): Long? = durationSec(semanticKey)?.times(1000L)
+    fun durationMs(semanticKey: String): Long? = durationSec(semanticKey)
+        ?.takeIf { it in 0L..(Long.MAX_VALUE / 1000L) }
+        ?.times(1000L)
 
     fun normalizePart(value: String): String =
         Normalizer.normalize(value.trim(), Normalizer.Form.NFKC)

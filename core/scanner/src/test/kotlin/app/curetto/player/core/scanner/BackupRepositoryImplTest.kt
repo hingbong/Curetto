@@ -1,6 +1,7 @@
 package app.curetto.player.core.scanner
 
 import app.curetto.player.core.database.entity.PlayEventEntity
+import app.curetto.player.core.model.ImportResult
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -21,6 +22,30 @@ import org.junit.Test
 
 class BackupRepositoryImplTest {
     private val json = backupJson()
+
+    @Test
+    fun reportsUnusableFoldersWithoutRequestingAScan() {
+        val result = ImportResult(1, 2, 3, 4, 5)
+        val kept = result.withRestoredFolders(listOf("../"), false, true)
+        assertEquals(result.copy(preferencesApplied = false), kept)
+    }
+
+    @Test
+    fun keepsLocalFoldersWhenTheBackupOmitsThem() {
+        val result = ImportResult(1, 2, 3, 4, 5)
+        for (text in listOf("{}", """{"whitelistPaths":[]}""")) {
+            val dto = json.decodeFromString(BackupUserPreferencesDto.serializer(), text)
+            assertEquals(result, result.withRestoredFolders(dto.whitelistPaths, false, true))
+        }
+    }
+
+    @Test
+    fun requestsAScanOnlyForChangedFolders() {
+        val result = ImportResult(1, 2, 3, 4, 5)
+        val folders = listOf("Music/")
+        assertEquals(result, result.withRestoredFolders(folders, true, false))
+        assertTrue(result.withRestoredFolders(folders, true, true).whitelistChanged)
+    }
 
     @Test
     fun streamedWriterMatchesWholeDocumentSerialization() = runTest {

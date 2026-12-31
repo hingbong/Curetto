@@ -606,21 +606,14 @@ class LibraryRepositoryImpl @Inject constructor(
     override suspend fun removeTrackFromPlaylist(
         playlistId: Long,
         position: Int,
-        expectedFingerprint: String?,
-        expectedSemanticKey: String?
+        expectedEntries: List<PlaylistEntry>
     ) {
         database.withWriteTransaction {
-            val playlist = playlistDao.getPlaylist(playlistId)
-                ?: return@withWriteTransaction
+            val playlist = checkNotNull(playlistDao.getPlaylist(playlistId)) {
+                "Playlist has changed"
+            }
             val entries = playlistDao.getEntries(playlistId)
-            val target = entries.firstOrNull { it.position == position }
-                ?: return@withWriteTransaction
-            if (expectedFingerprint != null && target.trackFingerprint != expectedFingerprint) {
-                return@withWriteTransaction
-            }
-            if (expectedSemanticKey != null && target.semanticKey != expectedSemanticKey) {
-                return@withWriteTransaction
-            }
+            check(entries.matchesPlaylist(expectedEntries)) { "Playlist has changed" }
             val remaining = entries.filter { it.position != position }
             if (remaining.size == entries.size) return@withWriteTransaction
             val renumbered = remaining.mapIndexed { index, entry ->
@@ -638,27 +631,17 @@ class LibraryRepositoryImpl @Inject constructor(
         playlistId: Long,
         fromPos: Int,
         toPos: Int,
-        expectedFromFingerprint: String?,
-        expectedFromSemanticKey: String?
+        expectedEntries: List<PlaylistEntry>
     ) {
         database.withWriteTransaction {
-            val playlist = playlistDao.getPlaylist(playlistId)
-                ?: return@withWriteTransaction
+            val playlist = checkNotNull(playlistDao.getPlaylist(playlistId)) {
+                "Playlist has changed"
+            }
             val entries = playlistDao.getEntries(playlistId).toMutableList()
+            check(entries.matchesPlaylist(expectedEntries)) { "Playlist has changed" }
             val fromIndex = entries.indexOfFirst { it.position == fromPos }
             val toIndex = entries.indexOfFirst { it.position == toPos }
             if (fromIndex < 0 || toIndex < 0 || fromIndex == toIndex) {
-                return@withWriteTransaction
-            }
-            val target = entries[fromIndex]
-            if (expectedFromFingerprint != null &&
-                target.trackFingerprint != expectedFromFingerprint
-            ) {
-                return@withWriteTransaction
-            }
-            if (expectedFromSemanticKey != null &&
-                target.semanticKey != expectedFromSemanticKey
-            ) {
                 return@withWriteTransaction
             }
             val moved = entries.removeAt(fromIndex)
@@ -763,3 +746,14 @@ private data class PlaylistSortPreference(
     val field: PlaylistSortField,
     val direction: SortDirection
 )
+
+internal fun List<PlaylistTrackEntity>.matchesPlaylist(expected: List<PlaylistEntry>): Boolean =
+    size == expected.size && indices.all { index ->
+        val row = this[index]
+        val entry = expected[index]
+        row.position == entry.position &&
+            row.trackFingerprint == entry.trackFingerprint &&
+            row.semanticKey == entry.semanticKey &&
+            row.titleSnapshot == entry.titleSnapshot &&
+            row.artistSnapshot == entry.artistSnapshot
+    }

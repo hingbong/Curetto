@@ -7,6 +7,19 @@ import org.junit.Test
 
 class TrackIndexTest {
     @Test
+    fun artworkDoesNotBreakATieBetweenRecordings() {
+        val key = "song|artist|100"
+        val mix = projection(1L, "mix", key, 100_000L, hasArtwork = true)
+        val live = projection(2L, "live", key, 100_000L)
+        for (tracks in listOf(listOf(mix, live), listOf(live, mix))) {
+            val index = TrackIndex(tracks)
+            assertNull(index.resolve("missing", key))
+            assertNull(index.resolve("missing", "song|artist|101"))
+            assertEquals(live, index.resolve("live", key))
+        }
+    }
+
+    @Test
     fun fingerprintHitTakesPrecedenceOverSemanticKey() {
         val byFingerprint = projection(
             fileId = 1L,

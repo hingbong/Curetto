@@ -9,6 +9,19 @@ import org.junit.Test
 
 class TrackSortKeyDaoTest {
     @Test
+    fun newerFallbackKeepsTheLocalReading() = runBlocking {
+        val local = TrackSortKeyEntity("local", "song", "かな", null, 1L)
+        val dao = FakeTrackSortKeyDao(listOf(local))
+        val backup = TrackSortKeyEntity("other", "song", "べつ", "ひと", 2L)
+
+        dao.upsertAndSyncTracks(listOf(backup), protectNewer = true)
+
+        assertEquals(local, dao.findByFingerprint("local"))
+        assertEquals(backup, dao.findByFingerprint("other"))
+        assertEquals(listOf("song"), dao.semanticUpdates)
+    }
+
+    @Test
     fun protectNewerBlocksSemanticOlderEntryBeforeUpsertAndTrackUpdates() = runBlocking {
         val now = System.currentTimeMillis()
         val dao = FakeTrackSortKeyDao(
@@ -170,9 +183,6 @@ class TrackSortKeyDaoTest {
             rows.values
                 .filter { it.semanticKey == semanticKey }
                 .maxByOrNull { it.updatedAtMs }
-
-        override suspend fun findTrackFingerprintsBySemanticKey(semanticKey: String): List<String> =
-            emptyList()
 
         override suspend fun upsert(entity: TrackSortKeyEntity) {
             rows[entity.trackFingerprint] = entity

@@ -15,7 +15,6 @@ private class SyncPlan(
     val semanticKey: String,
     val titleKey: String?,
     val artistKey: String?,
-    val effectiveUpdatedAtMs: Long,
     val titleCanonical: CanonicalSortKey?,
     val artistCanonical: CanonicalSortKey?
 )
@@ -39,9 +38,6 @@ abstract class TrackSortKeyDao {
             "ORDER BY updatedAtMs DESC LIMIT 1"
     )
     abstract suspend fun findBySemanticKey(semanticKey: String): TrackSortKeyEntity?
-
-    @Query("SELECT DISTINCT trackFingerprint FROM tracks WHERE semanticKey = :semanticKey")
-    abstract suspend fun findTrackFingerprintsBySemanticKey(semanticKey: String): List<String>
 
     @Upsert
     abstract suspend fun upsert(entity: TrackSortKeyEntity)
@@ -229,7 +225,6 @@ abstract class TrackSortKeyDao {
                     semanticKey = semanticKey,
                     titleKey = titleKey,
                     artistKey = artistKey,
-                    effectiveUpdatedAtMs = effectiveUpdatedAtMs,
                     titleCanonical = titleCanonical,
                     artistCanonical = artistCanonical
                 )
@@ -251,52 +246,18 @@ abstract class TrackSortKeyDao {
                 artistSectionKey = plan.artistCanonical?.sectionKey
             )
             if (affected == 0 && plan.semanticKey.isNotEmpty()) {
-                var handledByUniqueLocal = false
-                if (protectNewer) {
-                    val localFingerprints = findTrackFingerprintsBySemanticKey(plan.semanticKey)
-                    if (localFingerprints.size == 1) {
-                        val localFp = localFingerprints.single()
-                        val localStored = stored[localFp] ?: findByFingerprint(localFp)
-                        if (localStored == null ||
-                            localStored.updatedAtMs <= plan.effectiveUpdatedAtMs
-                        ) {
-                            val mergedLocal = TrackSortKeyEntity(
-                                trackFingerprint = localFp,
-                                semanticKey = plan.semanticKey,
-                                titleSortKey = plan.titleKey ?: localStored?.titleSortKey,
-                                artistSortKey = plan.artistKey ?: localStored?.artistSortKey,
-                                updatedAtMs = plan.effectiveUpdatedAtMs
-                            )
-                            upsert(mergedLocal)
-                            stored[localFp] = mergedLocal
-                            affected = applySortKeyByFingerprint(
-                                fingerprint = localFp,
-                                titleSortKey = plan.titleKey,
-                                titleSortCategory = plan.titleCanonical?.category,
-                                titleOrderKey = plan.titleCanonical?.orderKey,
-                                titleSectionKey = plan.titleCanonical?.sectionKey,
-                                artistSortKey = plan.artistKey,
-                                artistSortCategory = plan.artistCanonical?.category,
-                                artistOrderKey = plan.artistCanonical?.orderKey,
-                                artistSectionKey = plan.artistCanonical?.sectionKey
-                            )
-                            handledByUniqueLocal = true
-                        }
-                    }
-                }
-                if (!handledByUniqueLocal) {
-                    affected = applySortKeyBySemanticKey(
-                        semanticKey = plan.semanticKey,
-                        titleSortKey = plan.titleKey,
-                        titleSortCategory = plan.titleCanonical?.category,
-                        titleOrderKey = plan.titleCanonical?.orderKey,
-                        titleSectionKey = plan.titleCanonical?.sectionKey,
-                        artistSortKey = plan.artistKey,
-                        artistSortCategory = plan.artistCanonical?.category,
-                        artistOrderKey = plan.artistCanonical?.orderKey,
-                        artistSectionKey = plan.artistCanonical?.sectionKey
-                    )
-                }
+                // The only local match might be a different recording.
+                affected = applySortKeyBySemanticKey(
+                    semanticKey = plan.semanticKey,
+                    titleSortKey = plan.titleKey,
+                    titleSortCategory = plan.titleCanonical?.category,
+                    titleOrderKey = plan.titleCanonical?.orderKey,
+                    titleSectionKey = plan.titleCanonical?.sectionKey,
+                    artistSortKey = plan.artistKey,
+                    artistSortCategory = plan.artistCanonical?.category,
+                    artistOrderKey = plan.artistCanonical?.orderKey,
+                    artistSectionKey = plan.artistCanonical?.sectionKey
+                )
             }
             if (affected > 0) {
                 updatedCount++

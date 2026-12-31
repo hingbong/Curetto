@@ -229,25 +229,19 @@ class BackupRepositoryImpl @Inject constructor(
                 // Database rows and filter exclusion flags committed atomically above. Preferences
                 // live in DataStore outside Room: a preference failure after commit must not be
                 // reported as a failed restore of data that has already been committed.
-                var preferencesApplied = true
-                var whitelistChanged = false
-                if (userPreferences != null) {
+                val result = if (userPreferences != null) {
                     try {
-                        val outcome = applyPreferences(userPreferences)
-                        whitelistChanged = outcome.whitelistChanged
+                        applyPreferences(userPreferences, importResult)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        preferencesApplied = false
                         Log.w(LOG_TAG, "Failed to apply imported preferences after commit", e)
+                        importResult.copy(preferencesApplied = false)
                     }
+                } else {
+                    importResult
                 }
-                Result.success(
-                    importResult.copy(
-                        preferencesApplied = preferencesApplied,
-                        whitelistChanged = whitelistChanged
-                    )
-                )
+                Result.success(result)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -590,8 +584,9 @@ class BackupRepositoryImpl @Inject constructor(
     }
 
     private suspend fun applyPreferences(
-        preferences: BackupUserPreferencesDto
-    ): ApplyPreferencesOutcome {
+        preferences: BackupUserPreferencesDto,
+        result: ImportResult
+    ): ImportResult {
         val sanitizedWhitelist = WhitelistPathPolicy.normalizeList(preferences.whitelistPaths)
         val wasRepaired = try {
             preferencesRepairState.wasRepairedFromCorruption()
@@ -645,15 +640,17 @@ class BackupRepositoryImpl @Inject constructor(
                 )
             )
         )
-        if (!whitelistApplied) {
+        if (!whitelistApplied && preferences.whitelistPaths.isNotEmpty()) {
             Log.w(
                 LOG_TAG,
-                "Imported whitelist has no usable entry; the stored whitelist was kept"
+                "No usable folders in backup, keeping local folders"
             )
         }
-        val whitelistChanged = whitelistApplied &&
-            (wasRepaired || previousWhitelist == null || previousWhitelist != sanitizedWhitelist)
-        return ApplyPreferencesOutcome(whitelistChanged = whitelistChanged)
+        return result.withRestoredFolders(
+            preferences.whitelistPaths,
+            whitelistApplied = whitelistApplied,
+            foldersDiffer = wasRepaired || previousWhitelist != sanitizedWhitelist
+        )
     }
 
     /**
@@ -798,8 +795,6 @@ class BackupRepositoryImpl @Inject constructor(
 
     private data class PlaylistMergeOutcome(val merged: Boolean, val relinkedCount: Int)
 
-    private data class ApplyPreferencesOutcome(val whitelistChanged: Boolean)
-
     private companion object {
         const val PLAY_EVENT_BATCH_SIZE = 500
         const val COPY_BUFFER_BYTES = 8 * 1024
@@ -810,3 +805,12 @@ class BackupRepositoryImpl @Inject constructor(
             "Backup file exceeds the maximum supported size of 256 MB"
     }
 }
+
+internal fun ImportResult.withRestoredFolders(
+    folders: List<String>,
+    whitelistApplied: Boolean,
+    foldersDiffer: Boolean
+): ImportResult = copy(
+    preferencesApplied = folders.isEmpty() || whitelistApplied,
+    whitelistChanged = whitelistApplied && foldersDiffer
+)

@@ -6,6 +6,12 @@ import org.junit.Test
 
 class SemanticKeysTest {
     @Test
+    fun rejectsUnrepresentableDurations() {
+        assertNull(SemanticKeys.durationMs("a|b|-1"))
+        assertNull(SemanticKeys.durationMs("a|b|${Long.MAX_VALUE}"))
+    }
+
+    @Test
     fun normalizesFullWidthCharactersAndCollapsesWhitespace() {
         assertEquals("abc 123", SemanticKeys.normalizePart("  ＡＢＣ　１２３  "))
         assertEquals("song title", SemanticKeys.normalizePart("Song\t\n  Title"))

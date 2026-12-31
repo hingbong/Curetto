@@ -122,16 +122,10 @@ class PlaylistDetailViewModel @AssistedInject constructor(
     private val _mutating = MutableStateFlow(false)
     val mutating: StateFlow<Boolean> = _mutating.asStateFlow()
 
-    /** Plays the resolved tracks of the playlist starting at the clicked entry. */
-    fun playEntry(entry: PlaylistEntry) {
-        if (entry.resolvedTrack == null) return
-        val current = entries.value
+    fun playEntry(current: List<PlaylistEntry>, index: Int) {
+        if (current[index].resolvedTrack == null) return
+        val startIndex = current.subList(0, index).count { it.resolvedTrack != null }
         val resolved = current.mapNotNull { it.resolvedTrack }
-        if (resolved.isEmpty()) return
-        val entryIndex = current.indexOfFirst { it.position == entry.position }
-        if (entryIndex < 0) return
-        val startIndex = current.take(entryIndex).count { it.resolvedTrack != null }
-            .coerceIn(0, resolved.lastIndex)
         viewModelScope.launch {
             runSuspendCatching { playerGateway.playTracks(resolved, startIndex) }
                 .onFailure {
@@ -140,14 +134,10 @@ class PlaylistDetailViewModel @AssistedInject constructor(
         }
     }
 
-    fun moveEntry(entry: PlaylistEntry, up: Boolean) {
+    fun moveEntry(current: List<PlaylistEntry>, index: Int, up: Boolean) {
         if (_mutating.value) return
-        val current = entries.value
-        val entryIndex = current.indexOfFirst {
-            it.position == entry.position && it.trackFingerprint == entry.trackFingerprint
-        }
-        if (entryIndex < 0) return
-        val target = current.getOrNull(if (up) entryIndex - 1 else entryIndex + 1) ?: return
+        val entry = current[index]
+        val target = current.getOrNull(if (up) index - 1 else index + 1) ?: return
         _mutating.value = true
         viewModelScope.launch {
             try {
@@ -157,8 +147,7 @@ class PlaylistDetailViewModel @AssistedInject constructor(
                             playlistId = key.playlistId,
                             fromPos = entry.position,
                             toPos = target.position,
-                            expectedFromFingerprint = entry.trackFingerprint,
-                            expectedFromSemanticKey = entry.semanticKey
+                            expectedEntries = current
                         )
                     }.onFailure {
                         _messages.tryEmit(UiText.StringResource(R.string.message_reorder_failed))
@@ -170,7 +159,7 @@ class PlaylistDetailViewModel @AssistedInject constructor(
         }
     }
 
-    fun removeEntry(entry: PlaylistEntry) {
+    fun removeEntry(entry: PlaylistEntry, current: List<PlaylistEntry>) {
         if (_mutating.value) return
         _mutating.value = true
         viewModelScope.launch {
@@ -180,8 +169,7 @@ class PlaylistDetailViewModel @AssistedInject constructor(
                         libraryRepository.removeTrackFromPlaylist(
                             playlistId = key.playlistId,
                             position = entry.position,
-                            expectedFingerprint = entry.trackFingerprint,
-                            expectedSemanticKey = entry.semanticKey
+                            expectedEntries = current
                         )
                     }.onFailure {
                         _messages.tryEmit(UiText.StringResource(R.string.message_remove_failed))
@@ -232,7 +220,7 @@ fun PlaylistDetailScreen(
             creationCallback = { factory -> factory.create(key) }
         )
     val playlist by viewModel.playlist.collectAsStateWithLifecycle()
-    val entries by viewModel.entries.collectAsStateWithLifecycle()
+    val entries = viewModel.entries.collectAsStateWithLifecycle().value
     val deleted by viewModel.deleted.collectAsStateWithLifecycle()
     val mutating by viewModel.mutating.collectAsStateWithLifecycle()
     val title = playlist?.name ?: stringResource(R.string.playlist_default_name)
@@ -394,10 +382,10 @@ fun PlaylistDetailScreen(
                             canMoveUp = !mutating && index > 0,
                             canMoveDown = !mutating && index < entries.lastIndex,
                             canRemove = !mutating,
-                            onPlay = { viewModel.playEntry(entry) },
-                            onMoveUp = { viewModel.moveEntry(entry, up = true) },
-                            onMoveDown = { viewModel.moveEntry(entry, up = false) },
-                            onRemove = { viewModel.removeEntry(entry) }
+                            onPlay = { viewModel.playEntry(entries, index) },
+                            onMoveUp = { viewModel.moveEntry(entries, index, up = true) },
+                            onMoveDown = { viewModel.moveEntry(entries, index, up = false) },
+                            onRemove = { viewModel.removeEntry(entry, entries) }
                         )
                     }
                 }

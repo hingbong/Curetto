@@ -165,7 +165,7 @@
     <string name="import_result_merged_playlists">合并歌单</string>
     <string name="import_result_imported_rules">导入过滤规则</string>
     <string name="import_result_relinked_tracks">重新关联本机曲目</string>
-    <string name="import_result_preferences_skipped">注意：部分偏好设置（例如空扫描白名单）未能应用，已保留原有设置。</string>
+    <string name="import_result_preferences_skipped">部分偏好设置未能恢复，相关设置已保留原值。</string>
     <string name="settings_build_commit">提交哈希：%1$s</string>
     <string name="settings_build_commit_time">提交时间：%1$s</string>
     <string name="settings_build_time">构建时间：%1$s</string>

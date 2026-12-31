@@ -101,8 +101,7 @@ class AlbumDetailViewModel @AssistedInject constructor(
     private val _messages = MutableSharedFlow<UiText>(extraBufferCapacity = 4)
     val messages: SharedFlow<UiText> = _messages.asSharedFlow()
 
-    fun playAt(index: Int) {
-        val list = tracks.value
+    fun playAt(list: List<TrackSummary>, index: Int) {
         if (index !in list.indices) return
         viewModelScope.launch {
             runSuspendCatching { playerGateway.playTracks(list, index) }
@@ -112,19 +111,7 @@ class AlbumDetailViewModel @AssistedInject constructor(
         }
     }
 
-    fun playAll() {
-        val list = tracks.value
-        if (list.isEmpty()) return
-        viewModelScope.launch {
-            runSuspendCatching { playerGateway.playTracks(list, 0) }
-                .onFailure {
-                    _messages.tryEmit(UiText.StringResource(R.string.message_playback_failed))
-                }
-        }
-    }
-
-    fun playRandom() {
-        val list = tracks.value
+    fun playRandom(list: List<TrackSummary>) {
         if (list.isEmpty()) return
         viewModelScope.launch {
             runSuspendCatching { playerGateway.playRandom(list) }
@@ -193,7 +180,7 @@ fun AlbumDetailScreen(
         hiltViewModel<AlbumDetailViewModel, AlbumDetailViewModel.Factory>(
             creationCallback = { factory -> factory.create(key) }
         )
-    val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+    val tracks = viewModel.tracks.collectAsStateWithLifecycle().value
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     var addToPlaylistTargetFileId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -333,7 +320,9 @@ fun AlbumDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                FilledTonalButton(onClick = viewModel::playAll) {
+                                FilledTonalButton(
+                                    onClick = { viewModel.playAt(tracks, 0) }
+                                ) {
                                     Icon(
                                         painter = painterResource(DesignR.drawable.ic_play_arrow),
                                         contentDescription = null
@@ -341,7 +330,9 @@ fun AlbumDetailScreen(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(stringResource(R.string.play_all))
                                 }
-                                FilledTonalButton(onClick = viewModel::playRandom) {
+                                FilledTonalButton(
+                                    onClick = { viewModel.playRandom(tracks) }
+                                ) {
                                     Icon(
                                         painter = painterResource(DesignR.drawable.ic_shuffle),
                                         contentDescription = null
@@ -359,7 +350,7 @@ fun AlbumDetailScreen(
                     ) { index, track ->
                         TrackRow(
                             track = track,
-                            onClick = { viewModel.playAt(index) },
+                            onClick = { viewModel.playAt(tracks, index) },
                             trailing = {
                                 TrackOverflowMenu(
                                     onEnqueueNext = { viewModel.enqueueNext(track) },
