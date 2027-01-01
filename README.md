@@ -26,7 +26,7 @@ The project targets and requires Android 17 (API 37). Kotlin is built through AG
 built-in Kotlin support, and annotations are processed exclusively with KSP. Dependency
 versions are managed in `gradle/libs.versions.toml`.
 
-CI runs the same checks on `ubuntu-latest` and is the authoritative build/test environment.
+CI runs the same checks on `ubuntu-26.04-arm` and is the authoritative build/test environment.
 It runs on pushes to `main` and manual dispatches; pull requests do not trigger CI.
 Staging the release APKs, publishing them as the latest GitHub Release, and pruning Actions
 caches are gated on `github.ref == 'refs/heads/main'`, so a manual dispatch on `main` publishes
