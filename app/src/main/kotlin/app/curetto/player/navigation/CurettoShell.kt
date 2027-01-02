@@ -78,10 +78,12 @@ import app.curetto.player.feature.player.MiniPlayer
 import app.curetto.player.feature.settings.AddonDetailScreen
 import app.curetto.player.feature.settings.AddonsScreen
 import app.curetto.player.feature.settings.FilterAuditScreen
+import app.curetto.player.feature.settings.LyricsManagementScreen
 import app.curetto.player.feature.settings.SettingsScreen
 import app.curetto.player.feature.settings.navigation.AddonDetailKey
 import app.curetto.player.feature.settings.navigation.AddonsKey
 import app.curetto.player.feature.settings.navigation.FilterAuditKey
+import app.curetto.player.feature.settings.navigation.LyricsManagementKey
 import app.curetto.player.feature.stats.StatsScreen
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -342,6 +344,9 @@ internal fun CurettoShell(
                                     onOpenFilterAudit = {
                                         settingsBackStack.openDetail(FilterAuditKey)
                                     },
+                                    onOpenLyricsManagement = {
+                                        settingsBackStack.openDetail(LyricsManagementKey)
+                                    },
                                     onOpenAddons = {
                                         settingsBackStack.openAddons()
                                     }
@@ -393,6 +398,11 @@ internal fun CurettoShell(
                             }
                             entry<FilterAuditKey> {
                                 FilterAuditScreen(
+                                    onBack = { settingsBackStack.removeLastOrNull() }
+                                )
+                            }
+                            entry<LyricsManagementKey> {
+                                LyricsManagementScreen(
                                     onBack = { settingsBackStack.removeLastOrNull() }
                                 )
                             }
@@ -560,6 +570,7 @@ private fun NavKey.isDetailKey(): Boolean = this is AlbumDetailKey ||
     this is FolderDetailKey ||
     this is PlaylistDetailKey ||
     this is FilterAuditKey ||
+    this is LyricsManagementKey ||
     this is AddonDetailKey
 
 private fun Scene<NavKey>.endsAtRootDestination(): Boolean {

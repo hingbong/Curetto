@@ -1,18 +1,25 @@
 package app.curetto.player.core.database
 
 import app.curetto.player.core.database.dao.PlayEventStatsProjection
+import app.curetto.player.core.database.dao.TrackLyricsOverviewRow
 import app.curetto.player.core.database.dao.TrackPagedRow
 import app.curetto.player.core.database.entity.FilterRuleEntity
 import app.curetto.player.core.database.entity.PlayEventEntity
 import app.curetto.player.core.database.entity.TrackEntity
+import app.curetto.player.core.database.entity.TrackExternalLyricsEntity
+import app.curetto.player.core.database.entity.TrackLyricsPreferenceEntity
 import app.curetto.player.core.database.model.TrackSummaryProjection
+import app.curetto.player.core.model.ExternalLyricsSummary
 import app.curetto.player.core.model.FilterRule
+import app.curetto.player.core.model.LyricsFileFormat
+import app.curetto.player.core.model.LyricsSelectionMode
 import app.curetto.player.core.model.PagedTrackItem
 import app.curetto.player.core.model.PlayEndReason
 import app.curetto.player.core.model.PlayEventRecord
 import app.curetto.player.core.model.RuleMatchType
 import app.curetto.player.core.model.RuleTargetField
 import app.curetto.player.core.model.TrackDetail
+import app.curetto.player.core.model.TrackLyricsPreference
 import app.curetto.player.core.model.TrackSummary
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -21,6 +28,36 @@ import kotlinx.serialization.json.Json
 private val stringListSerializer = ListSerializer(String.serializer())
 
 fun TrackSummaryProjection.toSummary(): TrackSummary = TrackSummary(
+    fileId = fileId,
+    trackFingerprint = trackFingerprint,
+    semanticKey = semanticKey,
+    contentUri = contentUri,
+    relativePath = relativePath,
+    fileName = fileName,
+    title = title,
+    sortKey = sortKey,
+    artistSortKey = artistSortKey,
+    albumKey = albumKey,
+    albumName = albumName,
+    albumArtists = albumArtists,
+    artists = artists,
+    genres = genres,
+    year = year,
+    trackNumber = trackNumber,
+    discNumber = discNumber,
+    durationMs = durationMs,
+    format = format,
+    sampleRate = sampleRate,
+    bitRate = bitRate,
+    bitDepth = bitDepth,
+    hasArtwork = hasArtwork,
+    isHiRes = isHiRes,
+    dateAddedMs = dateAddedMs,
+    isExcluded = isExcluded,
+    isForceIncluded = isForceIncluded
+)
+
+fun TrackLyricsOverviewRow.toSummary(): TrackSummary = TrackSummary(
     fileId = fileId,
     trackFingerprint = trackFingerprint,
     semanticKey = semanticKey,
@@ -199,6 +236,30 @@ fun PlayEventStatsProjection.toRecord(
     isHiRes = isHiRes
 )
 
+fun TrackLyricsPreferenceEntity.toDomain(): TrackLyricsPreference = TrackLyricsPreference(
+    trackFingerprint = trackFingerprint,
+    semanticKey = semanticKey,
+    selectionMode = parseLyricsSelectionMode(selectionMode),
+    selectedFileName = selectedFileName,
+    offsetMs = offsetMs,
+    updatedAtMs = updatedAtMs
+)
+
+fun TrackLyricsPreference.toEntity(): TrackLyricsPreferenceEntity = TrackLyricsPreferenceEntity(
+    trackFingerprint = trackFingerprint,
+    semanticKey = semanticKey,
+    selectionMode = selectionMode.name,
+    selectedFileName = selectedFileName,
+    offsetMs = offsetMs,
+    updatedAtMs = updatedAtMs
+)
+
+fun TrackExternalLyricsEntity.toSummary(): ExternalLyricsSummary = ExternalLyricsSummary(
+    displayName = displayName,
+    format = parseLyricsFileFormat(format),
+    isTimed = isTimed
+)
+
 private fun parseRuleMatchType(value: String): RuleMatchType =
     RuleMatchType.entries.firstOrNull { it.name == value } ?: RuleMatchType.CONTAINS_IGNORE_CASE
 
@@ -207,3 +268,9 @@ private fun parseRuleTargetField(value: String): RuleTargetField =
 
 private fun parsePlayEndReason(value: String): PlayEndReason =
     PlayEndReason.entries.firstOrNull { it.name == value } ?: PlayEndReason.UNKNOWN
+
+private fun parseLyricsFileFormat(value: String): LyricsFileFormat =
+    LyricsFileFormat.entries.firstOrNull { it.name == value } ?: LyricsFileFormat.LRC
+
+private fun parseLyricsSelectionMode(value: String): LyricsSelectionMode =
+    LyricsSelectionMode.entries.firstOrNull { it.name == value } ?: LyricsSelectionMode.AUTO

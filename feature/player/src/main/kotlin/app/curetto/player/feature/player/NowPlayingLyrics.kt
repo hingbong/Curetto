@@ -14,13 +14,16 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +40,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -86,7 +90,8 @@ internal fun ExpandedLyricsContent(
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
     onCyclePlayOrderMode: () -> Unit,
-    onOpenQueue: () -> Unit
+    onOpenQueue: () -> Unit,
+    onOpenLyricsManager: () -> Unit = {}
 ) {
     val scheme = MaterialTheme.colorScheme
     val onLineClick: (LrcLine) -> Unit = remember(onSeekToPosition) {
@@ -128,6 +133,16 @@ internal fun ExpandedLyricsContent(
                         color = scheme.onSurfaceVariant
                     )
                 }
+                IconButton(
+                    onClick = onOpenLyricsManager,
+                    modifier = Modifier.testTag("lyrics_manage_button")
+                ) {
+                    Icon(
+                        painter = painterResource(DesignR.drawable.ic_tune),
+                        contentDescription = stringResource(R.string.lyrics_manage),
+                        tint = scheme.onSurface
+                    )
+                }
                 IconButton(onClick = onCollapseLyrics) {
                     Icon(
                         painter = painterResource(DesignR.drawable.ic_lyrics),
@@ -141,6 +156,7 @@ internal fun ExpandedLyricsContent(
                 lines = lyrics,
                 currentTimeMs = shownPositionMs,
                 onLineClick = onLineClick,
+                onOpenLyricsManager = onOpenLyricsManager,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -205,16 +221,23 @@ private fun FullLyricsPane(
     lines: List<LrcLine>,
     currentTimeMs: Long,
     onLineClick: (LrcLine) -> Unit,
+    onOpenLyricsManager: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
     if (lines.isEmpty()) {
         Box(modifier = modifier, contentAlignment = Alignment.Center) {
-            Text(
-                text = stringResource(DesignR.string.no_lyrics),
-                style = MaterialTheme.typography.bodyLarge,
-                color = scheme.onSurfaceVariant
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = stringResource(DesignR.string.no_lyrics),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = scheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                FilledTonalButton(onClick = onOpenLyricsManager) {
+                    Text(stringResource(R.string.lyrics_manage))
+                }
+            }
         }
         return
     }

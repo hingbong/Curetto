@@ -7,6 +7,8 @@ import app.curetto.player.core.database.dao.FilterRuleDao
 import app.curetto.player.core.database.dao.PlayEventDao
 import app.curetto.player.core.database.dao.PlaylistDao
 import app.curetto.player.core.database.dao.TrackDao
+import app.curetto.player.core.database.dao.TrackExternalLyricsDao
+import app.curetto.player.core.database.dao.TrackLyricsPreferenceDao
 import app.curetto.player.core.database.dao.TrackOverrideDao
 import app.curetto.player.core.database.dao.TrackSortKeyDao
 import app.curetto.player.core.database.entity.FilterRuleEntity
@@ -14,7 +16,9 @@ import app.curetto.player.core.database.entity.PlayEventEntity
 import app.curetto.player.core.database.entity.PlaylistEntity
 import app.curetto.player.core.database.entity.PlaylistTrackEntity
 import app.curetto.player.core.database.entity.TrackEntity
+import app.curetto.player.core.database.entity.TrackExternalLyricsEntity
 import app.curetto.player.core.database.entity.TrackFtsEntity
+import app.curetto.player.core.database.entity.TrackLyricsPreferenceEntity
 import app.curetto.player.core.database.entity.TrackOverrideEntity
 import app.curetto.player.core.database.entity.TrackSortKeyEntity
 
@@ -27,6 +31,8 @@ import app.curetto.player.core.database.entity.TrackSortKeyEntity
         FilterRuleEntity::class,
         TrackOverrideEntity::class,
         TrackSortKeyEntity::class,
+        TrackExternalLyricsEntity::class,
+        TrackLyricsPreferenceEntity::class,
         PlayEventEntity::class
     ],
     version = 1,
@@ -43,6 +49,10 @@ abstract class CurettoDatabase : RoomDatabase() {
     abstract fun trackOverrideDao(): TrackOverrideDao
 
     abstract fun trackSortKeyDao(): TrackSortKeyDao
+
+    abstract fun trackExternalLyricsDao(): TrackExternalLyricsDao
+
+    abstract fun trackLyricsPreferenceDao(): TrackLyricsPreferenceDao
 
     abstract fun playEventDao(): PlayEventDao
 }

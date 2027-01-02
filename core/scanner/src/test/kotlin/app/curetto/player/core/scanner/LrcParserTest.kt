@@ -1,6 +1,8 @@
 package app.curetto.player.core.scanner
 
+import app.curetto.player.core.model.LrcLine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -226,5 +228,89 @@ class LrcParserTest {
         assertTrue(!looksLikeTransliteration("♪♪♪"))
         assertTrue(!looksLikeTransliteration(""))
         assertTrue(!looksLikeTransliteration("abc 日本語"))
+    }
+
+    @Test
+    fun isTimedLinesDistinguishesTimedAndUntimed() {
+        assertFalse(LrcParser.isTimedLines(emptyList()))
+        assertFalse(
+            LrcParser.isTimedLines(
+                listOf(
+                    LrcLine(startTimeMs = 0L, primaryText = "Plain one"),
+                    LrcLine(startTimeMs = 0L, primaryText = "Plain two")
+                )
+            )
+        )
+        assertTrue(LrcParser.isTimedLines(listOf(LrcLine(startTimeMs = 500L, primaryText = "A"))))
+        assertTrue(
+            LrcParser.isTimedLines(
+                listOf(LrcLine(startTimeMs = 0L, endTimeMs = 1_000L, primaryText = "A"))
+            )
+        )
+    }
+
+    @Test
+    fun applyOffsetAdvancesDelaysClampsAndLeavesUntimedUnchanged() {
+        val timed = listOf(
+            LrcLine(startTimeMs = 500L, endTimeMs = 1_500L, primaryText = "First"),
+            LrcLine(startTimeMs = 2_000L, endTimeMs = 3_000L, primaryText = "Second")
+        )
+
+        val advanced = LrcParser.applyOffset(timed, offsetMs = 700L)
+        assertEquals(listOf(0L, 1_300L), advanced.map { it.startTimeMs })
+        assertEquals(listOf(800L, 2_300L), advanced.map { it.endTimeMs })
+
+        val delayed = LrcParser.applyOffset(timed, offsetMs = -500L)
+        assertEquals(listOf(1_000L, 2_500L), delayed.map { it.startTimeMs })
+        assertEquals(listOf(2_000L, 3_500L), delayed.map { it.endTimeMs })
+
+        val clamped = LrcParser.applyOffset(timed, offsetMs = 10_000_000L)
+        assertEquals(listOf(0L, 0L), clamped.map { it.startTimeMs })
+        assertEquals(listOf(0L, 0L), clamped.map { it.endTimeMs })
+
+        assertEquals(timed, LrcParser.applyOffset(timed, offsetMs = 0L))
+
+        val untimed = listOf(LrcLine(startTimeMs = 0L, primaryText = "Plain"))
+        assertEquals(untimed, LrcParser.applyOffset(untimed, offsetMs = -500L))
+    }
+
+    @Test
+    fun updateOrInsertOffsetTagInsertsUpdatesAccumulatesRemovesAndPreservesCrlf() {
+        val plain = "[00:01.00]Line"
+        assertEquals(plain, LrcParser.updateOrInsertOffsetTag(plain, 0L))
+        assertEquals("[offset:500]\n[00:01.00]Line", LrcParser.updateOrInsertOffsetTag(plain, 500L))
+        assertEquals(
+            "[offset:250]\n[00:01.00]Line",
+            LrcParser.updateOrInsertOffsetTag("\uFEFF[00:01.00]Line", 250L)
+        )
+
+        val withExisting = "[ti:Song]\n[OFFSET:+500]\n[00:01.00]Line"
+        assertEquals(
+            "[ti:Song]\n[offset:800]\n[00:01.00]Line",
+            LrcParser.updateOrInsertOffsetTag(withExisting, 300L)
+        )
+        assertEquals(
+            "[ti:Song]\n[00:01.00]Line",
+            LrcParser.updateOrInsertOffsetTag(withExisting, -500L)
+        )
+
+        val crlf = "[ti:Song]\r\n[offset:200]\r\n[00:01.00]Line"
+        assertEquals(
+            "[ti:Song]\r\n[offset:-100]\r\n[00:01.00]Line",
+            LrcParser.updateOrInsertOffsetTag(crlf, -300L)
+        )
+    }
+
+    @Test
+    fun hasBinaryNullBytesAllowsTextAndUtf16BomAndRejectsNulls() {
+        assertFalse(LrcParser.hasBinaryNullBytes("[00:01.00]Hello 世界".toByteArray(Charsets.UTF_8)))
+        assertTrue(
+            LrcParser.hasBinaryNullBytes(byteArrayOf('a'.code.toByte(), 0, 'b'.code.toByte()))
+        )
+
+        val utf16Le = byteArrayOf(0xFF.toByte(), 0xFE.toByte(), 'A'.code.toByte(), 0)
+        val utf16Be = byteArrayOf(0xFE.toByte(), 0xFF.toByte(), 0, 'A'.code.toByte())
+        assertFalse(LrcParser.hasBinaryNullBytes(utf16Le))
+        assertFalse(LrcParser.hasBinaryNullBytes(utf16Be))
     }
 }

@@ -3,10 +3,8 @@ package app.curetto.player.feature.settings
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -44,7 +42,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -52,12 +49,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.component.CurettoSnackbarHost
 import app.curetto.player.core.designsystem.image.AudioArtworkFetcher
+import app.curetto.player.core.designsystem.saf.buildInitialDocumentTreeUri
+import app.curetto.player.core.designsystem.saf.relativePathFromExternalTreeUri
+import app.curetto.player.core.designsystem.saf.releasePersistableReadWriteGrants
+import app.curetto.player.core.designsystem.saf.takePersistableReadWriteGrant
 import app.curetto.player.core.designsystem.text.UiText
 import app.curetto.player.core.designsystem.text.asString
 import app.curetto.player.core.designsystem.text.resolve
 import app.curetto.player.core.designsystem.theme.LocalMiniPlayerPadding
-
-private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
 
 private val IMPORT_MIME_TYPES = arrayOf(
     "application/json",
@@ -73,6 +72,7 @@ private val IMPORT_MIME_TYPES = arrayOf(
 @Composable
 fun SettingsScreen(
     onOpenFilterAudit: () -> Unit,
+    onOpenLyricsManagement: () -> Unit,
     onOpenAddons: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -80,6 +80,7 @@ fun SettingsScreen(
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val preferencesRepaired by viewModel.preferencesRepaired.collectAsStateWithLifecycle()
     val scanProgress by viewModel.scanProgress.collectAsStateWithLifecycle()
+    val whitelistWriteAccess by viewModel.whitelistWriteAccess.collectAsStateWithLifecycle()
     val rules by viewModel.rules.collectAsStateWithLifecycle()
     val addons by viewModel.addons.collectAsStateWithLifecycle()
     val operationStatus by viewModel.operationStatus.collectAsStateWithLifecycle()
@@ -110,6 +111,7 @@ fun SettingsScreen(
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         viewModel.refreshAddons()
+        viewModel.refreshWhitelistWriteAccess()
         val nowGranted = hasReadMediaImagesPermission(context)
         if (nowGranted && !hasImagesPermission) {
             AudioArtworkFetcher.clearNegativeCache()
@@ -136,7 +138,7 @@ fun SettingsScreen(
     ) { uri ->
         if (uri != null) {
             viewModel.importBackup(uri.toString()) { uris ->
-                releasePersistableGrants(context, uris)
+                releasePersistableReadWriteGrants(context, uris)
             }
         }
     }
@@ -197,16 +199,22 @@ fun SettingsScreen(
                         },
                         onRemovePath = { path ->
                             viewModel.removeWhitelistPath(path) { uris ->
-                                releasePersistableGrants(context, uris)
+                                releasePersistableReadWriteGrants(context, uris)
                             }
                         },
                         onReset = {
                             viewModel.resetWhitelist { uris ->
-                                releasePersistableGrants(context, uris)
+                                releasePersistableReadWriteGrants(context, uris)
                             }
                         },
                         onTriggerScan = { viewModel.triggerScan(forceFull = false) },
                         onTriggerFullScan = { viewModel.triggerScan(forceFull = true) },
+                        writeAccessMap = whitelistWriteAccess,
+                        onGrantDirectoryWriteAccess = { path ->
+                            launchPickerSafely(viewModel) {
+                                directoryPicker.launch(buildInitialDocumentTreeUri(path))
+                            }
+                        },
                         whitelistMutationsEnabled =
                         operationStatus != BackupOperationStatus.IMPORTING
                     )
@@ -229,6 +237,7 @@ fun SettingsScreen(
                         },
                         addons = addons,
                         onOpenFilterAudit = onOpenFilterAudit,
+                        onOpenLyricsManagement = onOpenLyricsManagement,
                         onOpenAddons = onOpenAddons
                     )
                 }
@@ -301,45 +310,21 @@ private fun launchPickerSafely(viewModel: SettingsViewModel, launch: () -> Unit)
     }
 }
 
-private fun releasePersistableGrants(context: Context, uriStrings: List<String>) {
-    uriStrings.forEach { uriString ->
-        try {
-            context.contentResolver.releasePersistableUriPermission(
-                uriString.toUri(),
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-        } catch (_: Exception) {
-            // Best-effort release; grant may already have been revoked.
-        }
-    }
-}
-
 private fun handlePickedDirectory(context: Context, uri: Uri, viewModel: SettingsViewModel) {
-    if (uri.authority != EXTERNAL_STORAGE_AUTHORITY) {
+    val relativePath = relativePathFromExternalTreeUri(uri)
+    if (relativePath == null) {
         viewModel.reportError(UiText.StringResource(R.string.unrecognized_directory))
         return
     }
-    val documentId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
-    val relativePath = relativePathFromTreeDocumentId(documentId)
-    if (relativePath == null) {
-        viewModel.reportError(
-            UiText.StringResource(R.string.unrecognized_directory)
-        )
-        return
-    }
-    val permissionGranted = runCatching {
-        context.contentResolver.takePersistableUriPermission(
-            uri,
-            Intent.FLAG_GRANT_READ_URI_PERMISSION
-        )
-    }.isSuccess
-    if (!permissionGranted) {
+    val outcome = takePersistableReadWriteGrant(context, uri)
+    if (!outcome.readGranted) {
         viewModel.reportError(UiText.StringResource(R.string.whitelist_permission_failed))
         return
     }
     viewModel.addWhitelistPath(
         relativePath = relativePath,
         treeUri = uri.toString(),
-        onReleaseUris = { uris -> releasePersistableGrants(context, uris) }
+        writeGranted = outcome.writeGranted,
+        onReleaseUris = { uris -> releasePersistableReadWriteGrants(context, uris) }
     )
 }

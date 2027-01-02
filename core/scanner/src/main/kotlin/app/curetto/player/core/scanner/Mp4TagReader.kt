@@ -8,15 +8,17 @@ import java.nio.charset.StandardCharsets
  * Bounded pure-Kotlin ISO BMFF (MP4/M4A/ALAC) box reader.
  *
  * Records the `mdat` payload range for [FingerprintGenerator], extracts `format`, `sampleRate`,
- * `bitDepth` and `bitRate` from `moov/trak/mdia/minf/stbl/stsd` (`alac` and `mp4a` entries), and
- * flags [AudioTags.hasArtwork] when `moov/udta/meta/ilst/covr` is non-empty without buffering its
- * payload.
+ * `bitDepth` and `bitRate` from `moov/trak/mdia/minf/stbl/stsd` (`alac` and `mp4a` entries),
+ * extracts read-only lyrics from `moov/udta/meta/ilst/©lyr`, and flags [AudioTags.hasArtwork] when
+ * `moov/udta/meta/ilst/covr` is non-empty without buffering its payload.
  */
 object Mp4TagReader {
     private const val MAX_TOTAL_BOXES = 512
     private const val MAX_DEPTH = 12
     private const val MAX_STSD_BYTES = 64 * 1024
     private const val MAX_STSD_ENTRIES = 64
+    private const val MAX_LYRICS_BYTES = 2 * 1024 * 1024
+    private const val ILST_LYRICS_BOX = "\u00A9lyr"
     private const val AUDIO_SAMPLE_ENTRY_BYTES = 28
     private const val ALAC_CONFIG_BYTES = 24
     private const val MAX_PLAUSIBLE_SAMPLE_RATE = 768_000
@@ -47,9 +49,11 @@ object Mp4TagReader {
             state.sampleRate > 0 ||
             state.bitDepth > 0 ||
             state.bitRate > 0 ||
-            state.hasArtwork
+            state.hasArtwork ||
+            state.lyrics != null
         if (!foundUsefulData) return null
         return AudioTags(
+            lyrics = state.lyrics,
             hasArtwork = state.hasArtwork,
             sampleRate = state.sampleRate,
             bitDepth = state.bitDepth,
@@ -233,6 +237,15 @@ object Mp4TagReader {
                 }
                 ByteStreams.skipFully(input, payloadSize) == payloadSize
             }
+            ILST_LYRICS_BOX -> {
+                if (payloadSize in 16L..MAX_LYRICS_BYTES.toLong()) {
+                    val data = ByteStreams.readUpTo(input, payloadSize.toInt())
+                    parseIlstLyricsBox(data, state)
+                    data.size.toLong() == payloadSize
+                } else {
+                    ByteStreams.skipFully(input, payloadSize) == payloadSize
+                }
+            }
             else -> ByteStreams.skipFully(input, payloadSize) == payloadSize
         }
         else -> ByteStreams.skipFully(input, payloadSize) == payloadSize
@@ -392,6 +405,36 @@ object Mp4TagReader {
         }
     }
 
+    private fun parseIlstLyricsBox(data: ByteArray, state: Mp4State) {
+        if (state.lyrics != null || data.size < 16) return
+        var pos = 0
+        while (pos + 8 <= data.size && state.boxesVisited < MAX_TOTAL_BOXES) {
+            state.boxesVisited++
+            val boxSize = ByteOps.readIntBE(data, pos).toLong() and 0xFFFFFFFFL
+            val boxType = String(data, pos + 4, 4, StandardCharsets.ISO_8859_1)
+            if (boxSize < 8L || boxSize > (data.size - pos).toLong()) break
+            val boxEnd = pos + boxSize.toInt()
+            if (boxType == "data" && boxSize >= 16L) {
+                val typeIndicator = ByteOps.readIntBE(data, pos + 8)
+                val textStart = pos + 16
+                if (textStart < boxEnd) {
+                    val textBytes = data.copyOfRange(textStart, boxEnd)
+                    val decoded = when (typeIndicator) {
+                        1 -> String(textBytes, StandardCharsets.UTF_8)
+                        2 -> String(textBytes, StandardCharsets.UTF_16BE)
+                        0, 3, 4, 5, 6, 7 -> SafeCharsetDecoder.decode(textBytes)
+                        else -> null
+                    }?.trim()?.takeIf { it.isNotEmpty() }
+                    if (decoded != null) {
+                        state.lyrics = decoded
+                        return
+                    }
+                }
+            }
+            pos = boxEnd
+        }
+    }
+
     private class Mp4State {
         var boxesVisited: Int = 0
         var audioStartOffset: Long? = null
@@ -401,6 +444,7 @@ object Mp4TagReader {
         var bitDepth: Int = 0
         var bitRate: Int = 0
         var hasArtwork: Boolean = false
+        var lyrics: String? = null
     }
 
     private class SmallPrefixedInputStream(

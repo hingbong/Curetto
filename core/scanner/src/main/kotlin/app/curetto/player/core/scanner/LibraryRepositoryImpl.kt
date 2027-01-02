@@ -15,11 +15,16 @@ import app.curetto.player.core.database.CurettoDatabase
 import app.curetto.player.core.database.ParsedTrackSearchQuery
 import app.curetto.player.core.database.dao.PlaylistDao
 import app.curetto.player.core.database.dao.TrackDao
+import app.curetto.player.core.database.dao.TrackExternalLyricsDao
+import app.curetto.player.core.database.dao.TrackLyricsPreferenceDao
+import app.curetto.player.core.database.dao.TrackLyricsSourceRow
 import app.curetto.player.core.database.entity.PlaylistEntity
 import app.curetto.player.core.database.entity.PlaylistTrackEntity
+import app.curetto.player.core.database.entity.TrackExternalLyricsEntity
 import app.curetto.player.core.database.model.TrackSummaryProjection
 import app.curetto.player.core.database.parseTrackSearchQuery
 import app.curetto.player.core.database.toDetail
+import app.curetto.player.core.database.toDomain
 import app.curetto.player.core.database.toPagedTrackItem
 import app.curetto.player.core.database.toSummary
 import app.curetto.player.core.model.AlbumSortField
@@ -30,6 +35,7 @@ import app.curetto.player.core.model.FolderSummary
 import app.curetto.player.core.model.GenreSummary
 import app.curetto.player.core.model.LibraryRepository
 import app.curetto.player.core.model.LrcLine
+import app.curetto.player.core.model.LyricsFileFormat
 import app.curetto.player.core.model.PagedTrackItem
 import app.curetto.player.core.model.PlaylistEntry
 import app.curetto.player.core.model.PlaylistSortField
@@ -39,6 +45,7 @@ import app.curetto.player.core.model.ScanProgress
 import app.curetto.player.core.model.SortDirection
 import app.curetto.player.core.model.TrackDetail
 import app.curetto.player.core.model.TrackLocateResult
+import app.curetto.player.core.model.TrackLyricsPreference
 import app.curetto.player.core.model.TrackSortField
 import app.curetto.player.core.model.TrackSummary
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -72,6 +79,8 @@ class LibraryRepositoryImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val database: CurettoDatabase,
     private val trackDao: TrackDao,
+    private val trackExternalLyricsDao: TrackExternalLyricsDao,
+    private val trackLyricsPreferenceDao: TrackLyricsPreferenceDao,
     private val playlistDao: PlaylistDao,
     private val scanner: LibraryScanner,
     private val preferencesRepository: PreferencesRepository
@@ -482,9 +491,16 @@ class LibraryRepositoryImpl @Inject constructor(
     // content resolver, so these two stay on the IO dispatcher.
     override suspend fun getTrackDetail(fileId: Long): TrackDetail? = withContext(Dispatchers.IO) {
         trackDao.getEntity(fileId)?.toDetail()?.let { detail ->
-            val resolved = LyricsResolver.resolve(
-                externalLrcUri = detail.externalLrcUri,
+            val externalRows = trackExternalLyricsDao.getByFileId(fileId)
+            val candidates = externalRows.toCandidateInputs(detail.externalLrcUri)
+            val preference = findEffectiveLyricsPreference(
+                trackFingerprint = detail.summary.trackFingerprint,
+                semanticKey = detail.summary.semanticKey
+            )
+            val resolved = LyricsResolver.resolveWithCandidates(
+                externalFiles = candidates,
                 embeddedLyrics = detail.embeddedLyrics,
+                preference = preference,
                 readExternalBytes = ::readExternalLyricsBytes,
                 preferredLocale = effectiveAppLocale()
             )
@@ -493,7 +509,7 @@ class LibraryRepositoryImpl @Inject constructor(
     }
 
     /**
-     * Prefers a readable external `.lrc` file (usually time-synced) and falls back to embedded
+     * Resolves active lyrics reactively across external files, user preferences, and embedded
      * lyrics (plain text is handled by [LrcParser] as untimed lines).
      */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -501,44 +517,116 @@ class LibraryRepositoryImpl @Inject constructor(
         trackDao.observeLyricsSource(fileId)
             .distinctUntilChanged()
             .flatMapLatest { source ->
-                val externalChanges = observeExternalLyricsChanges(source?.externalLrcUri)
-                combine(scanner.scanRevision, externalChanges) { _, _ -> source }
-            }
-            .mapLatest { source ->
                 if (source == null) {
-                    emptyList()
+                    flowOf(emptyList())
                 } else {
-                    LyricsResolver.resolveLines(
-                        externalLrcUri = source.externalLrcUri,
-                        embeddedLyrics = source.embeddedLyrics,
-                        readExternalBytes = ::readExternalLyricsBytes,
-                        preferredLocale = effectiveAppLocale()
-                    )
+                    val preferenceFlow = trackLyricsPreferenceDao.observeAll()
+                        .map { preferences ->
+                            resolveEffectiveLyricsPreference(
+                                trackFingerprint = source.trackFingerprint,
+                                semanticKey = source.semanticKey,
+                                preferences = preferences
+                            )
+                        }
+                        .distinctUntilChanged()
+                    combine(
+                        trackExternalLyricsDao.observeByFileId(fileId).distinctUntilChanged(),
+                        preferenceFlow,
+                        scanner.scanRevision
+                    ) { externalRows, preference, _ ->
+                        LyricsWatchState(source, externalRows, preference)
+                    }.flatMapLatest { state ->
+                        val fallbackUri = state.source.externalLrcUri
+                        val uris = buildList {
+                            for (row in state.externalRows) add(row.uri)
+                            if (isEmpty() && !fallbackUri.isNullOrBlank()) {
+                                add(fallbackUri)
+                            }
+                        }
+                        observeExternalLyricsChanges(uris).map { state }
+                    }.mapLatest { state ->
+                        val candidates = state.externalRows.toCandidateInputs(
+                            state.source.externalLrcUri
+                        )
+                        LyricsResolver.resolveWithCandidates(
+                            externalFiles = candidates,
+                            embeddedLyrics = state.source.embeddedLyrics,
+                            preference = state.preference,
+                            readExternalBytes = ::readExternalLyricsBytes,
+                            preferredLocale = effectiveAppLocale()
+                        ).lines
+                    }
                 }
             }
             .distinctUntilChanged()
             .flowOn(Dispatchers.IO)
 
-    private fun observeExternalLyricsChanges(uriString: String?): Flow<Unit> {
-        val trimmed = uriString?.trim().orEmpty()
-        if (trimmed.isEmpty()) return flowOf(Unit)
+    private suspend fun findEffectiveLyricsPreference(
+        trackFingerprint: String,
+        semanticKey: String
+    ): TrackLyricsPreference? {
+        val byFingerprint = trackLyricsPreferenceDao.findByFingerprint(trackFingerprint)
+        if (byFingerprint != null) return byFingerprint.toDomain()
+        val normalizedSemantic = semanticKey.trim()
+        if (normalizedSemantic.isEmpty()) return null
+        return trackLyricsPreferenceDao.findBySemanticKey(normalizedSemantic)?.toDomain()
+    }
+
+    private fun List<TrackExternalLyricsEntity>.toCandidateInputs(
+        fallbackExternalUri: String?
+    ): List<ExternalLyricsCandidateInput> {
+        if (isNotEmpty()) {
+            return map { row ->
+                ExternalLyricsCandidateInput(
+                    uri = row.uri,
+                    displayName = row.displayName,
+                    format = parseLyricsFileFormat(row.format)
+                )
+            }
+        }
+        val fallback = fallbackExternalUri?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return emptyList()
+        val path = fallback.substringBefore('#').substringBefore('?')
+        val ext = path.substringAfterLast('.', "")
+        val format = LyricsFileFormat.fromExtension(ext) ?: LyricsFileFormat.LRC
+        val displayName = path.substringAfterLast('/').ifBlank { "lyrics.${format.extension}" }
+        return listOf(
+            ExternalLyricsCandidateInput(
+                uri = fallback,
+                displayName = displayName,
+                format = format
+            )
+        )
+    }
+
+    private fun observeExternalLyricsChanges(uriStrings: List<String>): Flow<Unit> {
+        val distinctUris = uriStrings.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (distinctUris.isEmpty()) return flowOf(Unit)
         return callbackFlow {
             val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
                 override fun onChange(selfChange: Boolean) {
                     trySend(Unit)
                 }
             }
-            val registered = try {
-                context.contentResolver.registerContentObserver(trimmed.toUri(), false, observer)
-                true
-            } catch (_: SecurityException) {
-                false
-            } catch (_: IllegalArgumentException) {
-                false
+            var registeredAny = false
+            for (uriString in distinctUris) {
+                val registered = try {
+                    context.contentResolver.registerContentObserver(
+                        uriString.toUri(),
+                        false,
+                        observer
+                    )
+                    true
+                } catch (_: SecurityException) {
+                    false
+                } catch (_: IllegalArgumentException) {
+                    false
+                }
+                if (registered) registeredAny = true
             }
             trySend(Unit)
             awaitClose {
-                if (registered) {
+                if (registeredAny) {
                     try {
                         context.contentResolver.unregisterContentObserver(observer)
                     } catch (_: IllegalArgumentException) {
@@ -746,6 +834,12 @@ private data class SortPreference<T>(val field: T, val direction: SortDirection)
 private data class PlaylistSortPreference(
     val field: PlaylistSortField,
     val direction: SortDirection
+)
+
+private data class LyricsWatchState(
+    val source: TrackLyricsSourceRow,
+    val externalRows: List<TrackExternalLyricsEntity>,
+    val preference: TrackLyricsPreference?
 )
 
 internal fun List<PlaylistTrackEntity>.matchesPlaylist(expected: List<PlaylistEntry>): Boolean =

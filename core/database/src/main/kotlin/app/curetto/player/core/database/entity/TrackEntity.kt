@@ -53,5 +53,7 @@ data class TrackEntity(
     val externalLrcUri: String?,
     val excludedByRuleId: Long?,
     val dateModifiedSec: Long,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val hasEmbeddedLyrics: Boolean = false,
+    val embeddedLyricsTimed: Boolean = false
 )

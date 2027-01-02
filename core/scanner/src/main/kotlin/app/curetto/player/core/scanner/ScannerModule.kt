@@ -3,6 +3,7 @@ package app.curetto.player.core.scanner
 import app.curetto.player.core.model.BackupRepository
 import app.curetto.player.core.model.FilterRepository
 import app.curetto.player.core.model.LibraryRepository
+import app.curetto.player.core.model.LyricsRepository
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -24,4 +25,8 @@ abstract class ScannerModule {
     @Binds
     @Singleton
     abstract fun bindBackupRepository(impl: BackupRepositoryImpl): BackupRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindLyricsRepository(impl: LyricsRepositoryImpl): LyricsRepository
 }

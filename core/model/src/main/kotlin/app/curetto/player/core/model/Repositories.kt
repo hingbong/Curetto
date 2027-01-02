@@ -114,6 +114,55 @@ interface BackupRepository {
     suspend fun importBackupFromUri(inputUriString: String): Result<ImportResult>
 }
 
+interface LyricsRepository {
+    fun observeLibraryLyricsOverview(): Flow<List<LyricsTrackOverview>>
+
+    fun observeTrackLyricsDetail(fileId: Long): Flow<TrackLyricsDetail?>
+
+    suspend fun readExternalLyricsText(uri: String): Result<String>
+
+    suspend fun inspectExternalLyricsFile(uri: String): Result<ImportedLyricsPreview>
+
+    suspend fun inspectRawLyricsText(
+        rawText: String,
+        originalFileName: String = ""
+    ): ImportedLyricsPreview
+
+    suspend fun setTrackLyricsSelection(
+        fileId: Long,
+        mode: LyricsSelectionMode,
+        selectedFileName: String? = null
+    )
+
+    suspend fun setTrackLyricsOffset(fileId: Long, offsetMs: Long)
+
+    suspend fun saveExternalLyrics(
+        fileId: Long,
+        content: String,
+        format: LyricsFileFormat,
+        overwrite: Boolean = false,
+        selectAfterSave: Boolean = true
+    ): LyricsSaveResult
+
+    suspend fun deleteExternalLyrics(fileId: Long, displayName: String): LyricsDeleteResult
+
+    suspend fun writeOffsetToExternalLrc(
+        fileId: Long,
+        displayName: String,
+        offsetMs: Long
+    ): LyricsSaveResult
+
+    suspend fun exportLyricsToUri(outputUri: String, content: String): Result<Unit>
+
+    suspend fun getDirectoryWriteAccess(relativePath: String): LyricsDirectoryWriteAccess
+
+    suspend fun getWhitelistWriteAccessMap(
+        whitelistPaths: List<String>
+    ): Map<String, LyricsDirectoryWriteAccess>
+
+    fun notifySafPermissionsChanged()
+}
+
 interface PreferencesRepository {
     fun observePreferences(): Flow<UserPreferences>
 

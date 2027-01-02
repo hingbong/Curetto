@@ -1,15 +1,22 @@
 package app.curetto.player.core.database
 
 import app.curetto.player.core.database.dao.PlayEventStatsProjection
+import app.curetto.player.core.database.dao.TrackLyricsOverviewRow
 import app.curetto.player.core.database.entity.PlayEventEntity
 import app.curetto.player.core.database.entity.TrackEntity
+import app.curetto.player.core.database.entity.TrackExternalLyricsEntity
+import app.curetto.player.core.database.entity.TrackLyricsPreferenceEntity
 import app.curetto.player.core.database.model.TrackSummaryProjection
+import app.curetto.player.core.model.ExternalLyricsSummary
 import app.curetto.player.core.model.FilterRule
+import app.curetto.player.core.model.LyricsFileFormat
 import app.curetto.player.core.model.LyricsInfo
+import app.curetto.player.core.model.LyricsSelectionMode
 import app.curetto.player.core.model.PlayEndReason
 import app.curetto.player.core.model.PlayEventRecord
 import app.curetto.player.core.model.RuleMatchType
 import app.curetto.player.core.model.RuleTargetField
+import app.curetto.player.core.model.TrackLyricsPreference
 import app.curetto.player.core.model.TrackSummary
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -296,5 +303,143 @@ class MappersTest {
         assertEquals(RuleMatchType.CONTAINS_IGNORE_CASE, rule.matchType)
         assertEquals(RuleTargetField.TITLE_OR_FILENAME, rule.targetField)
         assertEquals(emptyList<String>(), StringListConverter.toList("{not json"))
+    }
+
+    @Test
+    fun trackLyricsOverviewRowMapsEverySummaryField() {
+        val row = TrackLyricsOverviewRow(
+            fileId = 21L,
+            trackFingerprint = "fp-21",
+            semanticKey = "title|artist|210",
+            contentUri = "content://21",
+            relativePath = "Music/sync/",
+            fileName = "21.flac",
+            title = "Lyrics Title",
+            sortKey = "lyrics title",
+            artistSortKey = "artist",
+            albumKey = "album-key",
+            albumName = "Lyrics Album",
+            albumArtists = listOf("Album Artist"),
+            artists = listOf("Artist A"),
+            genres = listOf("Rock"),
+            year = 2026,
+            trackNumber = 2,
+            discNumber = 1,
+            durationMs = 210_000L,
+            format = "FLAC",
+            sampleRate = 96_000,
+            bitRate = 4_000_000,
+            bitDepth = 24,
+            hasArtwork = true,
+            isHiRes = true,
+            dateAddedMs = 1_700_000_000_000L,
+            isExcluded = false,
+            isForceIncluded = false,
+            hasEmbeddedLyrics = true,
+            embeddedLyricsTimed = true
+        )
+        val expected = TrackSummary(
+            fileId = 21L,
+            trackFingerprint = "fp-21",
+            semanticKey = "title|artist|210",
+            contentUri = "content://21",
+            relativePath = "Music/sync/",
+            fileName = "21.flac",
+            title = "Lyrics Title",
+            sortKey = "lyrics title",
+            artistSortKey = "artist",
+            albumKey = "album-key",
+            albumName = "Lyrics Album",
+            albumArtists = listOf("Album Artist"),
+            artists = listOf("Artist A"),
+            genres = listOf("Rock"),
+            year = 2026,
+            trackNumber = 2,
+            discNumber = 1,
+            durationMs = 210_000L,
+            format = "FLAC",
+            sampleRate = 96_000,
+            bitRate = 4_000_000,
+            bitDepth = 24,
+            hasArtwork = true,
+            isHiRes = true,
+            dateAddedMs = 1_700_000_000_000L,
+            isExcluded = false,
+            isForceIncluded = false
+        )
+
+        assertEquals(expected, row.toSummary())
+    }
+
+    @Test
+    fun trackLyricsPreferenceRoundTripPreservesEveryField() {
+        val preference = TrackLyricsPreference(
+            trackFingerprint = "fp-lyrics",
+            semanticKey = "song|artist|180",
+            selectionMode = LyricsSelectionMode.EXTERNAL_FILE,
+            selectedFileName = "song.ttml",
+            offsetMs = -250L,
+            updatedAtMs = 1_700_000_000_000L
+        )
+
+        val entity = preference.toEntity()
+
+        assertEquals("EXTERNAL_FILE", entity.selectionMode)
+        assertEquals(preference, entity.toDomain())
+    }
+
+    @Test
+    fun unknownLyricsSelectionModeFallsBackToAuto() {
+        val entity = TrackLyricsPreferenceEntity(
+            trackFingerprint = "fp-legacy",
+            semanticKey = "song|artist|180",
+            selectionMode = "UNKNOWN_MODE",
+            selectedFileName = "song.lrc",
+            offsetMs = 100L,
+            updatedAtMs = 42L
+        )
+
+        val domain = entity.toDomain()
+
+        assertEquals(LyricsSelectionMode.AUTO, domain.selectionMode)
+        assertEquals("song.lrc", domain.selectedFileName)
+    }
+
+    @Test
+    fun trackExternalLyricsEntityToSummaryMapsFieldsAndFallsBackUnknownFormat() {
+        val ttmlEntity = TrackExternalLyricsEntity(
+            fileId = 1L,
+            displayNameLower = "track.ttml",
+            displayName = "Track.ttml",
+            uri = "content://lyrics/1",
+            format = "TTML",
+            isTimed = true,
+            sizeBytes = 1_024L,
+            dateModifiedSec = 100L,
+            priority = 10
+        )
+        val unknownFormatEntity = ttmlEntity.copy(
+            displayNameLower = "track.weird",
+            displayName = "Track.weird",
+            format = "UNKNOWN_FORMAT",
+            isTimed = false
+        )
+
+        assertEquals(
+            ExternalLyricsSummary(
+                displayName = "Track.ttml",
+                format = LyricsFileFormat.TTML,
+                isTimed = true
+            ),
+            ttmlEntity.toSummary()
+        )
+        assertEquals(
+            ExternalLyricsSummary(
+                displayName = "Track.weird",
+                format = LyricsFileFormat.LRC,
+                isTimed = false
+            ),
+            unknownFormatEntity.toSummary()
+        )
     }
 }

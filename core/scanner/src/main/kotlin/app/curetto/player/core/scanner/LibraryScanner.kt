@@ -4,11 +4,13 @@ import androidx.room3.withWriteTransaction
 import app.curetto.player.core.database.CurettoDatabase
 import app.curetto.player.core.database.dao.FilterRuleDao
 import app.curetto.player.core.database.dao.TrackDao
+import app.curetto.player.core.database.dao.TrackExternalLyricsDao
 import app.curetto.player.core.database.dao.TrackFilterRow
 import app.curetto.player.core.database.dao.TrackOverrideDao
 import app.curetto.player.core.database.dao.TrackScanRow
 import app.curetto.player.core.database.dao.TrackSortKeyDao
 import app.curetto.player.core.database.entity.TrackEntity
+import app.curetto.player.core.database.entity.TrackExternalLyricsEntity
 import app.curetto.player.core.database.entity.TrackOverrideEntity
 import app.curetto.player.core.database.entity.TrackSortKeyEntity
 import app.curetto.player.core.database.toDomain
@@ -48,6 +50,7 @@ class LibraryScanner @Inject constructor(
     private val filterRuleDao: FilterRuleDao,
     private val trackOverrideDao: TrackOverrideDao,
     private val trackSortKeyDao: TrackSortKeyDao,
+    private val trackExternalLyricsDao: TrackExternalLyricsDao,
     private val preferencesRepairState: UserPreferencesRepairState,
     private val localDeviceStateStore: LocalDeviceStateStore,
     private val identityManager: DeviceIdentityManager
@@ -62,6 +65,10 @@ class LibraryScanner @Inject constructor(
 
     val progress: StateFlow<ScanProgress> = mutableProgress.asStateFlow()
     val scanRevision: StateFlow<Long> = mutableScanRevision.asStateFlow()
+
+    internal fun bumpScanRevision() {
+        mutableScanRevision.value += 1L
+    }
 
     /**
      * Runs one incremental scan (or a full re-parse when [forceFull] is true). Returns true when
@@ -117,60 +124,41 @@ class LibraryScanner @Inject constructor(
                     val overrides = trackOverrideDao.getOverrides()
                         .associate { it.trackFingerprint to it.isForceIncluded }
                     val existingRows = trackDao.getScanRows().associateBy { it.fileId }
+                    val existingExternalByFileId = trackExternalLyricsDao.getAll()
+                        .groupBy { it.fileId }
                     val storedSortKeys = StoredSortKeyIndex(trackSortKeyDao.getAll())
-                    val trustedExistingLrcUris = if (fullScan) {
-                        emptySet()
-                    } else {
-                        existingRows.values.mapNotNullTo(HashSet()) { it.externalLrcUri }
+                    val audioKeys = rows.mapTo(HashSet()) {
+                        mediaStoreScanner.lrcKey(it.relativePath, it.displayName)
                     }
-                    val initialLrcScan = withContext(Dispatchers.IO) {
-                        mediaStoreScanner.queryLrcFiles(
+                    val externalLyricsScan = withContext(Dispatchers.IO) {
+                        mediaStoreScanner.queryAllExternalLyrics(
                             whitelistPaths = whitelist,
-                            trustedExistingUris = trustedExistingLrcUris,
+                            audioKeys = audioKeys,
                             bypassValidationCache = fullScan
                         )
-                    }
-                    val lrcScan = if (
-                        !initialLrcScan.mediaStoreComplete &&
-                        initialLrcScan.files.isNotEmpty()
-                    ) {
-                        val fileIdsToLookup = LinkedHashSet<Long>()
-                        for (row in rows) {
-                            currentCoroutineContext().ensureActive()
-                            val fileId = initialLrcScan.mediaStoreFileIdNeedingPriorityLookup(
-                                key = mediaStoreScanner.lrcKey(row.relativePath, row.displayName),
-                                existingUri = existingRows[row.fileId]?.externalLrcUri
-                            )
-                            if (fileId != null) {
-                                fileIdsToLookup.add(fileId)
-                            }
-                        }
-                        if (fileIdsToLookup.isNotEmpty()) {
-                            val existingPriorities = withContext(Dispatchers.IO) {
-                                mediaStoreScanner.lookupMediaStoreLyricsPriorities(fileIdsToLookup)
-                            }
-                            initialLrcScan.copy(
-                                existingMediaStorePriorities = existingPriorities.priorities,
-                                unresolvedMediaStoreFileIds = existingPriorities.unresolvedFileIds
-                            )
-                        } else {
-                            initialLrcScan
-                        }
-                    } else {
-                        initialLrcScan
                     }
                     val currentIds = HashSet<Long>()
                     val pendingUpserts = ArrayList<TrackEntity>()
                     val pendingUnchangedUpdates = ArrayList<PendingUnchangedUpdate>()
+                    val pendingExternalLyricsUpdates =
+                        HashMap<Long, List<TrackExternalLyricsEntity>>()
                     var scannedCount = 0
                     for (row in rows) {
                         currentCoroutineContext().ensureActive()
                         currentIds.add(row.fileId)
                         val existing = existingRows[row.fileId]
-                        val lrcUri = lrcScan.resolveUri(
-                            mediaStoreScanner.lrcKey(row.relativePath, row.displayName),
-                            existing?.externalLrcUri
+                        val trackKey = mediaStoreScanner.lrcKey(row.relativePath, row.displayName)
+                        val existingExternal = existingExternalByFileId[row.fileId].orEmpty()
+                        val mergedExternalEntities = mergeExternalLyricsForTrack(
+                            fileId = row.fileId,
+                            fresh = externalLyricsScan.byTrackKey[trackKey].orEmpty(),
+                            existing = existingExternal,
+                            scan = externalLyricsScan
                         )
+                        if (mergedExternalEntities != existingExternal) {
+                            pendingExternalLyricsUpdates[row.fileId] = mergedExternalEntities
+                        }
+                        val lrcUri = mergedExternalEntities.firstOrNull()?.uri
                         val unchanged = !fullScan && existing != null &&
                             existing.dateModifiedSec == row.dateModifiedSec &&
                             existing.sizeBytes == row.sizeBytes &&
@@ -326,11 +314,17 @@ class LibraryScanner @Inject constructor(
                                 isForceIncluded = refreshed.isForceIncluded
                             )
                         }
-                        if (deletedIds.isNotEmpty()) trackDao.deleteByIds(deletedIds)
+                        if (deletedIds.isNotEmpty()) {
+                            trackDao.deleteByIds(deletedIds)
+                            trackExternalLyricsDao.deleteByFileIds(deletedIds)
+                        }
                         val refreshedUpserts = pendingUpserts.map { entity ->
                             refreshUpsertEntity(entity, refreshedIndex)
                         }
                         upsertInBatches(refreshedUpserts)
+                        for ((fileId, entries) in pendingExternalLyricsUpdates) {
+                            trackExternalLyricsDao.replaceForFileId(fileId, entries)
+                        }
                         if (preferencesRepairState.readScanFolders() != whitelist) {
                             throw ScanFoldersChangedException()
                         }
@@ -378,6 +372,7 @@ class LibraryScanner @Inject constructor(
             if (preferencesRepairState.readScanFolders()?.isEmpty() != true) {
                 return@withWriteTransaction -1
             }
+            trackExternalLyricsDao.deleteAll()
             trackDao.deleteAll()
         }
         if (deletedCount < 0) return false
@@ -598,6 +593,10 @@ class LibraryScanner @Inject constructor(
             row.dateModifiedSec > 0L -> row.dateModifiedSec * 1000L
             else -> 0L
         }
+        val embeddedLyrics = tags.lyrics?.takeIf { it.isNotBlank() }
+        val embeddedSummary = embeddedLyrics?.let { LyricsResolver.inspectText(it) }
+        val hasEmbeddedLyrics = embeddedSummary?.lines?.isNotEmpty() == true
+        val embeddedLyricsTimed = hasEmbeddedLyrics && embeddedSummary?.isTimed == true
         return TrackEntity(
             fileId = row.fileId,
             trackFingerprint = analyzed.fingerprint,
@@ -633,11 +632,13 @@ class LibraryScanner @Inject constructor(
             dateAddedMs = dateAddedMs,
             isExcluded = false,
             isForceIncluded = false,
-            embeddedLyrics = tags.lyrics?.takeIf { it.isNotBlank() },
+            embeddedLyrics = embeddedLyrics,
             externalLrcUri = lrcUri,
             excludedByRuleId = null,
             dateModifiedSec = row.dateModifiedSec,
-            sizeBytes = row.sizeBytes
+            sizeBytes = row.sizeBytes,
+            hasEmbeddedLyrics = hasEmbeddedLyrics,
+            embeddedLyricsTimed = embeddedLyricsTimed
         )
     }
 
@@ -792,6 +793,56 @@ class LibraryScanner @Inject constructor(
             mime.contains("opus") -> "OPUS"
             extension.isNotEmpty() -> extension.uppercase(Locale.ROOT)
             else -> "UNKNOWN"
+        }
+    }
+
+    private fun mergeExternalLyricsForTrack(
+        fileId: Long,
+        fresh: List<DiscoveredExternalLyrics>,
+        existing: List<TrackExternalLyricsEntity>,
+        scan: ExternalLyricsMultiScanResult
+    ): List<TrackExternalLyricsEntity> {
+        if (fresh.isEmpty() && existing.isEmpty()) return emptyList()
+        val merged = ArrayList<TrackExternalLyricsEntity>(fresh.size + existing.size)
+        val freshNames = HashSet<String>(fresh.size)
+        for (item in fresh) {
+            freshNames.add(item.displayNameLower)
+            merged.add(
+                TrackExternalLyricsEntity(
+                    fileId = fileId,
+                    displayNameLower = item.displayNameLower,
+                    displayName = item.displayName,
+                    uri = item.uri,
+                    format = item.format.name,
+                    isTimed = item.isTimed,
+                    sizeBytes = item.sizeBytes,
+                    dateModifiedSec = item.dateModifiedSec,
+                    priority = item.priority
+                )
+            )
+        }
+        for (item in existing) {
+            if (item.displayNameLower in freshNames) continue
+            if (isExternalLyricsSourceIncomplete(item.uri, scan)) {
+                merged.add(item)
+            }
+        }
+        merged.sortWith(
+            compareByDescending<TrackExternalLyricsEntity> { it.priority }
+                .thenBy { it.displayNameLower }
+        )
+        return merged
+    }
+
+    private fun isExternalLyricsSourceIncomplete(
+        uri: String,
+        scan: ExternalLyricsMultiScanResult
+    ): Boolean {
+        val treePrefix = safTreePrefix(uri)
+        return if (treePrefix != null) {
+            scan.safAllIncomplete || treePrefix in scan.incompleteSafTreePrefixes
+        } else {
+            !scan.mediaStoreComplete
         }
     }
 

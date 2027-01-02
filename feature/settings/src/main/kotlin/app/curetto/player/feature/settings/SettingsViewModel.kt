@@ -15,6 +15,8 @@ import app.curetto.player.core.model.GridDensity
 import app.curetto.player.core.model.ImportResult
 import app.curetto.player.core.model.InstalledAddon
 import app.curetto.player.core.model.LibraryRepository
+import app.curetto.player.core.model.LyricsDirectoryWriteAccess
+import app.curetto.player.core.model.LyricsRepository
 import app.curetto.player.core.model.PreferencesRepository
 import app.curetto.player.core.model.RuleMatchType
 import app.curetto.player.core.model.RuleTargetField
@@ -35,7 +37,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -56,6 +60,7 @@ class SettingsViewModel @Inject constructor(
     private val filterRepository: FilterRepository,
     private val backupRepository: BackupRepository,
     private val libraryRepository: LibraryRepository,
+    private val lyricsRepository: LyricsRepository,
     private val addonGateway: AddonGateway,
     val buildInfo: AppBuildInfo
 ) : ViewModel() {
@@ -94,7 +99,37 @@ class SettingsViewModel @Inject constructor(
     private val _statusMessage = MutableSharedFlow<UiText>(extraBufferCapacity = 1)
     val statusMessage: SharedFlow<UiText> = _statusMessage.asSharedFlow()
 
+    private val _whitelistWriteAccess =
+        MutableStateFlow<Map<String, LyricsDirectoryWriteAccess>>(emptyMap())
+    val whitelistWriteAccess: StateFlow<Map<String, LyricsDirectoryWriteAccess>> =
+        _whitelistWriteAccess.asStateFlow()
+
     private val whitelistMutex = Mutex()
+
+    init {
+        viewModelScope.launch {
+            preferencesRepository.observePreferences()
+                .map { it.whitelistPaths }
+                .distinctUntilChanged()
+                .collect { paths ->
+                    updateWhitelistWriteAccess(paths)
+                }
+        }
+    }
+
+    fun refreshWhitelistWriteAccess() {
+        lyricsRepository.notifySafPermissionsChanged()
+        viewModelScope.launch {
+            val paths = try {
+                preferencesRepository.readPreferences().whitelistPaths
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                preferences.value.whitelistPaths
+            }
+            updateWhitelistWriteAccess(paths)
+        }
+    }
 
     fun refreshAddons() {
         viewModelScope.launch {
@@ -111,6 +146,7 @@ class SettingsViewModel @Inject constructor(
     fun addWhitelistPath(
         relativePath: String,
         treeUri: String? = null,
+        writeGranted: Boolean = true,
         onReleaseUris: (List<String>) -> Unit = {}
     ) {
         val normalized = normalizeWhitelistPath(relativePath)
@@ -124,6 +160,7 @@ class SettingsViewModel @Inject constructor(
         updateWhitelist(
             forcePersist = true,
             treeUriToSave = treeUri?.let { normalized to it },
+            writeGranted = writeGranted,
             onReleaseUris = onReleaseUris
         ) { current ->
             appendWhitelistPath(current, normalized)
@@ -300,10 +337,10 @@ class SettingsViewModel @Inject constructor(
                         if (importResult?.isFailure != true) {
                             withContext(NonCancellable) {
                                 try {
-                                    val finalPaths = preferencesRepository
+                                    val finalPathList = preferencesRepository
                                         .readPreferences()
                                         .whitelistPaths
-                                        .toSet()
+                                    val finalPaths = finalPathList.toSet()
                                     safTreeUriStore.pruneSafTreeUris(finalPaths)
                                     if (!previousUris.isNullOrEmpty()) {
                                         val finalUris = safTreeUriStore.getSafTreeUris()
@@ -315,6 +352,8 @@ class SettingsViewModel @Inject constructor(
                                             onReleaseUris(releasedUris)
                                         }
                                     }
+                                    lyricsRepository.notifySafPermissionsChanged()
+                                    updateWhitelistWriteAccess(finalPathList)
                                 } catch (_: Exception) {
                                     // Best-effort cleanup; keep grants if state cannot be read.
                                 }
@@ -360,6 +399,7 @@ class SettingsViewModel @Inject constructor(
     private fun updateWhitelist(
         forcePersist: Boolean = false,
         treeUriToSave: Pair<String, String>? = null,
+        writeGranted: Boolean = true,
         onReleaseUris: (List<String>) -> Unit = {},
         transform: (List<String>) -> List<String>
     ) {
@@ -400,6 +440,7 @@ class SettingsViewModel @Inject constructor(
                             if (releasedUris.isNotEmpty()) {
                                 onReleaseUris(releasedUris)
                             }
+                            lyricsRepository.notifySafPermissionsChanged()
                             transactionCompleted = true
                         }
                     } catch (cancelled: CancellationException) {
@@ -456,6 +497,7 @@ class SettingsViewModel @Inject constructor(
                             if (rollbackSucceeded && treeUriToSave != null && !newUriPersisted) {
                                 releaseUriIfUnreferenced(treeUriToSave.second, onReleaseUris)
                             }
+                            lyricsRepository.notifySafPermissionsChanged()
                         }
                         _errorMessage.value = failureMessage(
                             R.string.whitelist_update_failed,
@@ -463,13 +505,19 @@ class SettingsViewModel @Inject constructor(
                         )
                         return@withLock
                     }
+                    updateWhitelistWriteAccess(updated)
                     if (!pathAdded) {
                         _errorMessage.value = UiText.StringResource(
                             R.string.whitelist_limit_reached,
                             WhitelistPathPolicy.MAX_PATHS
                         )
                     } else if (updated.isNotEmpty()) {
-                        _statusMessage.tryEmit(UiText.StringResource(R.string.whitelist_updated))
+                        val statusRes = if (!writeGranted) {
+                            R.string.whitelist_readonly_notice
+                        } else {
+                            R.string.whitelist_updated
+                        }
+                        _statusMessage.tryEmit(UiText.StringResource(statusRes))
                         launchIncrementalScan()
                     } else if (!wasRepaired) {
                         try {
@@ -509,6 +557,17 @@ class SettingsViewModel @Inject constructor(
                 _errorMessage.value = failureMessage(R.string.whitelist_update_failed, error)
             }
         }
+    }
+
+    private suspend fun updateWhitelistWriteAccess(paths: List<String>) {
+        val map = try {
+            lyricsRepository.getWhitelistWriteAccessMap(paths)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return
+        }
+        _whitelistWriteAccess.value = map
     }
 
     private fun launchIncrementalScan() {

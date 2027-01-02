@@ -350,7 +350,8 @@ internal fun QueueBottomSheet(
 internal fun TrackDetailBottomSheet(
     detail: TrackDetail,
     audioOutput: AudioOutputInfo?,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenLyricsManager: () -> Unit = {}
 ) {
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
@@ -379,6 +380,7 @@ internal fun TrackDetailBottomSheet(
     val lyricsSourceValue = when (lyricsInfo.source) {
         LyricsSource.EXTERNAL_LRC -> stringResource(R.string.track_detail_lyrics_external)
         LyricsSource.EXTERNAL_TTML -> stringResource(R.string.track_detail_lyrics_external_ttml)
+        LyricsSource.EXTERNAL_TXT -> stringResource(R.string.track_detail_lyrics_external_txt)
         LyricsSource.EMBEDDED -> if (embeddedFormat != null) {
             stringResource(R.string.track_detail_lyrics_embedded_format, embeddedFormat)
         } else {
@@ -387,8 +389,10 @@ internal fun TrackDetailBottomSheet(
         LyricsSource.NONE -> stringResource(R.string.track_detail_lyrics_none)
     }
     val isExternalLyrics = lyricsInfo.source == LyricsSource.EXTERNAL_LRC ||
-        lyricsInfo.source == LyricsSource.EXTERNAL_TTML
-    val lyricsHint = when {
+        lyricsInfo.source == LyricsSource.EXTERNAL_TTML ||
+        lyricsInfo.source == LyricsSource.EXTERNAL_TXT
+    val lyricsTapToManage = stringResource(R.string.track_detail_lyrics_tap_to_manage)
+    val lyricsBaseHint = when {
         isExternalLyrics && lyricsInfo.hasEmbeddedLyrics ->
             stringResource(R.string.track_detail_lyrics_external_priority_hint)
         lyricsInfo.source == LyricsSource.EMBEDDED && lyricsInfo.hasExternalLrc ->
@@ -396,6 +400,11 @@ internal fun TrackDetailBottomSheet(
         lyricsInfo.source == LyricsSource.NONE && lyricsInfo.hasExternalLrc ->
             stringResource(R.string.track_detail_lyrics_external_unavailable_hint)
         else -> null
+    }
+    val lyricsHint = if (lyricsBaseHint != null) {
+        "$lyricsBaseHint · $lyricsTapToManage"
+    } else {
+        lyricsTapToManage
     }
     val albumLabel = stringResource(R.string.track_detail_album)
     val yearLabel = stringResource(R.string.track_detail_year)
@@ -466,7 +475,7 @@ internal fun TrackDetailBottomSheet(
         notSet,
         tapToCopy
     )
-    val rows = remember(detail, audioOutput, context, labels) {
+    val rows = remember(detail, audioOutput, context, labels, onOpenLyricsManager) {
         buildList {
             if (track.albumName.isNotBlank()) {
                 add(TrackDetailItem("album", albumLabel, track.albumName))
@@ -534,7 +543,8 @@ internal fun TrackDetailBottomSheet(
                     "lyrics_source",
                     lyricsSourceLabel,
                     lyricsSourceValue,
-                    hint = lyricsHint
+                    hint = lyricsHint,
+                    onClick = onOpenLyricsManager
                 )
             )
             add(

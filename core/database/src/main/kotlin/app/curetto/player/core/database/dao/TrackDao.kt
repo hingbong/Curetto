@@ -161,7 +161,50 @@ data class TrackStorageRow(
 )
 
 /** Minimal columns needed to resolve lyrics reactively for the active track. */
-data class TrackLyricsSourceRow(val externalLrcUri: String?, val embeddedLyrics: String?)
+data class TrackLyricsSourceRow(
+    val fileId: Long,
+    val trackFingerprint: String,
+    val semanticKey: String,
+    val format: String,
+    val externalLrcUri: String?,
+    val embeddedLyrics: String?,
+    val hasEmbeddedLyrics: Boolean,
+    val embeddedLyricsTimed: Boolean
+)
+
+/** Visible track projection with embedded-lyrics flags; never selects embeddedLyrics text. */
+@ColumnTypeConverters(StringListConverter::class)
+data class TrackLyricsOverviewRow(
+    val fileId: Long,
+    val trackFingerprint: String,
+    val semanticKey: String,
+    val contentUri: String,
+    val relativePath: String,
+    val fileName: String,
+    val title: String,
+    val sortKey: String?,
+    val artistSortKey: String?,
+    val albumKey: String,
+    val albumName: String,
+    val albumArtists: List<String>,
+    val artists: List<String>,
+    val genres: List<String>,
+    val year: Int?,
+    val trackNumber: Int?,
+    val discNumber: Int?,
+    val durationMs: Long,
+    val format: String,
+    val sampleRate: Int,
+    val bitRate: Int,
+    val bitDepth: Int,
+    val hasArtwork: Boolean,
+    val isHiRes: Boolean,
+    val dateAddedMs: Long,
+    val isExcluded: Boolean,
+    val isForceIncluded: Boolean,
+    val hasEmbeddedLyrics: Boolean,
+    val embeddedLyricsTimed: Boolean
+)
 
 @Dao
 @DaoReturnTypeConverters(PagingSourceDaoReturnTypeConverter::class)
@@ -172,8 +215,18 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE fileId = :fileId LIMIT 1")
     suspend fun getEntity(fileId: Long): TrackEntity?
 
-    @Query("SELECT externalLrcUri, embeddedLyrics FROM tracks WHERE fileId = :fileId LIMIT 1")
+    @Query(
+        "SELECT fileId, trackFingerprint, semanticKey, format, externalLrcUri, " +
+            "embeddedLyrics, hasEmbeddedLyrics, embeddedLyricsTimed " +
+            "FROM tracks WHERE fileId = :fileId LIMIT 1"
+    )
     fun observeLyricsSource(fileId: Long): Flow<TrackLyricsSourceRow?>
+
+    @Query(
+        "SELECT " + TRACK_SUMMARY_COLUMNS + ", hasEmbeddedLyrics, embeddedLyricsTimed " +
+            "FROM tracks WHERE " + VISIBLE_TRACK_FILTER + DEFAULT_TITLE_ORDER_BY
+    )
+    fun observeLyricsOverviewRows(): Flow<List<TrackLyricsOverviewRow>>
 
     @Query("SELECT fileId, dateModifiedSec, sizeBytes FROM tracks")
     suspend fun getScanStates(): List<TrackScanState>

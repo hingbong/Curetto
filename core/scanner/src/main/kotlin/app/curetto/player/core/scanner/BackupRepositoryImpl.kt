@@ -13,10 +13,12 @@ import app.curetto.player.core.database.dao.FilterRuleDao
 import app.curetto.player.core.database.dao.PlayEventDao
 import app.curetto.player.core.database.dao.PlaylistDao
 import app.curetto.player.core.database.dao.TrackDao
+import app.curetto.player.core.database.dao.TrackLyricsPreferenceDao
 import app.curetto.player.core.database.dao.TrackOverrideDao
 import app.curetto.player.core.database.dao.TrackSortKeyDao
 import app.curetto.player.core.database.entity.PlaylistEntity
 import app.curetto.player.core.database.entity.PlaylistTrackEntity
+import app.curetto.player.core.database.entity.TrackLyricsPreferenceEntity
 import app.curetto.player.core.database.entity.TrackOverrideEntity
 import app.curetto.player.core.database.entity.TrackSortKeyEntity
 import app.curetto.player.core.database.toDomain
@@ -90,6 +92,7 @@ class BackupRepositoryImpl @Inject constructor(
     private val filterRuleDao: FilterRuleDao,
     private val trackOverrideDao: TrackOverrideDao,
     private val trackSortKeyDao: TrackSortKeyDao,
+    private val trackLyricsPreferenceDao: TrackLyricsPreferenceDao,
     private val trackDao: TrackDao,
     private val preferencesRepository: PreferencesRepository,
     private val preferencesRepairState: UserPreferencesRepairState,
@@ -125,6 +128,7 @@ class BackupRepositoryImpl @Inject constructor(
                                 trackOverrides = backup.trackOverrides,
                                 trackSortKeys = backup.trackSortKeys,
                                 userPreferences = backup.userPreferences,
+                                trackLyricsPreferences = backup.trackLyricsPreferences,
                                 writePlayEvents = { emit ->
                                     var lastId = 0L
                                     while (true) {
@@ -300,6 +304,18 @@ class BackupRepositoryImpl @Inject constructor(
                     updatedAtMs = sortKey.updatedAtMs
                 )
             }
+        val lyricsPreferences = trackLyricsPreferenceDao.getAll()
+            .sortedBy { it.trackFingerprint }
+            .map { pref ->
+                BackupTrackLyricsPreferenceDto(
+                    trackFingerprint = pref.trackFingerprint,
+                    semanticKey = pref.semanticKey,
+                    selectionMode = pref.selectionMode,
+                    selectedFileName = pref.selectedFileName,
+                    offsetMs = pref.offsetMs,
+                    updatedAtMs = pref.updatedAtMs
+                )
+            }
         return BackupExportHeader(
             meta = BackupMetaDto(
                 format = BACKUP_FORMAT,
@@ -311,7 +327,8 @@ class BackupRepositoryImpl @Inject constructor(
             filterRules = rules,
             trackOverrides = overrides,
             trackSortKeys = sortKeys,
-            userPreferences = preferences.toDto()
+            userPreferences = preferences.toDto(),
+            trackLyricsPreferences = lyricsPreferences
         )
     }
 
@@ -338,6 +355,7 @@ class BackupRepositoryImpl @Inject constructor(
         importedRules = importRules(backup.filterRules)
         importOverrides(backup.trackOverrides)
         importTrackSortKeys(backup.trackSortKeys)
+        importTrackLyricsPreferences(backup.trackLyricsPreferences)
         return ImportResult(
             insertedPlayEvents = insertedEvents,
             skippedDuplicateEvents = skippedEvents,
@@ -385,6 +403,25 @@ class BackupRepositoryImpl @Inject constructor(
                 )
             }
         trackSortKeyDao.upsertAndSyncTracks(entries, protectNewer = true)
+    }
+
+    private suspend fun importTrackLyricsPreferences(
+        preferences: List<BackupTrackLyricsPreferenceDto>
+    ) {
+        if (preferences.isEmpty()) return
+        val entries = preferences
+            .filter { it.trackFingerprint.isNotBlank() }
+            .map { pref ->
+                TrackLyricsPreferenceEntity(
+                    trackFingerprint = pref.trackFingerprint,
+                    semanticKey = pref.semanticKey,
+                    selectionMode = pref.selectionMode,
+                    selectedFileName = pref.selectedFileName,
+                    offsetMs = pref.offsetMs,
+                    updatedAtMs = pref.updatedAtMs
+                )
+            }
+        trackLyricsPreferenceDao.importPreferences(entries, protectNewer = true)
     }
 
     private suspend fun mergePlaylist(

@@ -102,6 +102,16 @@ class BackupRepositoryImplTest {
             userPreferences = BackupUserPreferencesDto(
                 whitelistPaths = listOf("Music/sync/"),
                 trackSortField = "ARTIST"
+            ),
+            trackLyricsPreferences = listOf(
+                BackupTrackLyricsPreferenceDto(
+                    trackFingerprint = "fingerprint",
+                    semanticKey = "semantic",
+                    selectionMode = "EXTERNAL_FILE",
+                    selectedFileName = "song.lrc",
+                    offsetMs = -250L,
+                    updatedAtMs = 11L
+                )
             )
         )
         val expected = json.encodeToString(BackupFileDto.serializer(), backup)
@@ -116,6 +126,7 @@ class BackupRepositoryImplTest {
             trackOverrides = backup.trackOverrides,
             trackSortKeys = backup.trackSortKeys,
             userPreferences = backup.userPreferences,
+            trackLyricsPreferences = backup.trackLyricsPreferences,
             writePlayEvents = { emit ->
                 for (event in backup.playEvents) emit(event)
             }
@@ -399,6 +410,50 @@ class BackupRepositoryImplTest {
         assertEquals(1, result.inserted)
         assertEquals(0, result.skipped)
         assertEquals(BackupMetaDto(), result.meta)
+    }
+
+    @Test
+    fun legacyDocumentWithoutTrackLyricsPreferencesDefaultsToEmpty() = runTest {
+        val legacy = """
+            {
+              "meta": {"format": "curetto-backup-v1.json", "schemaVersion": 1},
+              "playEvents": [],
+              "playlists": []
+            }
+        """.trimIndent()
+
+        val (header, _) = readStreaming(legacy)
+        assertTrue(header.trackLyricsPreferences.isEmpty())
+
+        val withPrefs = """
+            {
+              "meta": {"format": "curetto-backup-v1.json", "schemaVersion": 1},
+              "trackLyricsPreferences": [
+                {
+                  "trackFingerprint": "fp-1",
+                  "semanticKey": "sk-1",
+                  "selectionMode": "EXTERNAL_FILE",
+                  "selectedFileName": "song.lrc",
+                  "offsetMs": 300,
+                  "updatedAtMs": 99
+                }
+              ]
+            }
+        """.trimIndent()
+        val (roundTripped, _) = readStreaming(withPrefs)
+        assertEquals(
+            listOf(
+                BackupTrackLyricsPreferenceDto(
+                    trackFingerprint = "fp-1",
+                    semanticKey = "sk-1",
+                    selectionMode = "EXTERNAL_FILE",
+                    selectedFileName = "song.lrc",
+                    offsetMs = 300L,
+                    updatedAtMs = 99L
+                )
+            ),
+            roundTripped.trackLyricsPreferences
+        )
     }
 
     @Test

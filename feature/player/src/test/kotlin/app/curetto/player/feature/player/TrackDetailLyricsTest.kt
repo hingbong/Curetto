@@ -33,7 +33,8 @@ class TrackDetailLyricsTest {
 
     @Test
     fun returnsNullForFormatsWithoutEmbeddedLyricsReader() {
-        assertNull(embeddedLyricsFormatLabel("M4A"))
+        assertEquals("MP4 ©lyr", embeddedLyricsFormatLabel("M4A"))
+        assertEquals("MP4 ©lyr", embeddedLyricsFormatLabel("alac"))
         assertNull(embeddedLyricsFormatLabel("OGG"))
         assertNull(embeddedLyricsFormatLabel(""))
     }

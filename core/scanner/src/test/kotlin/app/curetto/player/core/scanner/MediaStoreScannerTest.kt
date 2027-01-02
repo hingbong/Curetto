@@ -1,5 +1,6 @@
 package app.curetto.player.core.scanner
 
+import app.curetto.player.core.model.LyricsFileFormat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
@@ -488,5 +489,100 @@ class MediaStoreScannerTest {
 
         assertTrue(cancelled)
         assertEquals(listOf(listOf(1L, 2L)), queried)
+    }
+
+    @Test
+    fun deduplicatesMultiLyricsPreferringSafOverMediaStoreWhenBothPublished() {
+        val key = "music/|song"
+        val media = RawExternalLyricsCandidate(
+            trackKey = key,
+            displayName = "song.lrc",
+            displayNameLower = "song.lrc",
+            uri = "content://media/external/file/10",
+            format = LyricsFileFormat.LRC,
+            sizeBytes = 100L,
+            dateModifiedSec = 10L,
+            isSaf = false,
+            isPending = false
+        )
+        val saf = media.copy(
+            uri = "content://com.android.externalstorage.documents/tree/primary%3AMusic/doc/1",
+            isSaf = true
+        )
+
+        val result = deduplicateMultiLyricsCandidates(listOf(media, saf))
+        assertEquals(listOf(saf.uri), result[key]?.map { it.uri })
+    }
+
+    @Test
+    fun deduplicatesMultiLyricsPreferringPublishedOverPendingAndKeepsFirstOnTie() {
+        val key = "music/|song"
+        val pendingSaf = RawExternalLyricsCandidate(
+            trackKey = key,
+            displayName = "Song.LRC",
+            displayNameLower = "song.lrc",
+            uri = "content://com.android.externalstorage.documents/tree/primary%3AMusic/doc/p",
+            format = LyricsFileFormat.LRC,
+            sizeBytes = 100L,
+            dateModifiedSec = 10L,
+            isSaf = true,
+            isPending = true
+        )
+        val publishedMediaFirst = pendingSaf.copy(
+            displayName = "song.lrc",
+            uri = "content://media/external/file/11",
+            isSaf = false,
+            isPending = false
+        )
+        val publishedMediaSecond = publishedMediaFirst.copy(
+            uri = "content://media/external/file/12"
+        )
+
+        val result = deduplicateMultiLyricsCandidates(
+            listOf(pendingSaf, publishedMediaFirst, publishedMediaSecond)
+        )
+        assertEquals(listOf(publishedMediaFirst.uri), result[key]?.map { it.uri })
+    }
+
+    @Test
+    fun deduplicatesMultiLyricsPreservingDifferentFormatsAndTrackKeys() {
+        val keyA = "music/|song"
+        val keyB = "music/|other"
+        val lrc = RawExternalLyricsCandidate(
+            trackKey = keyA,
+            displayName = "song.lrc",
+            displayNameLower = "song.lrc",
+            uri = "content://media/external/file/1",
+            format = LyricsFileFormat.LRC,
+            sizeBytes = 50L,
+            dateModifiedSec = 1L,
+            isSaf = false,
+            isPending = false
+        )
+        val ttml = lrc.copy(
+            displayName = "song.ttml",
+            displayNameLower = "song.ttml",
+            uri = "content://media/external/file/2",
+            format = LyricsFileFormat.TTML
+        )
+        val txt = lrc.copy(
+            displayName = "song.txt",
+            displayNameLower = "song.txt",
+            uri = "content://media/external/file/3",
+            format = LyricsFileFormat.TXT
+        )
+        val otherTrack = lrc.copy(
+            trackKey = keyB,
+            displayName = "other.lrc",
+            displayNameLower = "other.lrc",
+            uri = "content://media/external/file/4"
+        )
+
+        val result = deduplicateMultiLyricsCandidates(listOf(lrc, ttml, txt, otherTrack))
+        assertEquals(
+            setOf("song.lrc", "song.ttml", "song.txt"),
+            result[keyA]?.map { it.displayNameLower }?.toSet()
+        )
+        assertEquals(listOf("other.lrc"), result[keyB]?.map { it.displayNameLower })
     }
 }

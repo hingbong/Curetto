@@ -22,7 +22,7 @@ object LrcParser {
     const val MAX_LRC_BYTES: Int = 2 * 1024 * 1024
 
     /** Upper bound for `[offset:N]` magnitude (1 hour) to avoid shifting timestamps wildly. */
-    private const val MAX_OFFSET_MS: Long = 3_600_000L
+    internal const val MAX_OFFSET_MS: Long = 3_600_000L
 
     private const val MAX_LINES = 20_000
 
@@ -102,20 +102,67 @@ object LrcParser {
         }
     }
 
+    fun isTimedLines(lines: List<LrcLine>): Boolean =
+        lines.any { it.startTimeMs > 0L || it.endTimeMs != null }
+
+    fun applyOffset(lines: List<LrcLine>, offsetMs: Long): List<LrcLine> {
+        val clamped = offsetMs.coerceIn(-MAX_OFFSET_MS, MAX_OFFSET_MS)
+        if (clamped == 0L || !isTimedLines(lines)) return lines
+        return lines.map { line ->
+            val newStart = (line.startTimeMs - clamped).coerceAtLeast(0L)
+            val newEnd = line.endTimeMs?.let { (it - clamped).coerceAtLeast(newStart) }
+            line.copy(startTimeMs = newStart, endTimeMs = newEnd)
+        }.sortedBy { it.startTimeMs }
+    }
+
+    fun updateOrInsertOffsetTag(rawText: String, deltaOffsetMs: Long): String {
+        val cleaned = rawText.removePrefix("\uFEFF")
+        val lineSeparator = if (cleaned.contains("\r\n")) "\r\n" else "\n"
+        val lines = cleaned.split(lineSeparator).toMutableList()
+        val matchIndex = lines.indexOfFirst { OFFSET_TAG.matches(it.trim()) }
+        val clampedDelta = deltaOffsetMs.coerceIn(-MAX_OFFSET_MS * 2L, MAX_OFFSET_MS * 2L)
+        if (matchIndex >= 0) {
+            val match = OFFSET_TAG.matchEntire(lines[matchIndex].trim())
+            val existingOffset = parseClampedOffsetValue(match?.groupValues?.get(1).orEmpty())
+            val newOffset = (existingOffset + clampedDelta).coerceIn(-MAX_OFFSET_MS, MAX_OFFSET_MS)
+            if (newOffset != 0L) {
+                lines[matchIndex] = "[offset:$newOffset]"
+            } else {
+                lines.removeAt(matchIndex)
+            }
+            return lines.joinToString(lineSeparator)
+        }
+        val newOffset = clampedDelta.coerceIn(-MAX_OFFSET_MS, MAX_OFFSET_MS)
+        if (newOffset == 0L) return cleaned
+        return "[offset:$newOffset]$lineSeparator$cleaned"
+    }
+
+    fun hasBinaryNullBytes(bytes: ByteArray): Boolean {
+        if (SafeCharsetDecoder.hasUtf16Bom(bytes)) return false
+        val limit = minOf(bytes.size, 8192)
+        for (index in 0 until limit) {
+            if (bytes[index] == 0.toByte()) return true
+        }
+        return false
+    }
+
     private fun parseOffsetMs(text: String): Long {
         for (rawLine in text.lineSequence()) {
             val match = OFFSET_TAG.matchEntire(rawLine.trim()) ?: continue
-            val rawValue = match.groupValues[1]
-            val parsed = rawValue.toLongOrNull()
-            return if (parsed != null) {
-                parsed.coerceIn(-MAX_OFFSET_MS, MAX_OFFSET_MS)
-            } else if (rawValue.startsWith('-')) {
-                -MAX_OFFSET_MS
-            } else {
-                MAX_OFFSET_MS
-            }
+            return parseClampedOffsetValue(match.groupValues[1])
         }
         return 0L
+    }
+
+    private fun parseClampedOffsetValue(rawValue: String): Long {
+        val parsed = rawValue.toLongOrNull()
+        return if (parsed != null) {
+            parsed.coerceIn(-MAX_OFFSET_MS, MAX_OFFSET_MS)
+        } else if (rawValue.startsWith('-')) {
+            -MAX_OFFSET_MS
+        } else {
+            MAX_OFFSET_MS
+        }
     }
 
     /**

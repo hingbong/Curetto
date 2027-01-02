@@ -2,20 +2,35 @@ package app.curetto.player.feature.player
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.curetto.player.core.designsystem.text.UiText
 import app.curetto.player.core.model.AudioOutputInfo
+import app.curetto.player.core.model.ImportedLyricsPreview
 import app.curetto.player.core.model.LibraryRepository
 import app.curetto.player.core.model.LrcLine
+import app.curetto.player.core.model.LyricsDeleteResult
+import app.curetto.player.core.model.LyricsFileFormat
+import app.curetto.player.core.model.LyricsRepository
+import app.curetto.player.core.model.LyricsSaveResult
+import app.curetto.player.core.model.LyricsSelectionMode
 import app.curetto.player.core.model.PlaybackState
 import app.curetto.player.core.model.PlayerGateway
+import app.curetto.player.core.model.PreferencesRepository
+import app.curetto.player.core.model.SafTreeUriStore
 import app.curetto.player.core.model.TrackDetail
+import app.curetto.player.core.model.TrackLyricsDetail
+import app.curetto.player.core.model.WhitelistPathPolicy
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -30,7 +45,10 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class NowPlayingViewModel @Inject constructor(
     private val playerGateway: PlayerGateway,
-    private val libraryRepository: LibraryRepository
+    private val libraryRepository: LibraryRepository,
+    private val lyricsRepository: LyricsRepository,
+    private val safTreeUriStore: SafTreeUriStore,
+    private val preferencesRepository: PreferencesRepository
 ) : ViewModel() {
 
     val playbackState: StateFlow<PlaybackState> = playerGateway.playbackState
@@ -39,6 +57,16 @@ class NowPlayingViewModel @Inject constructor(
 
     private val _trackDetail = MutableStateFlow<TrackDetail?>(null)
     private var openTrackDetailJob: Job? = null
+
+    private val _isLyricsManagerOpen = MutableStateFlow(false)
+    val isLyricsManagerOpen: StateFlow<Boolean> = _isLyricsManagerOpen.asStateFlow()
+
+    private val _pendingImportPreview = MutableStateFlow<ImportedLyricsPreview?>(null)
+    val pendingImportPreview: StateFlow<ImportedLyricsPreview?> =
+        _pendingImportPreview.asStateFlow()
+
+    private val _lyricsStatusMessage = MutableSharedFlow<UiText>(extraBufferCapacity = 1)
+    val lyricsStatusMessage: SharedFlow<UiText> = _lyricsStatusMessage.asSharedFlow()
 
     private val currentFileId = playerGateway.playbackState.map { it.currentTrack?.fileId }
         .distinctUntilChanged()
@@ -56,10 +84,48 @@ class NowPlayingViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val lyricsDetail: StateFlow<TrackLyricsDetail?> =
+        combine(_isLyricsManagerOpen, currentFileId) { isOpen, fileId ->
+            if (isOpen) fileId else null
+        }
+            .distinctUntilChanged()
+            .flatMapLatest { fileId ->
+                if (fileId == null) {
+                    flowOf(null)
+                } else {
+                    lyricsRepository.observeTrackLyricsDetail(fileId)
+                        .onStart { emit(null) }
+                        .catch { emit(null) }
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     val trackDetail: StateFlow<TrackDetail?> =
         combine(_trackDetail, currentFileId) { detail, fileId ->
             detail?.takeIf { it.summary.fileId == fileId }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    init {
+        viewModelScope.launch {
+            currentFileId.collect { fileId ->
+                _pendingImportPreview.value = null
+                if (fileId == null) {
+                    _isLyricsManagerOpen.value = false
+                }
+            }
+        }
+        viewModelScope.launch {
+            lyricsDetail
+                .map { detail -> detail?.let { it.track.fileId to it.activeInfo } }
+                .distinctUntilChanged()
+                .collect { pair ->
+                    if (pair != null) {
+                        refreshTrackDetailIfOpen(pair.first)
+                    }
+                }
+        }
+    }
 
     fun openTrackDetail() {
         val track = playbackState.value.currentTrack ?: return
@@ -90,6 +156,231 @@ class NowPlayingViewModel @Inject constructor(
         openTrackDetailJob?.cancel()
         openTrackDetailJob = null
         _trackDetail.value = null
+    }
+
+    fun openLyricsManager() {
+        if (playbackState.value.currentTrack == null) return
+        _isLyricsManagerOpen.value = true
+    }
+
+    fun dismissLyricsManager() {
+        _isLyricsManagerOpen.value = false
+        _pendingImportPreview.value = null
+    }
+
+    fun selectLyricsMode(mode: LyricsSelectionMode, selectedFileName: String?) {
+        val fileId = playbackState.value.currentTrack?.fileId ?: return
+        viewModelScope.launch {
+            try {
+                lyricsRepository.setTrackLyricsSelection(fileId, mode, selectedFileName)
+                refreshTrackDetailIfOpen(fileId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emitLyricsMessage(
+                    UiText.StringResource(R.string.lyrics_operation_failed, e.message.orEmpty())
+                )
+            }
+        }
+    }
+
+    fun setLyricsOffset(offsetMs: Long) {
+        val fileId = playbackState.value.currentTrack?.fileId ?: return
+        viewModelScope.launch {
+            try {
+                lyricsRepository.setTrackLyricsOffset(fileId, offsetMs)
+                refreshTrackDetailIfOpen(fileId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emitLyricsMessage(
+                    UiText.StringResource(R.string.lyrics_operation_failed, e.message.orEmpty())
+                )
+            }
+        }
+    }
+
+    fun writeOffsetToExternalLrc(displayName: String, offsetMs: Long) {
+        val fileId = playbackState.value.currentTrack?.fileId ?: return
+        viewModelScope.launch {
+            try {
+                when (
+                    val result = lyricsRepository.writeOffsetToExternalLrc(
+                        fileId = fileId,
+                        displayName = displayName,
+                        offsetMs = offsetMs
+                    )
+                ) {
+                    is LyricsSaveResult.Saved -> {
+                        refreshTrackDetailIfOpen(fileId)
+                        emitLyricsMessage(
+                            UiText.StringResource(R.string.lyrics_offset_written, result.fileName)
+                        )
+                    }
+                    is LyricsSaveResult.WritePermissionRequired -> {
+                        emitLyricsMessage(UiText.StringResource(R.string.lyrics_saf_grant_failed))
+                    }
+                    is LyricsSaveResult.Conflict -> {
+                        emitLyricsMessage(
+                            UiText.StringResource(
+                                R.string.lyrics_operation_failed,
+                                result.existingFileName
+                            )
+                        )
+                    }
+                    is LyricsSaveResult.Error -> {
+                        emitLyricsMessage(
+                            UiText.StringResource(R.string.lyrics_operation_failed, result.message)
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                emitLyricsMessage(
+                    UiText.StringResource(R.string.lyrics_operation_failed, e.message.orEmpty())
+                )
+            }
+        }
+    }
+
+    suspend fun readExternalLyricsText(uri: String): Result<String> = try {
+        lyricsRepository.readExternalLyricsText(uri)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    fun inspectRawLyricsText(rawText: String, originalFileName: String): ImportedLyricsPreview =
+        quickInspectRawLyrics(rawText, originalFileName)
+
+    suspend fun saveExternalLyrics(
+        content: String,
+        format: LyricsFileFormat,
+        overwrite: Boolean
+    ): LyricsSaveResult {
+        val fileId = playbackState.value.currentTrack?.fileId
+            ?: return LyricsSaveResult.Error("No track playing")
+        return try {
+            val result = lyricsRepository.saveExternalLyrics(
+                fileId = fileId,
+                content = content,
+                format = format,
+                overwrite = overwrite,
+                selectAfterSave = true
+            )
+            if (result is LyricsSaveResult.Saved) {
+                refreshTrackDetailIfOpen(fileId)
+            }
+            result
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LyricsSaveResult.Error(e.message.orEmpty())
+        }
+    }
+
+    suspend fun deleteExternalLyrics(displayName: String): LyricsDeleteResult {
+        val fileId = playbackState.value.currentTrack?.fileId
+            ?: return LyricsDeleteResult.Error("No track playing")
+        return try {
+            val result = lyricsRepository.deleteExternalLyrics(fileId, displayName)
+            if (result is LyricsDeleteResult.Deleted) {
+                refreshTrackDetailIfOpen(fileId)
+            }
+            result
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LyricsDeleteResult.Error(e.message.orEmpty())
+        }
+    }
+
+    fun importLyricsFromUri(uri: String) {
+        viewModelScope.launch {
+            try {
+                lyricsRepository.inspectExternalLyricsFile(uri)
+                    .onSuccess { preview ->
+                        _pendingImportPreview.value = preview
+                    }
+                    .onFailure {
+                        emitLyricsMessage(UiText.StringResource(R.string.lyrics_import_read_failed))
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emitLyricsMessage(UiText.StringResource(R.string.lyrics_import_read_failed))
+            }
+        }
+    }
+
+    fun dismissImportPreview() {
+        _pendingImportPreview.value = null
+    }
+
+    fun exportLyricsToUri(outputUri: String, content: String) {
+        viewModelScope.launch {
+            try {
+                lyricsRepository.exportLyricsToUri(outputUri, content)
+                    .onSuccess {
+                        emitLyricsMessage(UiText.StringResource(R.string.lyrics_exported))
+                    }
+                    .onFailure {
+                        emitLyricsMessage(UiText.StringResource(R.string.lyrics_export_failed))
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emitLyricsMessage(UiText.StringResource(R.string.lyrics_export_failed))
+            }
+        }
+    }
+
+    fun onSafDirectoryGranted(relativePath: String, treeUri: String, writeGranted: Boolean) {
+        val normalized = WhitelistPathPolicy.normalize(relativePath) ?: return
+        viewModelScope.launch {
+            try {
+                val whitelistPaths = try {
+                    preferencesRepository.readPreferences().whitelistPaths
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                val targetPath = whitelistPaths
+                    .mapNotNull(WhitelistPathPolicy::normalize)
+                    .firstOrNull { candidate -> candidate.equals(normalized, ignoreCase = true) }
+                    ?: normalized
+                safTreeUriStore.putSafTreeUri(targetPath, treeUri)
+                lyricsRepository.notifySafPermissionsChanged()
+                playbackState.value.currentTrack?.fileId?.let(::refreshTrackDetailIfOpen)
+                val messageRes = if (writeGranted) {
+                    R.string.lyrics_saf_write_granted
+                } else {
+                    R.string.lyrics_saf_read_only_granted
+                }
+                emitLyricsMessage(UiText.StringResource(messageRes, targetPath))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                emitLyricsMessage(UiText.StringResource(R.string.lyrics_saf_grant_failed))
+            }
+        }
+    }
+
+    fun emitLyricsMessage(message: String) {
+        _lyricsStatusMessage.tryEmit(UiText.DynamicString(message))
+    }
+
+    fun emitLyricsMessage(message: UiText) {
+        _lyricsStatusMessage.tryEmit(message)
+    }
+
+    private fun refreshTrackDetailIfOpen(fileId: Long) {
+        if (_trackDetail.value?.summary?.fileId == fileId) {
+            openTrackDetail()
+        }
     }
 
     override fun onCleared() {

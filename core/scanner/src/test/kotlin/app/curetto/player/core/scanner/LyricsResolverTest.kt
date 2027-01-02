@@ -1,6 +1,9 @@
 package app.curetto.player.core.scanner
 
+import app.curetto.player.core.model.LyricsFileFormat
+import app.curetto.player.core.model.LyricsSelectionMode
 import app.curetto.player.core.model.LyricsSource
+import app.curetto.player.core.model.TrackLyricsPreference
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -336,5 +339,188 @@ class LyricsResolverTest {
         assertTrue(resolved.info.hasExternalLrc)
         assertTrue(resolved.info.hasEmbeddedLyrics)
         assertEquals(listOf("TTML line"), resolved.lines.map { it.primaryText })
+    }
+
+    @Test
+    fun inspectTextDetectsTtmlAndDefaultsPlainAndLrcToLrc() {
+        val plain = LyricsResolver.inspectText("Line one\nLine two")
+        assertEquals(LyricsFileFormat.LRC, plain.detectedFormat)
+        assertFalse(plain.isTimed)
+        assertEquals(2, plain.lines.size)
+
+        val lrc = LyricsResolver.inspectText("[00:01.00]Original\n[00:01.00]Translated")
+        assertEquals(LyricsFileFormat.LRC, lrc.detectedFormat)
+        assertTrue(lrc.isTimed)
+        assertTrue(lrc.hasTranslation)
+
+        val ttml = LyricsResolver.inspectText(
+            """<tt xmlns="http://www.w3.org/ns/ttml"><body><p begin="1s">Hi</p></body></tt>"""
+        )
+        assertEquals(LyricsFileFormat.TTML, ttml.detectedFormat)
+        assertTrue(ttml.isTimed)
+    }
+
+    @Test
+    fun inspectBytesHandlesTxtNullRejectionAndStaticOrTimedTxt() {
+        val binaryTxt = byteArrayOf('H'.code.toByte(), 'i'.code.toByte(), 0, '!'.code.toByte())
+        assertEquals(
+            null,
+            LyricsResolver.inspectBytes(binaryTxt, fileFormatHint = LyricsFileFormat.TXT)
+        )
+
+        val staticTxt = LyricsResolver.inspectBytes(
+            "Plain line one\nPlain line two".toByteArray(),
+            fileFormatHint = LyricsFileFormat.TXT
+        )
+        assertTrue(staticTxt != null)
+        assertEquals(LyricsFileFormat.LRC, staticTxt?.detectedFormat)
+        assertFalse(staticTxt?.isTimed ?: true)
+
+        val timedTxt = LyricsResolver.inspectBytes(
+            "[00:02.00]Timed inside txt".toByteArray(),
+            fileFormatHint = LyricsFileFormat.TXT
+        )
+        assertTrue(timedTxt != null)
+        assertTrue(timedTxt?.isTimed ?: false)
+
+        val malformedTtml = "<tt><body><p begin=\"1s\">broken".toByteArray()
+        assertEquals(
+            null,
+            LyricsResolver.inspectBytes(malformedTtml, fileFormatHint = LyricsFileFormat.LRC)
+        )
+    }
+
+    @Test
+    fun resolveWithCandidatesPrefersTimedEmbeddedOverStaticTxt() {
+        val files = listOf(
+            ExternalLyricsCandidateInput("u://txt", "song.txt", LyricsFileFormat.TXT)
+        )
+        val resolved = LyricsResolver.resolveWithCandidates(
+            externalFiles = files,
+            embeddedLyrics = "[00:03.00]Timed embedded",
+            preference = null,
+            readExternalBytes = { "Static plain text".toByteArray() }
+        )
+
+        assertEquals(LyricsSource.EMBEDDED, resolved.info.source)
+        assertTrue(resolved.info.isTimed)
+        assertTrue(resolved.info.hasExternalLrc)
+        assertTrue(resolved.info.hasEmbeddedLyrics)
+        assertEquals(1, resolved.info.externalCount)
+        assertEquals(null, resolved.info.activeFileName)
+        assertFalse(resolved.info.isManualSelection)
+    }
+
+    @Test
+    fun resolveWithCandidatesRanksTimedFormatsTtmlOverLrcOverTxt() {
+        val ttml = """<tt><body><p begin="1s">TTML</p></body></tt>""".toByteArray()
+        val lrc = "[00:01.00]LRC".toByteArray()
+        val txt = "[00:01.00]TXT".toByteArray()
+        val map = mapOf("u://ttml" to ttml, "u://lrc" to lrc, "u://txt" to txt)
+
+        val all = listOf(
+            ExternalLyricsCandidateInput("u://txt", "song.txt", LyricsFileFormat.TXT),
+            ExternalLyricsCandidateInput("u://lrc", "song.lrc", LyricsFileFormat.LRC),
+            ExternalLyricsCandidateInput("u://ttml", "song.ttml", LyricsFileFormat.TTML)
+        )
+        val ttmlWinner = LyricsResolver.resolveWithCandidates(
+            externalFiles = all,
+            embeddedLyrics = "[00:01.00]Embedded",
+            preference = null,
+            readExternalBytes = { map[it] }
+        )
+        assertEquals(LyricsSource.EXTERNAL_TTML, ttmlWinner.info.source)
+        assertEquals("song.ttml", ttmlWinner.info.activeFileName)
+        assertEquals(3, ttmlWinner.info.externalCount)
+
+        val lrcWinner = LyricsResolver.resolveWithCandidates(
+            externalFiles = all.filter { it.format != LyricsFileFormat.TTML },
+            embeddedLyrics = "[00:01.00]Embedded",
+            preference = null,
+            readExternalBytes = { map[it] }
+        )
+        assertEquals(LyricsSource.EXTERNAL_LRC, lrcWinner.info.source)
+        assertEquals("song.lrc", lrcWinner.info.activeFileName)
+
+        val txtWinner = LyricsResolver.resolveWithCandidates(
+            externalFiles = all.filter { it.format == LyricsFileFormat.TXT },
+            embeddedLyrics = "[00:01.00]Embedded",
+            preference = null,
+            readExternalBytes = { map[it] }
+        )
+        assertEquals(LyricsSource.EXTERNAL_TXT, txtWinner.info.source)
+        assertEquals("song.txt", txtWinner.info.activeFileName)
+    }
+
+    @Test
+    fun resolveWithCandidatesSupportsManualModesFallbackAndOffset() {
+        val ttml = """<tt><body><p begin="2s">TTML</p></body></tt>""".toByteArray()
+        val lrc = "[00:02.00]LRC".toByteArray()
+        val map = mapOf("u://ttml" to ttml, "u://lrc" to lrc)
+        val files = listOf(
+            ExternalLyricsCandidateInput("u://ttml", "song.ttml", LyricsFileFormat.TTML),
+            ExternalLyricsCandidateInput("u://lrc", "song.lrc", LyricsFileFormat.LRC)
+        )
+
+        val manualLrc = LyricsResolver.resolveWithCandidates(
+            externalFiles = files,
+            embeddedLyrics = "[00:05.00]Embedded",
+            preference = TrackLyricsPreference(
+                trackFingerprint = "fp",
+                selectionMode = LyricsSelectionMode.EXTERNAL_FILE,
+                selectedFileName = "SONG.LRC",
+                offsetMs = 500L
+            ),
+            readExternalBytes = { map[it] }
+        )
+        assertEquals(LyricsSource.EXTERNAL_LRC, manualLrc.info.source)
+        assertEquals("song.lrc", manualLrc.info.activeFileName)
+        assertTrue(manualLrc.info.isManualSelection)
+        assertEquals(500L, manualLrc.info.offsetMs)
+        assertEquals(1_500L, manualLrc.lines.single().startTimeMs)
+
+        val manualEmbedded = LyricsResolver.resolveWithCandidates(
+            externalFiles = files,
+            embeddedLyrics = "[00:05.00]Embedded",
+            preference = TrackLyricsPreference(
+                trackFingerprint = "fp",
+                selectionMode = LyricsSelectionMode.EMBEDDED,
+                offsetMs = -250L
+            ),
+            readExternalBytes = { map[it] }
+        )
+        assertEquals(LyricsSource.EMBEDDED, manualEmbedded.info.source)
+        assertTrue(manualEmbedded.info.isManualSelection)
+        assertEquals(null, manualEmbedded.info.activeFileName)
+        assertEquals(5_250L, manualEmbedded.lines.single().startTimeMs)
+
+        val manualNone = LyricsResolver.resolveWithCandidates(
+            externalFiles = files,
+            embeddedLyrics = "[00:05.00]Embedded",
+            preference = TrackLyricsPreference(
+                trackFingerprint = "fp",
+                selectionMode = LyricsSelectionMode.NONE
+            ),
+            readExternalBytes = { map[it] }
+        )
+        assertEquals(LyricsSource.NONE, manualNone.info.source)
+        assertTrue(manualNone.info.isManualSelection)
+        assertTrue(manualNone.info.hasExternalLrc)
+        assertTrue(manualNone.info.hasEmbeddedLyrics)
+        assertTrue(manualNone.lines.isEmpty())
+
+        val deletedFallback = LyricsResolver.resolveWithCandidates(
+            externalFiles = files,
+            embeddedLyrics = "[00:05.00]Embedded",
+            preference = TrackLyricsPreference(
+                trackFingerprint = "fp",
+                selectionMode = LyricsSelectionMode.EXTERNAL_FILE,
+                selectedFileName = "deleted.lrc"
+            ),
+            readExternalBytes = { map[it] }
+        )
+        assertEquals(LyricsSource.EXTERNAL_TTML, deletedFallback.info.source)
+        assertEquals("song.ttml", deletedFallback.info.activeFileName)
+        assertFalse(deletedFallback.info.isManualSelection)
     }
 }

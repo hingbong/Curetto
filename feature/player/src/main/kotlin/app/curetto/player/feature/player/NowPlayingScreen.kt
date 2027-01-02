@@ -1,5 +1,8 @@
 package app.curetto.player.feature.player
 
+import android.content.ActivityNotFoundException
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -22,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
@@ -37,18 +41,34 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
+import app.curetto.player.core.designsystem.component.CurettoSnackbarHost
+import app.curetto.player.core.designsystem.component.lyrics.LyricsImportConfirmDialog
+import app.curetto.player.core.designsystem.component.lyrics.TrackLyricsManagerSheet
 import app.curetto.player.core.designsystem.image.CurettoArtwork
+import app.curetto.player.core.designsystem.saf.buildInitialDocumentTreeUri
+import app.curetto.player.core.designsystem.saf.relativePathFromExternalTreeUri
+import app.curetto.player.core.designsystem.saf.takePersistableReadWriteGrant
+import app.curetto.player.core.designsystem.text.UiText
+import app.curetto.player.core.designsystem.text.resolve
 import app.curetto.player.core.model.LrcLine
 import app.curetto.player.core.model.PlaybackState
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 
 private val PORTRAIT_ARTWORK_MAX_SIZE = 312.dp
+private val IMPORT_LYRICS_MIME_TYPES = arrayOf(
+    "text/*",
+    "application/ttml+xml",
+    "application/xml",
+    "application/octet-stream",
+    "*/*"
+)
 
 /** How close the polled position must be to a seek target before the held fraction is released. */
 private const val SEEK_CONVERGE_TOLERANCE_MS = 750L
@@ -71,13 +91,112 @@ fun NowPlayingScreen(
     onLyricsExpandedChange: ((Boolean) -> Unit)? = null
 ) {
     val viewModel: NowPlayingViewModel = hiltViewModel()
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
     val state by viewModel.playbackState.collectAsStateWithLifecycle()
     val lyrics by viewModel.lyrics.collectAsStateWithLifecycle()
     val trackDetail by viewModel.trackDetail.collectAsStateWithLifecycle()
+    val isLyricsManagerOpen by viewModel.isLyricsManagerOpen.collectAsStateWithLifecycle()
+    val lyricsDetail by viewModel.lyricsDetail.collectAsStateWithLifecycle()
+    val pendingImportPreview by viewModel.pendingImportPreview.collectAsStateWithLifecycle()
+    var pendingExport by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    val importLyricsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importLyricsFromUri(uri.toString())
+        }
+    }
+    val directoryGrantLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            val outcome = takePersistableReadWriteGrant(context, uri)
+            val relativePath = relativePathFromExternalTreeUri(uri)
+            when {
+                !outcome.readGranted -> {
+                    viewModel.emitLyricsMessage(
+                        UiText.StringResource(R.string.lyrics_saf_grant_failed)
+                    )
+                }
+                relativePath == null -> {
+                    viewModel.emitLyricsMessage(
+                        UiText.StringResource(R.string.lyrics_saf_unrecognized_dir)
+                    )
+                }
+                else -> {
+                    viewModel.onSafDirectoryGranted(
+                        relativePath = relativePath,
+                        treeUri = uri.toString(),
+                        writeGranted = outcome.writeGranted
+                    )
+                }
+            }
+        }
+    }
+    val exportLyricsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val exportData = pendingExport
+        pendingExport = null
+        if (uri != null && exportData != null) {
+            viewModel.exportLyricsToUri(uri.toString(), exportData.second)
+        }
+    }
+
+    LaunchedEffect(viewModel, snackbarHostState, context) {
+        viewModel.lyricsStatusMessage.collect { message ->
+            snackbarHostState.showSnackbar(message.resolve(context))
+        }
+    }
+
     // Bound references are re-created on every evaluation; caching them keeps the callbacks the
     // content receives stable, so a position tick does not invalidate the player subtree.
     val onOpenTrackDetail: () -> Unit = remember(viewModel) { viewModel::openTrackDetail }
     val onDismissTrackDetail: () -> Unit = remember(viewModel) { viewModel::dismissTrackDetail }
+    val onOpenLyricsManager: () -> Unit = remember(viewModel) { viewModel::openLyricsManager }
+    val onDismissLyricsManager: () -> Unit = remember(viewModel) { viewModel::dismissLyricsManager }
+    val onDismissImportPreview: () -> Unit = remember(viewModel) { viewModel::dismissImportPreview }
+    val onShowLyricsMessage: (String) -> Unit = remember(viewModel) {
+        { message -> viewModel.emitLyricsMessage(message) }
+    }
+    val onPickImportFile: () -> Unit = remember(importLyricsLauncher, viewModel) {
+        {
+            try {
+                importLyricsLauncher.launch(IMPORT_LYRICS_MIME_TYPES)
+            } catch (_: ActivityNotFoundException) {
+                viewModel.emitLyricsMessage(
+                    UiText.StringResource(R.string.lyrics_picker_unavailable)
+                )
+            }
+        }
+    }
+    val onRequestDirectoryWriteAccess: (String?) -> Unit =
+        remember(directoryGrantLauncher, viewModel) {
+            { relativePath ->
+                try {
+                    directoryGrantLauncher.launch(buildInitialDocumentTreeUri(relativePath))
+                } catch (_: ActivityNotFoundException) {
+                    viewModel.emitLyricsMessage(
+                        UiText.StringResource(R.string.lyrics_picker_unavailable)
+                    )
+                }
+            }
+        }
+    val onExportLyrics: (String, String) -> Unit = remember(exportLyricsLauncher, viewModel) {
+        { suggestedFileName, content ->
+            pendingExport = suggestedFileName to content
+            try {
+                exportLyricsLauncher.launch(suggestedFileName)
+            } catch (_: ActivityNotFoundException) {
+                pendingExport = null
+                viewModel.emitLyricsMessage(
+                    UiText.StringResource(R.string.lyrics_picker_unavailable)
+                )
+            }
+        }
+    }
     val onTogglePlayPause: () -> Unit = remember(viewModel) { viewModel::togglePlayPause }
     val onSeek: (Long) -> Unit = remember(viewModel) { viewModel::seekTo }
     val onSkipNext: () -> Unit = remember(viewModel) { viewModel::skipNext }
@@ -94,37 +213,92 @@ fun NowPlayingScreen(
         remember(viewModel) { viewModel::setSleepAfterCurrentTrack }
     val onCancelSleepTimer: () -> Unit = remember(viewModel) { viewModel::cancelSleepTimer }
     LaunchedEffect(isPresented) {
-        if (!isPresented) viewModel.dismissTrackDetail()
+        if (!isPresented) {
+            viewModel.dismissTrackDetail()
+            viewModel.dismissLyricsManager()
+        }
     }
-    NowPlayingContent(
-        state = state,
-        lyrics = lyrics,
-        isPresented = isPresented,
-        externalIsLyricsExpanded = isLyricsExpanded,
-        onLyricsExpandedChange = onLyricsExpandedChange,
-        onCollapse = onCollapse,
-        onOpenTrackDetail = onOpenTrackDetail,
-        onTogglePlayPause = onTogglePlayPause,
-        onSeek = onSeek,
-        onSkipNext = onSkipNext,
-        onSkipPrevious = onSkipPrevious,
-        onCyclePlayOrderMode = onCyclePlayOrderMode,
-        onCycleRepeatMode = onCycleRepeatMode,
-        onSkipToQueueIndex = onSkipToQueueIndex,
-        onRemoveFromQueue = onRemoveFromQueue,
-        onClearQueue = onClearQueue,
-        onSetSleepMinutes = onSetSleepMinutes,
-        onSleepAfterCurrentTrack = onSleepAfterCurrentTrack,
-        onCancelSleepTimer = onCancelSleepTimer,
-        modifier = modifier
-    )
+    Box(modifier = modifier.fillMaxSize()) {
+        NowPlayingContent(
+            state = state,
+            lyrics = lyrics,
+            isPresented = isPresented,
+            externalIsLyricsExpanded = isLyricsExpanded,
+            onLyricsExpandedChange = onLyricsExpandedChange,
+            onCollapse = onCollapse,
+            onOpenTrackDetail = onOpenTrackDetail,
+            onOpenLyricsManager = onOpenLyricsManager,
+            onTogglePlayPause = onTogglePlayPause,
+            onSeek = onSeek,
+            onSkipNext = onSkipNext,
+            onSkipPrevious = onSkipPrevious,
+            onCyclePlayOrderMode = onCyclePlayOrderMode,
+            onCycleRepeatMode = onCycleRepeatMode,
+            onSkipToQueueIndex = onSkipToQueueIndex,
+            onRemoveFromQueue = onRemoveFromQueue,
+            onClearQueue = onClearQueue,
+            onSetSleepMinutes = onSetSleepMinutes,
+            onSleepAfterCurrentTrack = onSleepAfterCurrentTrack,
+            onCancelSleepTimer = onCancelSleepTimer,
+            modifier = Modifier.fillMaxSize()
+        )
+        CurettoSnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+        )
+    }
     val detail = trackDetail
     if (detail != null) {
         val audioOutput by viewModel.audioOutput.collectAsStateWithLifecycle()
         TrackDetailBottomSheet(
             detail = detail,
             audioOutput = audioOutput,
-            onDismiss = onDismissTrackDetail
+            onDismiss = onDismissTrackDetail,
+            onOpenLyricsManager = onOpenLyricsManager
+        )
+    }
+    val currentLyricsDetail = lyricsDetail
+    if (isLyricsManagerOpen && currentLyricsDetail != null) {
+        TrackLyricsManagerSheet(
+            detail = currentLyricsDetail,
+            onDismiss = onDismissLyricsManager,
+            onSelectMode = viewModel::selectLyricsMode,
+            onOffsetChange = viewModel::setLyricsOffset,
+            onWriteOffsetToLrc = viewModel::writeOffsetToExternalLrc,
+            onReadExternalText = viewModel::readExternalLyricsText,
+            onInspectRawLyrics = viewModel::inspectRawLyricsText,
+            onSaveLyrics = viewModel::saveExternalLyrics,
+            onDeleteExternalLyrics = viewModel::deleteExternalLyrics,
+            onPickImportFile = onPickImportFile,
+            onRequestDirectoryWriteAccess = onRequestDirectoryWriteAccess,
+            onExportLyrics = onExportLyrics,
+            onShowMessage = onShowLyricsMessage
+        )
+    }
+    val currentImportPreview = pendingImportPreview
+    if (currentImportPreview != null && currentLyricsDetail != null) {
+        val existingExternalNames = remember(currentLyricsDetail.externalFiles) {
+            currentLyricsDetail.externalFiles.mapTo(HashSet()) { it.displayName }
+        }
+        val targetDirectory =
+            currentLyricsDetail.matchingWhitelistPath ?: currentLyricsDetail.track.relativePath
+        LyricsImportConfirmDialog(
+            preview = currentImportPreview,
+            audioFileName = currentLyricsDetail.track.fileName,
+            existingExternalNames = existingExternalNames,
+            writeAccess = currentLyricsDetail.writeAccess,
+            onSave = viewModel::saveExternalLyrics,
+            onExport = onExportLyrics,
+            onRequestDirectoryWriteAccess = { onRequestDirectoryWriteAccess(targetDirectory) },
+            onDismiss = onDismissImportPreview,
+            onSaved = { fileName ->
+                onDismissImportPreview()
+                viewModel.emitLyricsMessage(
+                    UiText.StringResource(R.string.lyrics_saved, fileName)
+                )
+            }
         )
     }
 }
@@ -138,6 +312,7 @@ private fun NowPlayingContent(
     onLyricsExpandedChange: ((Boolean) -> Unit)?,
     onCollapse: () -> Unit,
     onOpenTrackDetail: () -> Unit,
+    onOpenLyricsManager: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeek: (Long) -> Unit,
     onSkipNext: () -> Unit,
@@ -337,7 +512,8 @@ private fun NowPlayingContent(
                     onSkipNext = onSkipNext,
                     onSkipPrevious = onSkipPrevious,
                     onCyclePlayOrderMode = onCyclePlayOrderMode,
-                    onOpenQueue = onOpenQueue
+                    onOpenQueue = onOpenQueue,
+                    onOpenLyricsManager = onOpenLyricsManager
                 )
             } else {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {

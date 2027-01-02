@@ -57,6 +57,7 @@ import app.curetto.player.core.model.ArtworkColorMode
 import app.curetto.player.core.model.GridDensity
 import app.curetto.player.core.model.ImportResult
 import app.curetto.player.core.model.InstalledAddon
+import app.curetto.player.core.model.LyricsDirectoryWriteAccess
 import app.curetto.player.core.model.ScanProgress
 import app.curetto.player.core.model.UserPreferences
 
@@ -70,6 +71,8 @@ internal fun WhitelistSection(
     onReset: () -> Unit,
     onTriggerScan: () -> Unit,
     onTriggerFullScan: () -> Unit,
+    writeAccessMap: Map<String, LyricsDirectoryWriteAccess> = emptyMap(),
+    onGrantDirectoryWriteAccess: (String) -> Unit = {},
     whitelistMutationsEnabled: Boolean = true
 ) {
     Column {
@@ -110,34 +113,76 @@ internal fun WhitelistSection(
                     )
                 } else {
                     paths.forEach { path ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                painter = painterResource(DesignR.drawable.ic_folder),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = path,
-                                style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            IconButton(
-                                onClick = { onRemovePath(path) },
-                                enabled = whitelistMutationsEnabled
+                        val access = writeAccessMap[path] ?: LyricsDirectoryWriteAccess.NO_SAF_GRANT
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    painter = painterResource(DesignR.drawable.ic_delete),
-                                    contentDescription = stringResource(
-                                        R.string.whitelist_remove_description,
-                                        path
-                                    )
+                                    painter = painterResource(DesignR.drawable.ic_folder),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
                                 )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    text = path,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                IconButton(
+                                    onClick = { onRemovePath(path) },
+                                    enabled = whitelistMutationsEnabled
+                                ) {
+                                    Icon(
+                                        painter = painterResource(DesignR.drawable.ic_delete),
+                                        contentDescription = stringResource(
+                                            R.string.whitelist_remove_description,
+                                            path
+                                        )
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 36.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        when (access) {
+                                            LyricsDirectoryWriteAccess.WRITABLE ->
+                                                R.string.whitelist_access_writable
+                                            LyricsDirectoryWriteAccess.READ_ONLY ->
+                                                R.string.whitelist_access_read_only
+                                            LyricsDirectoryWriteAccess.NO_SAF_GRANT ->
+                                                R.string.whitelist_access_no_grant
+                                        }
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (access == LyricsDirectoryWriteAccess.WRITABLE) {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    } else {
+                                        MaterialTheme.colorScheme.error
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (access != LyricsDirectoryWriteAccess.WRITABLE) {
+                                    TextButton(
+                                        onClick = { onGrantDirectoryWriteAccess(path) },
+                                        enabled = whitelistMutationsEnabled
+                                    ) {
+                                        Text(
+                                            text = stringResource(
+                                                R.string.whitelist_grant_write_button
+                                            )
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -291,6 +336,7 @@ internal fun LibraryToolsSection(
     onRequestImagesPermission: () -> Unit,
     addons: List<InstalledAddon>,
     onOpenFilterAudit: () -> Unit,
+    onOpenLyricsManagement: () -> Unit,
     onOpenAddons: () -> Unit
 ) {
     Column {
@@ -309,6 +355,13 @@ internal fun LibraryToolsSection(
                     subtitle = stringResource(R.string.audit_entry_subtitle),
                     onClick = onOpenFilterAudit,
                     modifier = Modifier.testTag("settings_filter_audit_row")
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                SettingsNavigationRow(
+                    title = stringResource(R.string.lyrics_management_title),
+                    subtitle = stringResource(R.string.lyrics_management_entry_subtitle),
+                    onClick = onOpenLyricsManagement,
+                    modifier = Modifier.testTag("settings_lyrics_management_row")
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Row(

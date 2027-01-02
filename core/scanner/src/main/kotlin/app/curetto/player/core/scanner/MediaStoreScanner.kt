@@ -14,6 +14,7 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.net.toUri
 import app.curetto.player.core.datastore.LocalDeviceStateStore
+import app.curetto.player.core.model.LyricsFileFormat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import java.util.Locale
@@ -219,6 +220,449 @@ class MediaStoreScanner @Inject constructor(
             incompleteSafTreePrefixes = safStatus.incompleteTreePrefixes,
             priorities = priorities
         )
+    }
+
+    /**
+     * Finds all readable sibling `.lrc`, `.ttml`, and `.txt` files matching [audioKeys] under
+     * [whitelistPaths] across `MediaStore.Files` and persisted SAF tree grants.
+     */
+    internal suspend fun queryAllExternalLyrics(
+        whitelistPaths: List<String>,
+        audioKeys: Set<String>,
+        bypassValidationCache: Boolean = false
+    ): ExternalLyricsMultiScanResult {
+        val prefixes = whitelistPaths
+            .mapNotNull { LibraryPathMatcher.normalizeDirectoryPrefix(it) }
+            .distinct()
+        if (prefixes.isEmpty() || audioKeys.isEmpty()) {
+            return ExternalLyricsMultiScanResult(
+                byTrackKey = emptyMap(),
+                mediaStoreComplete = true,
+                safAllIncomplete = false,
+                incompleteSafTreePrefixes = emptySet()
+            )
+        }
+        val rawCandidates = ArrayList<RawExternalLyricsCandidate>()
+        val stamps = HashMap<String, LyricsFileStamp>()
+        val mediaStoreFailed = queryMediaStoreMultiLyricsFiles(
+            prefixes = prefixes,
+            audioKeys = audioKeys,
+            rawCandidates = rawCandidates,
+            stamps = stamps
+        )
+        val safStatus = querySafMultiLyricsFiles(
+            prefixes = prefixes,
+            audioKeys = audioKeys,
+            rawCandidates = rawCandidates,
+            stamps = stamps
+        )
+        val deduped = deduplicateMultiLyricsCandidates(rawCandidates)
+        val byTrackKey = HashMap<String, List<DiscoveredExternalLyrics>>(deduped.size)
+        for ((trackKey, candidates) in deduped) {
+            currentCoroutineContext().ensureActive()
+            val discovered = ArrayList<DiscoveredExternalLyrics>(candidates.size)
+            for (candidate in candidates) {
+                currentCoroutineContext().ensureActive()
+                val stamp = stamps[candidate.uri]
+                val cached = if (bypassValidationCache) {
+                    null
+                } else {
+                    getCachedLyricsInspection(candidate.uri, stamp, candidate.format)
+                }
+                val isTimed: Boolean
+                val sizeBytes: Long
+                if (cached != null) {
+                    if (!cached.readable) continue
+                    isTimed = cached.isTimed
+                    sizeBytes = candidate.sizeBytes
+                } else {
+                    val bytes = readBoundedExternalLyricsBytes(candidate.uri) ?: continue
+                    val summary = LyricsResolver.inspectBytes(
+                        bytes = bytes,
+                        fileFormatHint = candidate.format
+                    )
+                    val readable = summary != null
+                    isTimed = summary?.isTimed ?: false
+                    if (stamp != null) {
+                        putCachedLyricsInspection(
+                            uri = candidate.uri,
+                            stamp = stamp,
+                            format = candidate.format,
+                            readable = readable,
+                            isTimed = isTimed
+                        )
+                    }
+                    if (!readable) continue
+                    sizeBytes = candidate.sizeBytes.takeIf { it > 0L } ?: bytes.size.toLong()
+                }
+                val priority = LyricsResolver.autoLyricsTier(
+                    isTimed = isTimed,
+                    format = candidate.format,
+                    isEmbedded = false
+                ) * 2 + if (candidate.isPending) 0 else 1
+                discovered.add(
+                    DiscoveredExternalLyrics(
+                        displayName = candidate.displayName,
+                        displayNameLower = candidate.displayNameLower,
+                        uri = candidate.uri,
+                        format = candidate.format,
+                        isTimed = isTimed,
+                        sizeBytes = sizeBytes,
+                        dateModifiedSec = candidate.dateModifiedSec,
+                        priority = priority,
+                        isSaf = candidate.isSaf,
+                        isPending = candidate.isPending
+                    )
+                )
+            }
+            if (discovered.isNotEmpty()) {
+                discovered.sortWith(
+                    compareByDescending<DiscoveredExternalLyrics> { it.priority }
+                        .thenBy { it.displayNameLower }
+                )
+                byTrackKey[trackKey] = discovered
+            }
+        }
+        return ExternalLyricsMultiScanResult(
+            byTrackKey = byTrackKey,
+            mediaStoreComplete = !mediaStoreFailed,
+            safAllIncomplete = safStatus.allIncomplete,
+            incompleteSafTreePrefixes = safStatus.incompleteTreePrefixes
+        )
+    }
+
+    fun invalidateLyricsCache(uri: String) {
+        synchronized(lyricsReadabilityLock) {
+            lyricsReadabilityCache.remove(uri)
+            lyricsInspectionCache.remove(uri)
+        }
+    }
+
+    private suspend fun queryMediaStoreMultiLyricsFiles(
+        prefixes: List<String>,
+        audioKeys: Set<String>,
+        rawCandidates: MutableList<RawExternalLyricsCandidate>,
+        stamps: MutableMap<String, LyricsFileStamp>
+    ): Boolean = try {
+        val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        val projection = arrayOf(
+            "_id",
+            "_display_name",
+            "relative_path",
+            MediaStore.MediaColumns.IS_PENDING,
+            MediaStore.MediaColumns.DATE_EXPIRES,
+            MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.SIZE
+        )
+        val allMatch = prefixes.any { it.isEmpty() }
+        val pathClause: String
+        val args: Array<String>
+        if (allMatch) {
+            pathClause = "1=1"
+            args = emptyArray()
+        } else {
+            pathClause = prefixes.joinToString(" OR ") {
+                "relative_path LIKE ? ESCAPE '\\'"
+            }
+            args = prefixes.map { LibraryPathMatcher.likePattern(it) }.toTypedArray()
+        }
+        val extensionClause =
+            "(LOWER(_display_name) LIKE '%.lrc' OR " +
+                "LOWER(_display_name) LIKE '%.ttml' OR " +
+                "LOWER(_display_name) LIKE '%.txt')"
+        val selection = "$extensionClause AND ($pathClause)"
+        val cursor = queryLrcCursor(collection, projection, selection, args) ?: return true
+        cursor.use { activeCursor ->
+            val idIndex = activeCursor.getColumnIndexOrThrow("_id")
+            val nameIndex = activeCursor.getColumnIndexOrThrow("_display_name")
+            val pathIndex = activeCursor.getColumnIndexOrThrow("relative_path")
+            val pendingIndex = activeCursor.getColumnIndex(MediaStore.MediaColumns.IS_PENDING)
+            val expiresIndex = activeCursor.getColumnIndex(MediaStore.MediaColumns.DATE_EXPIRES)
+            val modifiedIndex = activeCursor.getColumnIndex(MediaStore.MediaColumns.DATE_MODIFIED)
+            val sizeIndex = activeCursor.getColumnIndex(MediaStore.MediaColumns.SIZE)
+            while (activeCursor.moveToNext()) {
+                currentCoroutineContext().ensureActive()
+                val id = activeCursor.getLong(idIndex)
+                val name = activeCursor.getStringOrNull(nameIndex) ?: continue
+                val path = activeCursor.getStringOrNull(pathIndex) ?: continue
+                val isPending = (activeCursor.getIntOrNull(pendingIndex) ?: 0) != 0
+                val expiresSec = activeCursor.getLongOrNull(expiresIndex)
+                if (shouldSkipPendingLrc(isPending, expiresSec)) {
+                    continue
+                }
+                val format = LyricsFileFormat.fromExtension(name.substringAfterLast('.', ""))
+                    ?: continue
+                val trackKey = lrcKey(path, name)
+                if (trackKey !in audioKeys) continue
+                val uri = ContentUris.withAppendedId(collection, id).toString()
+                val modified = activeCursor.getLongOrNull(modifiedIndex)
+                val size = activeCursor.getLongOrNull(sizeIndex)
+                if (modified != null && size != null && modified >= 0L && size >= 0L) {
+                    stamps[uri] = LyricsFileStamp(modified = modified, size = size)
+                }
+                rawCandidates.add(
+                    RawExternalLyricsCandidate(
+                        trackKey = trackKey,
+                        displayName = name,
+                        displayNameLower = name.lowercase(Locale.ROOT),
+                        uri = uri,
+                        format = format,
+                        sizeBytes = (size ?: 0L).coerceAtLeast(0L),
+                        dateModifiedSec = (modified ?: 0L).coerceAtLeast(0L),
+                        isSaf = false,
+                        isPending = isPending
+                    )
+                )
+            }
+        }
+        false
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: RuntimeException) {
+        true
+    }
+
+    private suspend fun querySafMultiLyricsFiles(
+        prefixes: List<String>,
+        audioKeys: Set<String>,
+        rawCandidates: MutableList<RawExternalLyricsCandidate>,
+        stamps: MutableMap<String, LyricsFileStamp>
+    ): SafLyricsScanStatus {
+        val safTrees = try {
+            localDeviceStateStore.getSafTreeUris()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return SafLyricsScanStatus(
+                allIncomplete = true,
+                incompleteTreePrefixes = emptySet()
+            )
+        }
+        if (safTrees.isEmpty()) {
+            return SafLyricsScanStatus(
+                allIncomplete = false,
+                incompleteTreePrefixes = emptySet()
+            )
+        }
+        val visitedDocs = HashSet<String>()
+        val budget = SafTraversalBudget()
+        val incompleteTreePrefixes = HashSet<String>()
+        for ((rawRoot, rawTreeUri) in safTrees) {
+            currentCoroutineContext().ensureActive()
+            val rootPrefix = LibraryPathMatcher.normalizeDirectoryPrefix(rawRoot) ?: continue
+            val overlapsWhitelist = prefixes.any { prefix ->
+                prefix.isEmpty() ||
+                    rootPrefix.startsWith(prefix, ignoreCase = true) ||
+                    prefix.startsWith(rootPrefix, ignoreCase = true)
+            }
+            if (!overlapsWhitelist) continue
+            val treePrefix = safTreePrefix(rawTreeUri)
+            if (budget.remainingVisited <= 0 || budget.remainingLyrics <= 0) {
+                if (treePrefix != null) {
+                    incompleteTreePrefixes.add(treePrefix)
+                }
+                continue
+            }
+            val treeUri = try {
+                rawTreeUri.toUri()
+            } catch (_: RuntimeException) {
+                if (treePrefix != null) {
+                    incompleteTreePrefixes.add(treePrefix)
+                }
+                continue
+            }
+            val rootDocId = try {
+                DocumentsContract.getTreeDocumentId(treeUri)
+            } catch (_: RuntimeException) {
+                if (treePrefix != null) {
+                    incompleteTreePrefixes.add(treePrefix)
+                }
+                continue
+            }
+            val treeState = SafTreeState()
+            traverseSafMultiTree(
+                treeUri = treeUri,
+                parentDocId = rootDocId,
+                relativeDir = rootPrefix,
+                depth = 0,
+                prefixes = prefixes,
+                audioKeys = audioKeys,
+                visitedDocs = visitedDocs,
+                budget = budget,
+                treeState = treeState,
+                rawCandidates = rawCandidates,
+                stamps = stamps
+            )
+            if (treeState.incomplete) {
+                val effectivePrefix = treePrefix ?: safTreePrefix(treeUri.toString())
+                if (effectivePrefix != null) {
+                    incompleteTreePrefixes.add(effectivePrefix)
+                }
+            }
+        }
+        return SafLyricsScanStatus(
+            allIncomplete = false,
+            incompleteTreePrefixes = incompleteTreePrefixes
+        )
+    }
+
+    private suspend fun traverseSafMultiTree(
+        treeUri: Uri,
+        parentDocId: String,
+        relativeDir: String,
+        depth: Int,
+        prefixes: List<String>,
+        audioKeys: Set<String>,
+        visitedDocs: MutableSet<String>,
+        budget: SafTraversalBudget,
+        treeState: SafTreeState,
+        rawCandidates: MutableList<RawExternalLyricsCandidate>,
+        stamps: MutableMap<String, LyricsFileStamp>
+    ) {
+        if (depth > MAX_SAF_DEPTH) {
+            treeState.incomplete = true
+            return
+        }
+        if (budget.remainingVisited <= 0 || budget.remainingLyrics <= 0) {
+            treeState.incomplete = true
+            return
+        }
+        if (!visitedDocs.add("$treeUri|$parentDocId")) return
+        val childrenUri = try {
+            DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        } catch (_: RuntimeException) {
+            treeState.incomplete = true
+            return
+        }
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+            DocumentsContract.Document.COLUMN_SIZE
+        )
+        val sortOrder = "${DocumentsContract.Document.COLUMN_DISPLAY_NAME} ASC"
+        val subDirs = ArrayList<Pair<String, String>>()
+        try {
+            val cursor = try {
+                context.contentResolver.query(childrenUri, projection, null, null, sortOrder)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: RuntimeException) {
+                null
+            } ?: context.contentResolver.query(childrenUri, projection, null, null, null)
+            if (cursor == null) {
+                treeState.incomplete = true
+                return
+            }
+            cursor.use { activeCursor ->
+                val idIndex = activeCursor.getColumnIndex(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID
+                )
+                val nameIndex = activeCursor.getColumnIndex(
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME
+                )
+                val mimeIndex = activeCursor.getColumnIndex(
+                    DocumentsContract.Document.COLUMN_MIME_TYPE
+                )
+                val modifiedIndex = activeCursor.getColumnIndex(
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED
+                )
+                val sizeIndex = activeCursor.getColumnIndex(
+                    DocumentsContract.Document.COLUMN_SIZE
+                )
+                while (activeCursor.moveToNext()) {
+                    currentCoroutineContext().ensureActive()
+                    if (budget.remainingVisited <= 0) {
+                        treeState.incomplete = true
+                        return
+                    }
+                    budget.remainingVisited--
+                    val docId = activeCursor.getStringOrNull(idIndex) ?: continue
+                    val name = activeCursor.getStringOrNull(nameIndex) ?: continue
+                    if (name.isBlank() || name == "." || name == ".." ||
+                        name.contains('/') || name.contains('\\')
+                    ) {
+                        continue
+                    }
+                    val mime = activeCursor.getStringOrNull(mimeIndex)
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                        if (depth >= MAX_SAF_DEPTH) {
+                            treeState.incomplete = true
+                        } else {
+                            subDirs.add(docId to "$relativeDir$name/")
+                        }
+                        continue
+                    }
+                    val format = LyricsFileFormat.fromExtension(name.substringAfterLast('.', ""))
+                        ?: continue
+                    val inWhitelist = prefixes.any { prefix ->
+                        prefix.isEmpty() || relativeDir.startsWith(prefix, ignoreCase = true)
+                    }
+                    if (!inWhitelist) continue
+                    val trackKey = lrcKey(relativeDir, name)
+                    if (trackKey !in audioKeys) continue
+                    if (budget.remainingLyrics <= 0) {
+                        treeState.incomplete = true
+                        return
+                    }
+                    budget.remainingLyrics--
+                    val docUri = try {
+                        DocumentsContract.buildDocumentUriUsingTree(treeUri, docId).toString()
+                    } catch (_: RuntimeException) {
+                        treeState.incomplete = true
+                        continue
+                    }
+                    val modifiedMs = activeCursor.getLongOrNull(modifiedIndex)
+                    val size = activeCursor.getLongOrNull(sizeIndex)
+                    if (modifiedMs != null && size != null && modifiedMs >= 0L && size >= 0L) {
+                        stamps[docUri] = LyricsFileStamp(modified = modifiedMs, size = size)
+                    }
+                    rawCandidates.add(
+                        RawExternalLyricsCandidate(
+                            trackKey = trackKey,
+                            displayName = name,
+                            displayNameLower = name.lowercase(Locale.ROOT),
+                            uri = docUri,
+                            format = format,
+                            sizeBytes = (size ?: 0L).coerceAtLeast(0L),
+                            dateModifiedSec = if (modifiedMs != null && modifiedMs >= 0L) {
+                                modifiedMs / 1000L
+                            } else {
+                                0L
+                            },
+                            isSaf = true,
+                            isPending = false
+                        )
+                    )
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: RuntimeException) {
+            treeState.incomplete = true
+            return
+        }
+        subDirs.sortBy { it.second }
+        for ((docId, childDir) in subDirs) {
+            if (budget.remainingVisited <= 0 || budget.remainingLyrics <= 0) {
+                treeState.incomplete = true
+                return
+            }
+            traverseSafMultiTree(
+                treeUri = treeUri,
+                parentDocId = docId,
+                relativeDir = childDir,
+                depth = depth + 1,
+                prefixes = prefixes,
+                audioKeys = audioKeys,
+                visitedDocs = visitedDocs,
+                budget = budget,
+                treeState = treeState,
+                rawCandidates = rawCandidates,
+                stamps = stamps
+            )
+        }
     }
 
     private suspend fun queryMediaStoreLrcFiles(
@@ -717,6 +1161,40 @@ class MediaStoreScanner @Inject constructor(
                 eldest: MutableMap.MutableEntry<String, CachedLyricsReadability>?
             ): Boolean = size > MAX_LYRICS_VALIDATION_CACHE_SIZE
         }
+    private val lyricsInspectionCache =
+        object : LinkedHashMap<String, CachedLyricsInspection>(64, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<String, CachedLyricsInspection>?
+            ): Boolean = size > MAX_LYRICS_VALIDATION_CACHE_SIZE
+        }
+
+    private fun getCachedLyricsInspection(
+        uri: String,
+        currentStamp: LyricsFileStamp?,
+        format: LyricsFileFormat
+    ): CachedLyricsInspection? {
+        if (currentStamp == null) return null
+        val cached = synchronized(lyricsReadabilityLock) { lyricsInspectionCache[uri] }
+            ?: return null
+        return if (cached.stamp == currentStamp && cached.format == format) cached else null
+    }
+
+    private fun putCachedLyricsInspection(
+        uri: String,
+        stamp: LyricsFileStamp,
+        format: LyricsFileFormat,
+        readable: Boolean,
+        isTimed: Boolean
+    ) {
+        synchronized(lyricsReadabilityLock) {
+            lyricsInspectionCache[uri] = CachedLyricsInspection(
+                stamp = stamp,
+                format = format,
+                readable = readable,
+                isTimed = isTimed
+            )
+        }
+    }
 
     private fun hasLyricsStampChanged(uri: String, currentStamp: LyricsFileStamp?): Boolean {
         if (currentStamp == null) return false
@@ -763,6 +1241,13 @@ class MediaStoreScanner @Inject constructor(
         val readable: Boolean
     )
 
+    private data class CachedLyricsInspection(
+        val stamp: LyricsFileStamp,
+        val format: LyricsFileFormat,
+        val readable: Boolean,
+        val isTimed: Boolean
+    )
+
     private data class SafLyricsScanStatus(
         val allIncomplete: Boolean,
         val incompleteTreePrefixes: Set<String>
@@ -782,6 +1267,70 @@ class MediaStoreScanner @Inject constructor(
         private const val MAX_EXTERNAL_LYRICS_VALIDATION_BYTES = 2 * 1024 * 1024
         private const val MAX_LYRICS_VALIDATION_CACHE_SIZE = 8_192
     }
+}
+
+internal data class DiscoveredExternalLyrics(
+    val displayName: String,
+    val displayNameLower: String,
+    val uri: String,
+    val format: LyricsFileFormat,
+    val isTimed: Boolean,
+    val sizeBytes: Long,
+    val dateModifiedSec: Long,
+    val priority: Int,
+    val isSaf: Boolean,
+    val isPending: Boolean
+)
+
+internal data class ExternalLyricsMultiScanResult(
+    val byTrackKey: Map<String, List<DiscoveredExternalLyrics>>,
+    val mediaStoreComplete: Boolean,
+    val safAllIncomplete: Boolean = false,
+    val incompleteSafTreePrefixes: Set<String> = emptySet()
+)
+
+internal data class RawExternalLyricsCandidate(
+    val trackKey: String,
+    val displayName: String,
+    val displayNameLower: String,
+    val uri: String,
+    val format: LyricsFileFormat,
+    val sizeBytes: Long,
+    val dateModifiedSec: Long,
+    val isSaf: Boolean,
+    val isPending: Boolean
+)
+
+/**
+ * Deduplicates raw external lyrics candidates per `(trackKey, displayNameLower)`, preferring
+ * published rows over pending ones, then SAF-backed URIs over MediaStore URIs, otherwise keeping
+ * the first candidate seen.
+ */
+internal fun deduplicateMultiLyricsCandidates(
+    rawCandidates: List<RawExternalLyricsCandidate>
+): Map<String, List<RawExternalLyricsCandidate>> {
+    val winners = LinkedHashMap<Pair<String, String>, RawExternalLyricsCandidate>()
+    for (candidate in rawCandidates) {
+        val key = candidate.trackKey to candidate.displayNameLower
+        val existing = winners[key]
+        if (existing == null || isBetterRawLyricsCandidate(candidate, existing)) {
+            winners[key] = candidate
+        }
+    }
+    val grouped = HashMap<String, MutableList<RawExternalLyricsCandidate>>()
+    for (winner in winners.values) {
+        grouped.getOrPut(winner.trackKey) { ArrayList(2) }.add(winner)
+    }
+    return grouped
+}
+
+private fun isBetterRawLyricsCandidate(
+    candidate: RawExternalLyricsCandidate,
+    existing: RawExternalLyricsCandidate
+): Boolean {
+    if (candidate.isPending != existing.isPending) return !candidate.isPending
+    if (candidate.isSaf != existing.isSaf) return candidate.isSaf
+    return false
 }
 
 internal fun safTreePrefix(uri: String): String? {

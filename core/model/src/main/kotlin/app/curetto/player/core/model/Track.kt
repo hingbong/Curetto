@@ -51,19 +51,25 @@ data class TrackDetail(
 enum class LyricsSource {
     EXTERNAL_LRC,
     EXTERNAL_TTML,
+    EXTERNAL_TXT,
     EMBEDDED,
     NONE
 }
 
 /**
  * Effective lyrics source resolved with the same precedence used when loading lyrics.
- * [hasExternalLrc] reports whether an external lyrics file (`.lrc` or `.ttml`) is bound;
+ * [hasExternalLrc] reports whether an external lyrics file (`.lrc`, `.ttml` or `.txt`) is bound;
  * [hasEmbeddedLyrics] reports whether the embedded lyrics parse to at least one line.
  */
 data class LyricsInfo(
     val source: LyricsSource = LyricsSource.NONE,
     val hasExternalLrc: Boolean = false,
-    val hasEmbeddedLyrics: Boolean = false
+    val hasEmbeddedLyrics: Boolean = false,
+    val externalCount: Int = 0,
+    val activeFileName: String? = null,
+    val isManualSelection: Boolean = false,
+    val isTimed: Boolean = false,
+    val offsetMs: Long = 0L
 )
 
 data class AlbumSummary(

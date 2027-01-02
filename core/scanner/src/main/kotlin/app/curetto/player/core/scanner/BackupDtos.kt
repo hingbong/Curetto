@@ -35,6 +35,7 @@ private const val MAX_PLAYLIST_ENTRIES = 100_000
 private const val MAX_FILTER_RULES = 10_000
 private const val MAX_TRACK_OVERRIDES = 500_000
 private const val MAX_TRACK_SORT_KEYS = 500_000
+private const val MAX_TRACK_LYRICS_PREFERENCES = 500_000
 private const val VALUE_TOO_LARGE = "Backup value exceeds the supported maximum size"
 
 /** Cross-playlist ceiling on total entries so many mid-sized lists cannot bypass per-list caps. */
@@ -50,6 +51,7 @@ private const val INDEX_FILTER_RULES = 3
 private const val INDEX_TRACK_OVERRIDES = 4
 private const val INDEX_TRACK_SORT_KEYS = 5
 private const val INDEX_USER_PREFERENCES = 6
+private const val INDEX_TRACK_LYRICS_PREFERENCES = 7
 
 /** Hard ceiling on the play events one restore may accept. */
 internal const val MAX_IMPORT_PLAY_EVENTS = 2_000_000
@@ -82,7 +84,8 @@ internal data class BackupFileDto(
     val filterRules: List<BackupFilterRuleDto> = emptyList(),
     val trackOverrides: List<BackupTrackOverrideDto> = emptyList(),
     val trackSortKeys: List<BackupTrackSortKeyDto> = emptyList(),
-    val userPreferences: BackupUserPreferencesDto? = null
+    val userPreferences: BackupUserPreferencesDto? = null,
+    val trackLyricsPreferences: List<BackupTrackLyricsPreferenceDto> = emptyList()
 )
 
 @Serializable
@@ -155,6 +158,16 @@ internal data class BackupTrackSortKeyDto(
     val updatedAtMs: Long = 0L
 )
 
+@Serializable
+internal data class BackupTrackLyricsPreferenceDto(
+    val trackFingerprint: String,
+    val semanticKey: String = "",
+    val selectionMode: String = "AUTO",
+    val selectedFileName: String? = null,
+    val offsetMs: Long = 0L,
+    val updatedAtMs: Long = 0L
+)
+
 /**
  * User preferences carried by a backup.
  *
@@ -192,7 +205,8 @@ internal data class BackupExportHeader(
     val filterRules: List<BackupFilterRuleDto>,
     val trackOverrides: List<BackupTrackOverrideDto>,
     val trackSortKeys: List<BackupTrackSortKeyDto>,
-    val userPreferences: BackupUserPreferencesDto?
+    val userPreferences: BackupUserPreferencesDto?,
+    val trackLyricsPreferences: List<BackupTrackLyricsPreferenceDto> = emptyList()
 )
 
 /**
@@ -205,7 +219,8 @@ internal data class BackupImportHeader(
     val filterRules: List<BackupFilterRuleDto>,
     val trackOverrides: List<BackupTrackOverrideDto>,
     val trackSortKeys: List<BackupTrackSortKeyDto>,
-    val userPreferences: BackupUserPreferencesDto?
+    val userPreferences: BackupUserPreferencesDto?,
+    val trackLyricsPreferences: List<BackupTrackLyricsPreferenceDto> = emptyList()
 )
 
 internal typealias BackupPlayEventEmitter = suspend (BackupPlayEventDto) -> Unit
@@ -225,6 +240,7 @@ internal suspend fun writeBackupJson(
     trackOverrides: List<BackupTrackOverrideDto>,
     trackSortKeys: List<BackupTrackSortKeyDto>,
     userPreferences: BackupUserPreferencesDto?,
+    trackLyricsPreferences: List<BackupTrackLyricsPreferenceDto> = emptyList(),
     writePlayEvents: suspend (emit: BackupPlayEventEmitter) -> Unit
 ) {
     writer.write("{\"meta\":")
@@ -253,6 +269,13 @@ internal suspend fun writeBackupJson(
         userPreferences?.let {
             json.encodeToString(BackupUserPreferencesDto.serializer(), it)
         } ?: "null"
+    )
+    writer.write(",\"trackLyricsPreferences\":")
+    writer.write(
+        json.encodeToString(
+            ListSerializer(BackupTrackLyricsPreferenceDto.serializer()),
+            trackLyricsPreferences
+        )
     )
     writer.write("}")
     writer.flush()
@@ -374,6 +397,11 @@ private class StreamingBackupFileSerializer(
             BackupUserPreferencesDto.serializer().descriptor,
             isOptional = true
         )
+        element(
+            "trackLyricsPreferences",
+            ListSerializer(BackupTrackLyricsPreferenceDto.serializer()).descriptor,
+            isOptional = true
+        )
     }
 
     private val playEventsListSerializer = StreamingPlayEventListSerializer(
@@ -385,6 +413,8 @@ private class StreamingBackupFileSerializer(
     private val filterRuleListSerializer = ListSerializer(BackupFilterRuleDto.serializer())
     private val trackOverrideListSerializer = ListSerializer(BackupTrackOverrideDto.serializer())
     private val trackSortKeyListSerializer = ListSerializer(BackupTrackSortKeyDto.serializer())
+    private val trackLyricsPreferenceListSerializer =
+        ListSerializer(BackupTrackLyricsPreferenceDto.serializer())
 
     override fun serialize(encoder: Encoder, value: BackupImportHeader): Unit =
         throw UnsupportedOperationException("Streaming backup serializer only decodes")
@@ -397,6 +427,7 @@ private class StreamingBackupFileSerializer(
         var trackOverrides: List<BackupTrackOverrideDto> = emptyList()
         var trackSortKeys: List<BackupTrackSortKeyDto> = emptyList()
         var userPreferences: BackupUserPreferencesDto? = null
+        var trackLyricsPreferences: List<BackupTrackLyricsPreferenceDto> = emptyList()
         var sawKnownMember = false
         while (true) {
             checkCancellation()
@@ -471,6 +502,15 @@ private class StreamingBackupFileSerializer(
                     decoded?.let(::requireUserPreferencesWithinLimits)
                     userPreferences = decoded
                 }
+                INDEX_TRACK_LYRICS_PREFERENCES -> {
+                    val decoded = composite.decodeSerializableElement(
+                        descriptor,
+                        index,
+                        trackLyricsPreferenceListSerializer
+                    )
+                    requireTrackLyricsPreferencesWithinLimits(decoded)
+                    trackLyricsPreferences = decoded
+                }
             }
         }
         composite.endStructure(descriptor)
@@ -488,7 +528,8 @@ private class StreamingBackupFileSerializer(
             filterRules = filterRules,
             trackOverrides = trackOverrides,
             trackSortKeys = trackSortKeys,
-            userPreferences = userPreferences
+            userPreferences = userPreferences,
+            trackLyricsPreferences = trackLyricsPreferences
         )
     }
 }
@@ -701,6 +742,23 @@ private fun requireUserPreferencesWithinLimits(preferences: BackupUserPreference
     budget.add(preferences.artistSortDirection)
     budget.add(preferences.playlistSortField)
     budget.add(preferences.playlistSortDirection)
+}
+
+private fun requireTrackLyricsPreferencesWithinLimits(
+    preferences: List<BackupTrackLyricsPreferenceDto>
+) {
+    requireCollectionSize(
+        preferences.size,
+        MAX_TRACK_LYRICS_PREFERENCES,
+        "track lyrics preferences"
+    )
+    val budget = ValueBudget(MAX_COLLECTION_VALUE_CHARS)
+    for (preference in preferences) {
+        budget.add(preference.trackFingerprint)
+        budget.add(preference.semanticKey)
+        budget.add(preference.selectionMode)
+        budget.add(preference.selectedFileName.orEmpty())
+    }
 }
 
 /**

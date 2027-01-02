@@ -9,6 +9,8 @@ import app.curetto.player.core.database.dao.FilterRuleDao
 import app.curetto.player.core.database.dao.PlayEventDao
 import app.curetto.player.core.database.dao.PlaylistDao
 import app.curetto.player.core.database.dao.TrackDao
+import app.curetto.player.core.database.dao.TrackExternalLyricsDao
+import app.curetto.player.core.database.dao.TrackLyricsPreferenceDao
 import app.curetto.player.core.database.dao.TrackOverrideDao
 import app.curetto.player.core.database.dao.TrackSortKeyDao
 import dagger.Module
@@ -61,6 +63,16 @@ object CurettoDatabaseModule {
     @Singleton
     fun provideTrackSortKeyDao(database: CurettoDatabase): TrackSortKeyDao =
         database.trackSortKeyDao()
+
+    @Provides
+    @Singleton
+    fun provideTrackExternalLyricsDao(database: CurettoDatabase): TrackExternalLyricsDao =
+        database.trackExternalLyricsDao()
+
+    @Provides
+    @Singleton
+    fun provideTrackLyricsPreferenceDao(database: CurettoDatabase): TrackLyricsPreferenceDao =
+        database.trackLyricsPreferenceDao()
 
     @Provides
     @Singleton
