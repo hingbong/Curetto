@@ -24,6 +24,7 @@ import app.curetto.player.core.model.TrackLyricsPreference
 import app.curetto.player.core.model.TrackSortField
 import app.curetto.player.core.model.TrackSummary
 import app.curetto.player.core.model.UserPreferences
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -34,10 +35,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -200,6 +204,167 @@ class LyricsManagementViewModelTest {
     }
 
     @Test
+    fun onSafDirectoryGrantedDoesNotReleaseNewUriWhenPreviousReadThrows() =
+        runTest(testDispatcher) {
+            val store = FakeSafTreeUriStore(
+                mutableMapOf("Music/a/" to "content://tree/existing")
+            ).apply {
+                getError = RuntimeException("read failed")
+                putError = RuntimeException("persist failed")
+            }
+            val releasedBatches = mutableListOf<List<String>>()
+            val viewModel = createViewModel(safTreeUriStore = store)
+
+            viewModel.onSafDirectoryGranted(
+                relativePath = "Music/a/",
+                treeUri = "content://tree/new-unknown",
+                writeGranted = true,
+                onReleaseUris = { uris -> releasedBatches += uris }
+            )
+            advanceUntilIdle()
+
+            assertTrue(releasedBatches.isEmpty())
+            assertNotNull(viewModel.errorMessage.value)
+        }
+
+    @Test
+    fun submitSaveExternalLyricsTracksBusyStateWhileSuspended() = runTest(testDispatcher) {
+        val deferred = CompletableDeferred<LyricsSaveResult>()
+        val repo = FakeLyricsRepository().apply {
+            saveExternalDeferred = deferred
+        }
+        val viewModel = createViewModel(lyricsRepository = repo)
+        viewModel.openTrack(1L)
+
+        viewModel.submitSaveExternalLyrics(
+            audioFileName = "song.flac",
+            content = "[00:01.00]hello",
+            format = LyricsFileFormat.LRC,
+            overwrite = false
+        )
+        runCurrent()
+
+        assertTrue(viewModel.lyricsDialogState.value.isBusy)
+
+        deferred.complete(LyricsSaveResult.Saved("song.lrc", "content://lyrics/song.lrc"))
+        advanceUntilIdle()
+
+        assertFalse(viewModel.lyricsDialogState.value.isBusy)
+    }
+
+    @Test
+    fun submitImportLyricsSaveReplaceClearsConflictThenHandlesError() = runTest(testDispatcher) {
+        val repo = FakeLyricsRepository()
+        val viewModel = createViewModel(lyricsRepository = repo)
+        viewModel.openTrack(1L)
+        viewModel.importLyricsFromUri("content://lyrics/1.lrc")
+        advanceUntilIdle()
+
+        repo.saveExternalResult = LyricsSaveResult.Conflict("song.lrc")
+        viewModel.submitImportLyricsSave(overwrite = false)
+        advanceUntilIdle()
+        assertEquals(
+            "song.lrc",
+            viewModel.lyricsDialogState.value.importDialog?.pendingConflictFile
+        )
+
+        val replaceDeferred = CompletableDeferred<LyricsSaveResult>()
+        repo.saveExternalDeferred = replaceDeferred
+        viewModel.submitImportLyricsSave(overwrite = true)
+        runCurrent()
+
+        val inFlight = viewModel.lyricsDialogState.value.importDialog
+        assertNotNull(inFlight)
+        assertTrue(inFlight!!.isSaving)
+        assertNull(inFlight.pendingConflictFile)
+
+        replaceDeferred.complete(LyricsSaveResult.Error("disk full"))
+        advanceUntilIdle()
+
+        val afterError = viewModel.lyricsDialogState.value.importDialog
+        assertNotNull(afterError)
+        assertFalse(afterError!!.isSaving)
+        assertNull(afterError.pendingConflictFile)
+        assertNotNull(afterError.errorMessage)
+    }
+
+    @Test
+    fun submitImportLyricsSaveReplaceClearsConflictThenHandlesWritePermissionRequired() =
+        runTest(testDispatcher) {
+            val repo = FakeLyricsRepository()
+            val viewModel = createViewModel(lyricsRepository = repo)
+            viewModel.openTrack(1L)
+            viewModel.importLyricsFromUri("content://lyrics/1.lrc")
+            advanceUntilIdle()
+
+            repo.saveExternalResult = LyricsSaveResult.Conflict("song.lrc")
+            viewModel.submitImportLyricsSave(overwrite = false)
+            advanceUntilIdle()
+            assertEquals(
+                "song.lrc",
+                viewModel.lyricsDialogState.value.importDialog?.pendingConflictFile
+            )
+
+            val replaceDeferred = CompletableDeferred<LyricsSaveResult>()
+            repo.saveExternalDeferred = replaceDeferred
+            viewModel.submitImportLyricsSave(overwrite = true)
+            runCurrent()
+
+            val inFlight = viewModel.lyricsDialogState.value.importDialog
+            assertNotNull(inFlight)
+            assertTrue(inFlight!!.isSaving)
+            assertNull(inFlight.pendingConflictFile)
+
+            replaceDeferred.complete(
+                LyricsSaveResult.WritePermissionRequired(
+                    access = LyricsDirectoryWriteAccess.READ_ONLY,
+                    relativePath = "Music/sync/"
+                )
+            )
+            advanceUntilIdle()
+
+            val afterPermission = viewModel.lyricsDialogState.value.importDialog
+            assertNotNull(afterPermission)
+            assertFalse(afterPermission!!.isSaving)
+            assertNull(afterPermission.pendingConflictFile)
+            assertEquals("Music/sync/", afterPermission.pendingPermissionPath)
+        }
+
+    @Test
+    fun submitImportLyricsSaveReplaceClearsConflictThenClearsDialogAndPreviewOnSaved() =
+        runTest(testDispatcher) {
+            val repo = FakeLyricsRepository()
+            val viewModel = createViewModel(lyricsRepository = repo)
+            viewModel.openTrack(1L)
+            viewModel.importLyricsFromUri("content://lyrics/1.lrc")
+            advanceUntilIdle()
+
+            repo.saveExternalResult = LyricsSaveResult.Conflict("song.lrc")
+            viewModel.submitImportLyricsSave(overwrite = false)
+            advanceUntilIdle()
+            assertEquals(
+                "song.lrc",
+                viewModel.lyricsDialogState.value.importDialog?.pendingConflictFile
+            )
+
+            val replaceDeferred = CompletableDeferred<LyricsSaveResult>()
+            repo.saveExternalDeferred = replaceDeferred
+            viewModel.submitImportLyricsSave(overwrite = true)
+            runCurrent()
+
+            val inFlight = viewModel.lyricsDialogState.value.importDialog
+            assertNotNull(inFlight)
+            assertTrue(inFlight!!.isSaving)
+            assertNull(inFlight.pendingConflictFile)
+
+            replaceDeferred.complete(LyricsSaveResult.Saved("song.lrc", "content://lyrics/song"))
+            advanceUntilIdle()
+
+            assertNull(viewModel.lyricsDialogState.value.importDialog)
+            assertNull(viewModel.pendingImportPreview.value)
+        }
+
+    @Test
     fun pendingExportContentLifecycleWorks() {
         val viewModel = createViewModel()
 
@@ -247,6 +412,8 @@ class LyricsManagementViewModelTest {
         val setOffsets = mutableListOf<Long>()
         var readExternalError: RuntimeException? = null
         var saveExternalError: RuntimeException? = null
+        var saveExternalResult: LyricsSaveResult? = null
+        var saveExternalDeferred: CompletableDeferred<LyricsSaveResult>? = null
         var deleteExternalError: RuntimeException? = null
         var writeOffsetError: RuntimeException? = null
         var writeOffsetResult: LyricsSaveResult = LyricsSaveResult.Saved(
@@ -300,8 +467,10 @@ class LyricsManagementViewModelTest {
             overwrite: Boolean,
             selectAfterSave: Boolean
         ): LyricsSaveResult {
+            saveExternalDeferred?.let { return it.await() }
             saveExternalError?.let { throw it }
-            return LyricsSaveResult.Saved("song.${format.extension}", "content://lyrics/song")
+            return saveExternalResult
+                ?: LyricsSaveResult.Saved("song.${format.extension}", "content://lyrics/song")
         }
 
         override suspend fun deleteExternalLyrics(
@@ -338,9 +507,13 @@ class LyricsManagementViewModelTest {
     private class FakeSafTreeUriStore(
         private val uris: MutableMap<String, String> = mutableMapOf()
     ) : SafTreeUriStore {
+        var getError: RuntimeException? = null
         var putError: RuntimeException? = null
 
-        override suspend fun getSafTreeUris(): Map<String, String> = uris.toMap()
+        override suspend fun getSafTreeUris(): Map<String, String> {
+            getError?.let { throw it }
+            return uris.toMap()
+        }
 
         override suspend fun putSafTreeUri(whitelistPath: String, treeUri: String) {
             putError?.let { throw it }

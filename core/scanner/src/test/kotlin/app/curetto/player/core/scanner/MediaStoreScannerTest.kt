@@ -1,6 +1,7 @@
 package app.curetto.player.core.scanner
 
 import app.curetto.player.core.model.LyricsFileFormat
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -200,5 +201,291 @@ class MediaStoreScannerTest {
             result[keyA]?.map { it.displayNameLower }?.toSet()
         )
         assertEquals(listOf("other.lrc"), result[keyB]?.map { it.displayNameLower })
+    }
+
+    @Test
+    fun assembleDeduplicatesAcrossSourcesAndUsesPendingPriority() = runTest {
+        val key = "music/|song"
+        val media = RawExternalLyricsCandidate(
+            trackKey = key,
+            displayName = "song.lrc",
+            displayNameLower = "song.lrc",
+            uri = "content://media/external/file/10",
+            format = LyricsFileFormat.LRC,
+            sizeBytes = 20L,
+            dateModifiedSec = 10L,
+            isSaf = false,
+            isPending = false
+        )
+        val saf = media.copy(
+            uri = "content://com.android.externalstorage.documents/tree/primary%3AMusic/doc/1",
+            isSaf = true
+        )
+        val pending = RawExternalLyricsCandidate(
+            trackKey = key,
+            displayName = "draft.lrc",
+            displayNameLower = "draft.lrc",
+            uri = "content://media/external/file/11",
+            format = LyricsFileFormat.LRC,
+            sizeBytes = 20L,
+            dateModifiedSec = 11L,
+            isSaf = false,
+            isPending = true
+        )
+        val readUris = ArrayList<String>()
+        val timedLrc = "[00:01.00]Hello\n".toByteArray(Charsets.UTF_8)
+
+        val result = assembleExternalLyricsByTrackKey(
+            rawCandidates = listOf(media, saf, pending),
+            stamps = emptyMap(),
+            bypassValidationCache = false,
+            getCached = { _, _, _ -> null },
+            putCached = { _, _, _, _, _ -> },
+            readBytes = { uri ->
+                readUris.add(uri)
+                timedLrc
+            }
+        )
+
+        val entries = result[key].orEmpty()
+        assertEquals(listOf(saf.uri, pending.uri), readUris)
+        assertEquals(listOf("song.lrc", "draft.lrc"), entries.map { it.displayNameLower })
+        assertEquals(listOf(13, 12), entries.map { it.priority })
+        assertTrue(entries[0].isSaf)
+        assertTrue(entries[1].isPending)
+    }
+
+    @Test
+    fun assembleFiltersUnreadableFilesAndCachesUnreadableResult() = runTest {
+        val key = "music/|song"
+        val missing = RawExternalLyricsCandidate(
+            trackKey = key,
+            displayName = "missing.lrc",
+            displayNameLower = "missing.lrc",
+            uri = "content://media/external/file/20",
+            format = LyricsFileFormat.LRC,
+            sizeBytes = 10L,
+            dateModifiedSec = 1L,
+            isSaf = false,
+            isPending = false
+        )
+        val binary = missing.copy(
+            displayName = "binary.txt",
+            displayNameLower = "binary.txt",
+            uri = "content://media/external/file/21",
+            format = LyricsFileFormat.TXT
+        )
+        val stamps = mapOf(
+            missing.uri to LyricsFileStamp(modified = 1L, size = 10L),
+            binary.uri to LyricsFileStamp(modified = 2L, size = 4L)
+        )
+        val cached = HashMap<String, CachedLyricsInspection>()
+
+        val result = assembleExternalLyricsByTrackKey(
+            rawCandidates = listOf(missing, binary),
+            stamps = stamps,
+            bypassValidationCache = false,
+            getCached = { uri, _, _ -> cached[uri] },
+            putCached = { uri, stamp, format, readable, isTimed ->
+                cached[uri] = CachedLyricsInspection(stamp, format, readable, isTimed)
+            },
+            readBytes = { uri ->
+                if (uri == missing.uri) {
+                    null
+                } else {
+                    byteArrayOf('H'.code.toByte(), 0, 'i'.code.toByte())
+                }
+            }
+        )
+
+        assertTrue(result.isEmpty())
+        assertNull(cached[missing.uri])
+        assertEquals(
+            CachedLyricsInspection(
+                stamp = LyricsFileStamp(modified = 2L, size = 4L),
+                format = LyricsFileFormat.TXT,
+                readable = false,
+                isTimed = false
+            ),
+            cached[binary.uri]
+        )
+    }
+
+    @Test
+    fun assembleUsesCacheOnHitAndIgnoresCacheWhenBypassEnabled() = runTest {
+        val key = "music/|song"
+        val readableCandidate = RawExternalLyricsCandidate(
+            trackKey = key,
+            displayName = "song.lrc",
+            displayNameLower = "song.lrc",
+            uri = "content://media/external/file/30",
+            format = LyricsFileFormat.LRC,
+            sizeBytes = 64L,
+            dateModifiedSec = 5L,
+            isSaf = false,
+            isPending = false
+        )
+        val unreadableCandidate = readableCandidate.copy(
+            displayName = "bad.txt",
+            displayNameLower = "bad.txt",
+            uri = "content://media/external/file/31",
+            format = LyricsFileFormat.TXT
+        )
+        val stampA = LyricsFileStamp(modified = 5L, size = 64L)
+        val stampB = LyricsFileStamp(modified = 5L, size = 64L)
+        val stamps = mapOf(
+            readableCandidate.uri to stampA,
+            unreadableCandidate.uri to stampB
+        )
+        val cache = mutableMapOf(
+            readableCandidate.uri to CachedLyricsInspection(
+                stamp = stampA,
+                format = LyricsFileFormat.LRC,
+                readable = true,
+                isTimed = true
+            ),
+            unreadableCandidate.uri to CachedLyricsInspection(
+                stamp = stampB,
+                format = LyricsFileFormat.TXT,
+                readable = false,
+                isTimed = false
+            )
+        )
+        val readsOnHit = ArrayList<String>()
+
+        val hitResult = assembleExternalLyricsByTrackKey(
+            rawCandidates = listOf(readableCandidate, unreadableCandidate),
+            stamps = stamps,
+            bypassValidationCache = false,
+            getCached = { uri, currentStamp, format ->
+                cache[uri]?.takeIf { it.stamp == currentStamp && it.format == format }
+            },
+            putCached = { _, _, _, _, _ -> },
+            readBytes = { uri ->
+                readsOnHit.add(uri)
+                null
+            }
+        )
+
+        assertTrue(readsOnHit.isEmpty())
+        assertEquals(listOf("song.lrc"), hitResult[key]?.map { it.displayNameLower })
+        assertTrue(hitResult[key]?.single()?.isTimed == true)
+
+        val readsOnBypass = ArrayList<String>()
+        val putsOnBypass = ArrayList<String>()
+        val plainLrc = "Untimed lyric line\n".toByteArray(Charsets.UTF_8)
+        val plainTxt = "Recovered text line\n".toByteArray(Charsets.UTF_8)
+
+        val bypassResult = assembleExternalLyricsByTrackKey(
+            rawCandidates = listOf(readableCandidate, unreadableCandidate),
+            stamps = stamps,
+            bypassValidationCache = true,
+            getCached = { uri, currentStamp, format ->
+                cache[uri]?.takeIf { it.stamp == currentStamp && it.format == format }
+            },
+            putCached = { uri, stamp, format, readable, isTimed ->
+                putsOnBypass.add(uri)
+                cache[uri] = CachedLyricsInspection(stamp, format, readable, isTimed)
+            },
+            readBytes = { uri ->
+                readsOnBypass.add(uri)
+                if (uri == readableCandidate.uri) plainLrc else plainTxt
+            }
+        )
+
+        assertEquals(listOf(readableCandidate.uri, unreadableCandidate.uri), readsOnBypass)
+        assertEquals(listOf(readableCandidate.uri, unreadableCandidate.uri), putsOnBypass)
+        assertEquals(listOf("song.lrc", "bad.txt"), bypassResult[key]?.map { it.displayNameLower })
+        assertFalse(bypassResult[key]?.first()?.isTimed == true)
+        assertTrue(cache[unreadableCandidate.uri]?.readable == true)
+    }
+
+    @Test
+    fun assembleSortsByPriorityDescendingTtmlTimedThenLrcTimedThenPlainTxt() = runTest {
+        val key = "music/|song"
+        val txt = RawExternalLyricsCandidate(
+            trackKey = key,
+            displayName = "song.txt",
+            displayNameLower = "song.txt",
+            uri = "content://media/external/file/40",
+            format = LyricsFileFormat.TXT,
+            sizeBytes = 10L,
+            dateModifiedSec = 1L,
+            isSaf = false,
+            isPending = false
+        )
+        val lrc = txt.copy(
+            displayName = "song.lrc",
+            displayNameLower = "song.lrc",
+            uri = "content://media/external/file/41",
+            format = LyricsFileFormat.LRC
+        )
+        val ttml = txt.copy(
+            displayName = "song.ttml",
+            displayNameLower = "song.ttml",
+            uri = "content://media/external/file/42",
+            format = LyricsFileFormat.TTML
+        )
+        val ttmlBytes = (
+            "<tt xmlns=\"http://www.w3.org/ns/ttml\">" +
+                "<body><div><p begin=\"1.000\" end=\"2.500\">Timed</p></div></body></tt>"
+            ).toByteArray(Charsets.UTF_8)
+        val lrcBytes = "[00:01.00]Timed LRC\n".toByteArray(Charsets.UTF_8)
+        val txtBytes = "Plain line one\nPlain line two".toByteArray(Charsets.UTF_8)
+
+        val result = assembleExternalLyricsByTrackKey(
+            rawCandidates = listOf(txt, lrc, ttml),
+            stamps = emptyMap(),
+            bypassValidationCache = false,
+            getCached = { _, _, _ -> null },
+            putCached = { _, _, _, _, _ -> },
+            readBytes = { uri ->
+                when (uri) {
+                    ttml.uri -> ttmlBytes
+                    lrc.uri -> lrcBytes
+                    else -> txtBytes
+                }
+            }
+        )
+
+        val entries = result[key].orEmpty()
+        assertEquals(listOf("song.ttml", "song.lrc", "song.txt"), entries.map { it.displayName })
+        assertEquals(listOf(15, 13, 5), entries.map { it.priority })
+    }
+
+    @Test
+    fun assembleFallsBackToReadByteSizeWhenCandidateSizeIsZero() = runTest {
+        val key = "music/|song"
+        val zeroSize = RawExternalLyricsCandidate(
+            trackKey = key,
+            displayName = "alpha.lrc",
+            displayNameLower = "alpha.lrc",
+            uri = "content://media/external/file/50",
+            format = LyricsFileFormat.LRC,
+            sizeBytes = 0L,
+            dateModifiedSec = 1L,
+            isSaf = false,
+            isPending = false
+        )
+        val positiveSize = zeroSize.copy(
+            displayName = "beta.lrc",
+            displayNameLower = "beta.lrc",
+            uri = "content://media/external/file/51",
+            sizeBytes = 999L
+        )
+        val bytes = "[00:01.00]Size fallback\n".toByteArray(Charsets.UTF_8)
+
+        val result = assembleExternalLyricsByTrackKey(
+            rawCandidates = listOf(zeroSize, positiveSize),
+            stamps = emptyMap(),
+            bypassValidationCache = false,
+            getCached = { _, _, _ -> null },
+            putCached = { _, _, _, _, _ -> },
+            readBytes = { bytes }
+        )
+
+        val entries = result[key].orEmpty()
+        assertEquals(bytes.size.toLong(), entries[0].sizeBytes)
+        assertEquals(999L, entries[1].sizeBytes)
     }
 }

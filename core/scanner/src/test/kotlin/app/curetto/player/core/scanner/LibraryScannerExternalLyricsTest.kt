@@ -3,7 +3,11 @@ package app.curetto.player.core.scanner
 import app.curetto.player.core.database.entity.TrackExternalLyricsEntity
 import app.curetto.player.core.model.LyricsFileFormat
 import java.util.Locale
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -284,6 +288,169 @@ class LibraryScannerExternalLyricsTest {
 
         tracker.pruneUpTo(seq4)
         assertTrue(tracker.mutatedFileIdsSince(0L).isEmpty())
+    }
+
+    @Test
+    fun coordinatorTracksRepoMutationBetweenSnapshotAndScanCommit() = runTest {
+        val coordinator = ExternalLyricsSyncCoordinator()
+        val fakeDb = mutableMapOf(
+            10L to listOf(
+                entity(
+                    fileId = 10L,
+                    displayName = "old.lrc",
+                    uri = mediaUri,
+                    format = LyricsFileFormat.LRC,
+                    priority = 13
+                )
+            )
+        )
+        val repoRow = entity(
+            fileId = 10L,
+            displayName = "saved.lrc",
+            uri = safAUri,
+            format = LyricsFileFormat.LRC,
+            priority = 13
+        )
+        val staleScanRow = entity(
+            fileId = 10L,
+            displayName = "stale.lrc",
+            uri = mediaUri,
+            format = LyricsFileFormat.LRC,
+            priority = 13
+        )
+
+        val (startSeq, snapshot) = coordinator.readScanSnapshot {
+            fakeDb.toMap()
+        }
+        assertEquals(listOf("old.lrc"), snapshot[10L]?.map { it.displayNameLower })
+
+        coordinator.commitRepositoryMutation(fileId = 10L) {
+            fakeDb[10L] = listOf(repoRow)
+        }
+
+        val mutatedIds = coordinator.commitScanWrite(startSeq) { mutated ->
+            if (10L !in mutated) {
+                fakeDb[10L] = listOf(staleScanRow)
+            }
+            mutated
+        }
+
+        assertEquals(setOf(10L), mutatedIds)
+        assertEquals(listOf("saved.lrc"), fakeDb[10L]?.map { it.displayNameLower })
+    }
+
+    @Test
+    fun coordinatorDoesNotMarkFailedRepoMutation() = runTest {
+        val coordinator = ExternalLyricsSyncCoordinator()
+        val fakeDb = mutableMapOf<Long, List<TrackExternalLyricsEntity>>()
+        val scanRow = entity(
+            fileId = 11L,
+            displayName = "scan.lrc",
+            uri = mediaUri,
+            format = LyricsFileFormat.LRC,
+            priority = 13
+        )
+        val (startSeq, _) = coordinator.readScanSnapshot { fakeDb.toMap() }
+
+        var caught = false
+        try {
+            coordinator.commitRepositoryMutation(fileId = 11L) {
+                throw IllegalStateException("DB rollback")
+            }
+        } catch (_: IllegalStateException) {
+            caught = true
+        }
+        assertTrue(caught)
+
+        val mutatedIds = coordinator.commitScanWrite(startSeq) { mutated ->
+            if (11L !in mutated) {
+                fakeDb[11L] = listOf(scanRow)
+            }
+            mutated
+        }
+
+        assertTrue(mutatedIds.isEmpty())
+        assertEquals(listOf("scan.lrc"), fakeDb[11L]?.map { it.displayNameLower })
+    }
+
+    @Test
+    fun coordinatorDoesNotPruneWhenScanCommitFails() = runTest {
+        val coordinator = ExternalLyricsSyncCoordinator()
+        val (startSeq, _) = coordinator.readScanSnapshot { emptyMap<Long, String>() }
+
+        coordinator.commitRepositoryMutation(fileId = 12L) { }
+
+        var caught = false
+        try {
+            coordinator.commitScanWrite(startSeq) {
+                throw IllegalStateException("Scan write failed")
+            }
+        } catch (_: IllegalStateException) {
+            caught = true
+        }
+        assertTrue(caught)
+
+        val mutatedOnRetry = coordinator.commitScanWrite(startSeq) { mutated -> mutated }
+        assertEquals(setOf(12L), mutatedOnRetry)
+    }
+
+    @Test
+    fun coordinatorSnapshotIncludesRepoMutationCommittedBeforeRead() = runTest {
+        val coordinator = ExternalLyricsSyncCoordinator()
+        val fakeDb = mutableMapOf<Long, List<TrackExternalLyricsEntity>>()
+        val repoRow = entity(
+            fileId = 13L,
+            displayName = "before.lrc",
+            uri = safAUri,
+            format = LyricsFileFormat.LRC,
+            priority = 13
+        )
+
+        coordinator.commitRepositoryMutation(fileId = 13L) {
+            fakeDb[13L] = listOf(repoRow)
+        }
+
+        val (startSeq, snapshot) = coordinator.readScanSnapshot { fakeDb.toMap() }
+        val mutatedIds = coordinator.commitScanWrite(startSeq) { mutated -> mutated }
+
+        assertEquals(listOf("before.lrc"), snapshot[13L]?.map { it.displayNameLower })
+        assertTrue(mutatedIds.isEmpty())
+    }
+
+    @Test
+    fun coordinatorSerializesRepoMutationBehindInFlightScanCommit() = runTest {
+        val coordinator = ExternalLyricsSyncCoordinator()
+        val scanEntered = CompletableDeferred<Unit>()
+        val allowScanFinish = CompletableDeferred<Unit>()
+        val events = ArrayList<String>()
+        var repoEntered = false
+
+        val scanJob = async {
+            coordinator.commitScanWrite(startSeq = 0L) {
+                events.add("scan-start")
+                scanEntered.complete(Unit)
+                allowScanFinish.await()
+                events.add("scan-end")
+            }
+        }
+        scanEntered.await()
+
+        val repoJob = async {
+            coordinator.commitRepositoryMutation(fileId = 14L) {
+                repoEntered = true
+                events.add("repo-start")
+                events.add("repo-end")
+            }
+        }
+        testScheduler.runCurrent()
+        assertFalse(repoEntered)
+
+        allowScanFinish.complete(Unit)
+        scanJob.await()
+        repoJob.await()
+
+        assertTrue(repoEntered)
+        assertEquals(listOf("scan-start", "scan-end", "repo-start", "repo-end"), events)
     }
 
     private fun entity(

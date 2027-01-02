@@ -189,73 +189,14 @@ class MediaStoreScanner @Inject constructor(
             rawCandidates = rawCandidates,
             stamps = stamps
         )
-        val deduped = deduplicateMultiLyricsCandidates(rawCandidates)
-        val byTrackKey = HashMap<String, List<DiscoveredExternalLyrics>>(deduped.size)
-        for ((trackKey, candidates) in deduped) {
-            currentCoroutineContext().ensureActive()
-            val discovered = ArrayList<DiscoveredExternalLyrics>(candidates.size)
-            for (candidate in candidates) {
-                currentCoroutineContext().ensureActive()
-                val stamp = stamps[candidate.uri]
-                val cached = if (bypassValidationCache) {
-                    null
-                } else {
-                    getCachedLyricsInspection(candidate.uri, stamp, candidate.format)
-                }
-                val isTimed: Boolean
-                val sizeBytes: Long
-                if (cached != null) {
-                    if (!cached.readable) continue
-                    isTimed = cached.isTimed
-                    sizeBytes = candidate.sizeBytes
-                } else {
-                    val bytes = readBoundedExternalLyricsBytes(candidate.uri) ?: continue
-                    val summary = LyricsResolver.inspectBytes(
-                        bytes = bytes,
-                        fileFormatHint = candidate.format
-                    )
-                    val readable = summary != null
-                    isTimed = summary?.isTimed ?: false
-                    if (stamp != null) {
-                        putCachedLyricsInspection(
-                            uri = candidate.uri,
-                            stamp = stamp,
-                            format = candidate.format,
-                            readable = readable,
-                            isTimed = isTimed
-                        )
-                    }
-                    if (!readable) continue
-                    sizeBytes = candidate.sizeBytes.takeIf { it > 0L } ?: bytes.size.toLong()
-                }
-                val priority = LyricsResolver.autoLyricsTier(
-                    isTimed = isTimed,
-                    format = candidate.format,
-                    isEmbedded = false
-                ) * 2 + if (candidate.isPending) 0 else 1
-                discovered.add(
-                    DiscoveredExternalLyrics(
-                        displayName = candidate.displayName,
-                        displayNameLower = candidate.displayNameLower,
-                        uri = candidate.uri,
-                        format = candidate.format,
-                        isTimed = isTimed,
-                        sizeBytes = sizeBytes,
-                        dateModifiedSec = candidate.dateModifiedSec,
-                        priority = priority,
-                        isSaf = candidate.isSaf,
-                        isPending = candidate.isPending
-                    )
-                )
-            }
-            if (discovered.isNotEmpty()) {
-                discovered.sortWith(
-                    compareByDescending<DiscoveredExternalLyrics> { it.priority }
-                        .thenBy { it.displayNameLower }
-                )
-                byTrackKey[trackKey] = discovered
-            }
-        }
+        val byTrackKey = assembleExternalLyricsByTrackKey(
+            rawCandidates = rawCandidates,
+            stamps = stamps,
+            bypassValidationCache = bypassValidationCache,
+            getCached = ::getCachedLyricsInspection,
+            putCached = ::putCachedLyricsInspection,
+            readBytes = ::readBoundedExternalLyricsBytes
+        )
         return ExternalLyricsMultiScanResult(
             byTrackKey = byTrackKey,
             mediaStoreComplete = !mediaStoreFailed,
@@ -747,15 +688,6 @@ class MediaStoreScanner @Inject constructor(
         }
     }
 
-    private data class LyricsFileStamp(val modified: Long, val size: Long)
-
-    private data class CachedLyricsInspection(
-        val stamp: LyricsFileStamp,
-        val format: LyricsFileFormat,
-        val readable: Boolean,
-        val isTimed: Boolean
-    )
-
     private data class SafLyricsScanStatus(
         val allIncomplete: Boolean,
         val incompleteTreePrefixes: Set<String>
@@ -775,6 +707,103 @@ class MediaStoreScanner @Inject constructor(
         private const val MAX_EXTERNAL_LYRICS_VALIDATION_BYTES = 2 * 1024 * 1024
         private const val MAX_LYRICS_VALIDATION_CACHE_SIZE = 8_192
     }
+}
+
+internal data class LyricsFileStamp(val modified: Long, val size: Long)
+
+internal data class CachedLyricsInspection(
+    val stamp: LyricsFileStamp,
+    val format: LyricsFileFormat,
+    val readable: Boolean,
+    val isTimed: Boolean
+)
+
+internal suspend fun assembleExternalLyricsByTrackKey(
+    rawCandidates: List<RawExternalLyricsCandidate>,
+    stamps: Map<String, LyricsFileStamp>,
+    bypassValidationCache: Boolean,
+    getCached: (
+        uri: String,
+        currentStamp: LyricsFileStamp?,
+        format: LyricsFileFormat
+    ) -> CachedLyricsInspection?,
+    putCached: (
+        uri: String,
+        stamp: LyricsFileStamp,
+        format: LyricsFileFormat,
+        readable: Boolean,
+        isTimed: Boolean
+    ) -> Unit,
+    readBytes: (uri: String) -> ByteArray?
+): Map<String, List<DiscoveredExternalLyrics>> {
+    val deduped = deduplicateMultiLyricsCandidates(rawCandidates)
+    val byTrackKey = HashMap<String, List<DiscoveredExternalLyrics>>(deduped.size)
+    for ((trackKey, candidates) in deduped) {
+        currentCoroutineContext().ensureActive()
+        val discovered = ArrayList<DiscoveredExternalLyrics>(candidates.size)
+        for (candidate in candidates) {
+            currentCoroutineContext().ensureActive()
+            val stamp = stamps[candidate.uri]
+            val cached = if (bypassValidationCache) {
+                null
+            } else {
+                getCached(candidate.uri, stamp, candidate.format)
+            }
+            val isTimed: Boolean
+            val sizeBytes: Long
+            if (cached != null) {
+                if (!cached.readable) continue
+                isTimed = cached.isTimed
+                sizeBytes = candidate.sizeBytes
+            } else {
+                val bytes = readBytes(candidate.uri) ?: continue
+                val summary = LyricsResolver.inspectBytes(
+                    bytes = bytes,
+                    fileFormatHint = candidate.format
+                )
+                val readable = summary != null
+                isTimed = summary?.isTimed ?: false
+                if (stamp != null) {
+                    putCached(
+                        candidate.uri,
+                        stamp,
+                        candidate.format,
+                        readable,
+                        isTimed
+                    )
+                }
+                if (!readable) continue
+                sizeBytes = candidate.sizeBytes.takeIf { it > 0L } ?: bytes.size.toLong()
+            }
+            val priority = LyricsResolver.autoLyricsTier(
+                isTimed = isTimed,
+                format = candidate.format,
+                isEmbedded = false
+            ) * 2 + if (candidate.isPending) 0 else 1
+            discovered.add(
+                DiscoveredExternalLyrics(
+                    displayName = candidate.displayName,
+                    displayNameLower = candidate.displayNameLower,
+                    uri = candidate.uri,
+                    format = candidate.format,
+                    isTimed = isTimed,
+                    sizeBytes = sizeBytes,
+                    dateModifiedSec = candidate.dateModifiedSec,
+                    priority = priority,
+                    isSaf = candidate.isSaf,
+                    isPending = candidate.isPending
+                )
+            )
+        }
+        if (discovered.isNotEmpty()) {
+            discovered.sortWith(
+                compareByDescending<DiscoveredExternalLyrics> { it.priority }
+                    .thenBy { it.displayNameLower }
+            )
+            byTrackKey[trackKey] = discovered
+        }
+    }
+    return byTrackKey
 }
 
 internal data class DiscoveredExternalLyrics(

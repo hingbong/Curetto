@@ -98,4 +98,84 @@ class LyricsQuickInspectTest {
         assertTrue(preview.isTimed)
         assertEquals(1, preview.lineCount)
     }
+
+    @Test
+    fun ttmlWithLeadingComment_isDetectedAsTtml() {
+        val raw = "<!-- comment --><tt><body><p begin=\"0s\">Line</p></body></tt>"
+        val preview = quickInspectRawLyrics(raw, "comment.ttml")
+
+        assertEquals(LyricsFileFormat.TTML, preview.suggestedFormat)
+        assertTrue(preview.isTimed)
+        assertEquals(1, preview.lineCount)
+    }
+
+    @Test
+    fun leadingBodyTag_isDetectedAsTtml() {
+        val raw = "<body><p begin=\"0s\">Line</p></body>"
+        val preview = quickInspectRawLyrics(raw, "body.ttml")
+
+        assertEquals(LyricsFileFormat.TTML, preview.suggestedFormat)
+        assertTrue(preview.isTimed)
+        assertEquals(1, preview.lineCount)
+    }
+
+    @Test
+    fun leadingDivTag_isDetectedAsTtml() {
+        val raw = "<div><p begin=\"0s\">Line</p></div>"
+        val preview = quickInspectRawLyrics(raw, "div.ttml")
+
+        assertEquals(LyricsFileFormat.TTML, preview.suggestedFormat)
+        assertTrue(preview.isTimed)
+        assertEquals(1, preview.lineCount)
+    }
+
+    @Test
+    fun lrcSingleDigitSeconds_areDetectedAsTimed() {
+        val raw = "[0:5.00]Hello\n[1:2:3.4]World"
+        val preview = quickInspectRawLyrics(raw, "single.lrc")
+
+        assertEquals(LyricsFileFormat.LRC, preview.suggestedFormat)
+        assertTrue(preview.isTimed)
+        assertEquals(2, preview.lineCount)
+    }
+
+    @Test
+    fun plainTextContainingTtTagInMiddle_isNotMisclassifiedAsTtml() {
+        val raw = "Press <tt> to continue"
+        val preview = quickInspectRawLyrics(raw, "note.txt")
+
+        assertEquals(LyricsFileFormat.LRC, preview.suggestedFormat)
+        assertFalse(preview.isTimed)
+        assertEquals(1, preview.lineCount)
+    }
+
+    @Test
+    fun ttmlBeginOnlyInCommentOrText_isNotDetectedAsTimed() {
+        val commentOnly = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <tt><!-- begin="0s" --><body><p>Hello</p></body></tt>
+        """.trimIndent()
+        val textOnly = "<tt><body><p>Please begin=\"0s\" now</p></body></tt>"
+
+        val commentPreview = quickInspectRawLyrics(commentOnly, "comment.ttml")
+        val textPreview = quickInspectRawLyrics(textOnly, "text.ttml")
+
+        assertEquals(LyricsFileFormat.TTML, commentPreview.suggestedFormat)
+        assertFalse(commentPreview.isTimed)
+        assertEquals(LyricsFileFormat.TTML, textPreview.suggestedFormat)
+        assertFalse(textPreview.isTimed)
+    }
+
+    @Test
+    fun ttmlTranslationRoleOnlyInComment_isIgnored() {
+        val raw = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <tt><!-- role="x-translation" role="x-roman" --><body><p>Hello</p></body></tt>
+        """.trimIndent()
+        val preview = quickInspectRawLyrics(raw, "comment-role.ttml")
+
+        assertEquals(LyricsFileFormat.TTML, preview.suggestedFormat)
+        assertFalse(preview.hasTranslation)
+        assertFalse(preview.hasTransliteration)
+    }
 }

@@ -1,8 +1,17 @@
 package app.curetto.player.core.scanner
 
+import app.curetto.player.core.model.LyricsDeleteResult
+import app.curetto.player.core.model.LyricsDirectoryWriteAccess
 import app.curetto.player.core.model.LyricsFileFormat
+import app.curetto.player.core.model.LyricsSaveResult
+import java.io.IOException
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SafLyricsFileManagerTest {
@@ -72,5 +81,170 @@ class SafLyricsFileManagerTest {
         assertEquals("text/plain", mimeTypeForLyricsCreate(LyricsFileFormat.TXT))
         assertEquals("application/octet-stream", mimeTypeForLyricsCreate(LyricsFileFormat.LRC))
         assertEquals("application/octet-stream", mimeTypeForLyricsCreate(LyricsFileFormat.TTML))
+    }
+
+    @Test
+    fun overwriteDocumentWithBackup_populatesRollbackThatRestoresOriginalBytes() = runTest {
+        val original = "original lyrics".toByteArray(Charsets.UTF_8)
+        val updated = "updated lyrics".toByteArray(Charsets.UTF_8)
+        var diskBytes = original
+
+        val outcome = overwriteDocumentWithBackup(
+            displayName = "song.lrc",
+            uriString = "content://provider/tree/music/document/song.lrc",
+            relativePath = "Music/",
+            payloadSizeBytes = updated.size.toLong(),
+            readBackup = { diskBytes.copyOf() },
+            writePayload = { onOutputOpened ->
+                onOutputOpened()
+                diskBytes = updated
+            },
+            restoreBackup = { bytes -> diskBytes = bytes },
+            queryMetadata = { updated.size.toLong() to 123L },
+            nowSeconds = { 99L },
+            buildRestoreAction = { bytes -> { diskBytes = bytes } }
+        )
+
+        assertEquals(
+            LyricsSaveResult.Saved(
+                fileName = "song.lrc",
+                uri = "content://provider/tree/music/document/song.lrc"
+            ),
+            outcome.result
+        )
+        assertEquals(updated.size.toLong(), outcome.sizeBytes)
+        assertEquals(123L, outcome.dateModifiedSec)
+        assertArrayEquals(updated, diskBytes)
+        assertNotNull(outcome.rollbackAction)
+
+        outcome.rollbackAction?.invoke()
+        assertArrayEquals(original, diskBytes)
+    }
+
+    @Test
+    fun overwriteDocumentWithBackup_restoresBackupOnIoAndRuntimeExceptionsAfterOpen() {
+        val original = "before".toByteArray(Charsets.UTF_8)
+        for (failure in listOf(IOException("io fail"), IllegalStateException("boom"))) {
+            var diskBytes = original
+            var restoreCount = 0
+
+            val outcome = overwriteDocumentWithBackup(
+                displayName = "song.lrc",
+                uriString = "content://provider/tree/music/document/song.lrc",
+                relativePath = "Music/",
+                payloadSizeBytes = 10L,
+                readBackup = { diskBytes.copyOf() },
+                writePayload = { onOutputOpened ->
+                    onOutputOpened()
+                    diskBytes = "corrupted".toByteArray(Charsets.UTF_8)
+                    throw failure
+                },
+                restoreBackup = { bytes ->
+                    restoreCount++
+                    diskBytes = bytes
+                },
+                queryMetadata = { null },
+                nowSeconds = { 99L },
+                buildRestoreAction = { {} }
+            )
+
+            assertEquals(LyricsSaveResult.Error(failure.message.orEmpty()), outcome.result)
+            assertEquals(1, restoreCount)
+            assertArrayEquals(original, diskBytes)
+        }
+    }
+
+    @Test
+    fun overwriteDocumentWithBackup_securityExceptionBeforeOpenDoesNotRestore() {
+        val original = "before".toByteArray(Charsets.UTF_8)
+        var restoreCalled = false
+
+        val outcome = overwriteDocumentWithBackup(
+            displayName = "song.lrc",
+            uriString = "content://provider/tree/music/document/song.lrc",
+            relativePath = "Music/",
+            payloadSizeBytes = 10L,
+            readBackup = { original.copyOf() },
+            writePayload = { throw SecurityException("read only") },
+            restoreBackup = { restoreCalled = true },
+            queryMetadata = { null },
+            nowSeconds = { 99L },
+            buildRestoreAction = { {} }
+        )
+
+        assertEquals(
+            LyricsSaveResult.WritePermissionRequired(
+                access = LyricsDirectoryWriteAccess.READ_ONLY,
+                relativePath = "Music/"
+            ),
+            outcome.result
+        )
+        assertFalse(restoreCalled)
+    }
+
+    @Test
+    fun overwriteDocumentWithBackup_allowsOverwriteWithoutBackup() {
+        var diskBytes = "large".toByteArray(Charsets.UTF_8)
+        val updated = "small".toByteArray(Charsets.UTF_8)
+
+        val outcome = overwriteDocumentWithBackup(
+            displayName = "song.lrc",
+            uriString = "content://provider/tree/music/document/song.lrc",
+            relativePath = "Music/",
+            payloadSizeBytes = updated.size.toLong(),
+            readBackup = { null },
+            writePayload = { onOutputOpened ->
+                onOutputOpened()
+                diskBytes = updated
+            },
+            restoreBackup = {},
+            queryMetadata = { null },
+            nowSeconds = { 99L },
+            buildRestoreAction = { {} }
+        )
+
+        assertTrue(outcome.result is LyricsSaveResult.Saved)
+        assertNull(outcome.rollbackAction)
+        assertEquals(99L, outcome.dateModifiedSec)
+        assertArrayEquals(updated, diskBytes)
+    }
+
+    @Test
+    fun deleteDocumentWithBackup_populatesRestoreActionAndAllowsDeleteWithoutBackup() = runTest {
+        val original = "deleted lyrics".toByteArray(Charsets.UTF_8)
+        var diskBytes: ByteArray? = original
+
+        val withBackup = deleteDocumentWithBackup(
+            displayName = "song.lrc",
+            relativePath = "Music/",
+            readBackup = { diskBytes?.copyOf() },
+            deleteDocument = {
+                diskBytes = null
+                true
+            },
+            buildRestoreAction = { bytes -> { diskBytes = bytes } }
+        )
+
+        assertEquals(LyricsDeleteResult.Deleted, withBackup.result)
+        assertNull(diskBytes)
+        assertNotNull(withBackup.rollbackAction)
+
+        withBackup.rollbackAction?.invoke()
+        assertArrayEquals(original, diskBytes)
+
+        val withoutBackup = deleteDocumentWithBackup(
+            displayName = "large.txt",
+            relativePath = "Music/",
+            readBackup = { null },
+            deleteDocument = {
+                diskBytes = null
+                true
+            },
+            buildRestoreAction = { {} }
+        )
+
+        assertEquals(LyricsDeleteResult.Deleted, withoutBackup.result)
+        assertNull(withoutBackup.rollbackAction)
+        assertNull(diskBytes)
     }
 }

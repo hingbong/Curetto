@@ -368,11 +368,11 @@ fun LyricsManagementScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {
                 onSelectMode = viewModel::selectLyricsMode,
                 onAdjustOffset = viewModel::adjustLyricsOffset,
                 onResetOffset = viewModel::resetLyricsOffset,
-                onWriteOffsetToLrc = viewModel::writeOffsetToExternalLrc,
+                onWriteOffsetToLrc = viewModel::submitWriteOffsetToExternalLrc,
                 onReadExternalText = viewModel::readExternalLyricsText,
                 onInspectRawLyrics = viewModel::inspectRawLyricsText,
-                onSaveLyrics = viewModel::saveExternalLyrics,
-                onDeleteExternalLyrics = viewModel::deleteExternalLyrics,
+                onSaveLyrics = viewModel::submitSaveExternalLyrics,
+                onDeleteExternalLyrics = viewModel::submitDeleteExternalLyrics,
                 onPickImportFile = launchImportPicker,
                 onRequestDirectoryWriteAccess = launchDirectoryPicker,
                 onExportLyrics = launchExportPicker,
@@ -394,22 +394,14 @@ fun LyricsManagementScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {
             preview = importPreview,
             state = lyricsDialogState.importDialog
                 ?: LyricsImportDialogState(selectedFormat = importPreview.suggestedFormat),
-            onStateChange = { updated ->
-                viewModel.updateLyricsDialogState { it.copy(importDialog = updated) }
-            },
+            onStateChange = viewModel::updateImportDialogState,
             audioFileName = activeDetail.track.fileName,
             existingExternalNames = existingNames,
             writeAccess = activeDetail.writeAccess,
-            onSave = viewModel::saveExternalLyrics,
+            onConfirmSave = viewModel::submitImportLyricsSave,
             onExport = launchExportPicker,
             onRequestDirectoryWriteAccess = { launchDirectoryPicker(targetDirectory) },
-            onDismiss = viewModel::dismissImportPreview,
-            onSaved = { fileName ->
-                viewModel.dismissImportPreview()
-                viewModel.emitStatusMessage(
-                    UiText.StringResource(DesignR.string.lyrics_manager_saved, fileName)
-                )
-            }
+            onDismiss = viewModel::dismissImportPreview
         )
     }
 

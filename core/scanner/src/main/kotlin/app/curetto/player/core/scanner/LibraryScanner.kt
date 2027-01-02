@@ -56,7 +56,7 @@ class LibraryScanner @Inject constructor(
     private val identityManager: DeviceIdentityManager
 ) {
     private val scanMutex = Mutex()
-    private val externalLyricsMutations = ExternalLyricsMutationTracker()
+    private val externalLyricsSync = ExternalLyricsSyncCoordinator()
     private val mutableProgress = MutableStateFlow(ScanProgress())
     private val mutableScanRevision = MutableStateFlow(0L)
     private var previousStoredTitleKeys: Set<String> = emptySet()
@@ -71,9 +71,10 @@ class LibraryScanner @Inject constructor(
         mutableScanRevision.value += 1L
     }
 
-    internal fun markExternalLyricsMutated(fileId: Long) {
-        externalLyricsMutations.markMutated(fileId)
-    }
+    internal suspend fun <T> commitExternalLyricsMutation(
+        fileId: Long,
+        writeTransaction: suspend () -> T
+    ): T = externalLyricsSync.commitRepositoryMutation(fileId, writeTransaction)
 
     /**
      * Runs one incremental scan (or a full re-parse when [forceFull] is true). Returns true when
@@ -129,9 +130,10 @@ class LibraryScanner @Inject constructor(
                     val overrides = trackOverrideDao.getOverrides()
                         .associate { it.trackFingerprint to it.isForceIncluded }
                     val existingRows = trackDao.getScanRows().associateBy { it.fileId }
-                    val externalLyricsScanStartSeq = externalLyricsMutations.currentSeq()
-                    val existingExternalByFileId = trackExternalLyricsDao.getAll()
-                        .groupBy { it.fileId }
+                    val (externalLyricsScanStartSeq, existingExternalByFileId) =
+                        externalLyricsSync.readScanSnapshot {
+                            trackExternalLyricsDao.getAll().groupBy { it.fileId }
+                        }
                     val storedSortKeys = StoredSortKeyIndex(trackSortKeyDao.getAll())
                     val audioKeys = rows.mapTo(HashSet()) {
                         mediaStoreScanner.lrcKey(it.relativePath, it.displayName)
@@ -299,13 +301,10 @@ class LibraryScanner @Inject constructor(
                         return@withLock ScanOutcome.REFUSED_PERMANENT
                     }
                     val deletedIds = existingRows.keys.filter { it !in currentIds }
-                    val (latestStoredSortKeys, committedExternalLyricsSeq) =
+                    val latestStoredSortKeys = externalLyricsSync.commitScanWrite(
+                        startSeq = externalLyricsScanStartSeq
+                    ) { mutatedExternalFileIds ->
                         database.withWriteTransaction {
-                            val commitSeq = externalLyricsMutations.currentSeq()
-                            val mutatedExternalFileIds =
-                                externalLyricsMutations.mutatedFileIdsSince(
-                                    externalLyricsScanStartSeq
-                                )
                             val refreshedIndex = StoredSortKeyIndex(trackSortKeyDao.getAll())
                             for (update in pendingUnchangedUpdates) {
                                 val refreshed = refreshUnchangedUpdate(update, refreshedIndex)
@@ -355,9 +354,9 @@ class LibraryScanner @Inject constructor(
                             if (preferencesRepairState.readScanFolders() != whitelist) {
                                 throw ScanFoldersChangedException()
                             }
-                            refreshedIndex to commitSeq
+                            refreshedIndex
                         }
-                    externalLyricsMutations.pruneUpTo(committedExternalLyricsSeq)
+                    }
                     previousStoredTitleKeys = latestStoredSortKeys.titleFingerprints
                     previousStoredTitleSemanticKeys = latestStoredSortKeys.titleSemanticKeys
                     previousStoredArtistKeys = latestStoredSortKeys.artistFingerprints
@@ -862,6 +861,42 @@ class LibraryScanner @Inject constructor(
         SUCCESS,
         REFUSED_PERMANENT,
         FAILED_TRANSIENT
+    }
+}
+
+/**
+ * Coordinates external lyrics index reads/writes between [LibraryScanner] and repository
+ * mutations. Lock ordering invariant: [dbMutex] is always acquired before
+ * `database.withWriteTransaction` and is never held during slow SAF/MediaStore I/O.
+ */
+internal class ExternalLyricsSyncCoordinator(
+    private val tracker: ExternalLyricsMutationTracker = ExternalLyricsMutationTracker()
+) {
+    private val dbMutex = Mutex()
+
+    suspend fun <T> readScanSnapshot(readExisting: suspend () -> T): Pair<Long, T> =
+        dbMutex.withLock {
+            val startSeq = tracker.currentSeq()
+            val existing = readExisting()
+            startSeq to existing
+        }
+
+    suspend fun <T> commitRepositoryMutation(fileId: Long, writeTransaction: suspend () -> T): T =
+        dbMutex.withLock {
+            val result = writeTransaction()
+            tracker.markMutated(fileId)
+            result
+        }
+
+    suspend fun <T> commitScanWrite(
+        startSeq: Long,
+        writeTransaction: suspend (mutatedFileIds: Set<Long>) -> T
+    ): T = dbMutex.withLock {
+        val commitSeq = tracker.currentSeq()
+        val mutatedFileIds = tracker.mutatedFileIdsSince(startSeq)
+        val result = writeTransaction(mutatedFileIds)
+        tracker.pruneUpTo(commitSeq)
+        result
     }
 }
 

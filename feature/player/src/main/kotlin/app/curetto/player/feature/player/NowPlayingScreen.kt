@@ -311,11 +311,11 @@ fun NowPlayingScreen(
                 onSelectMode = viewModel::selectLyricsMode,
                 onAdjustOffset = viewModel::adjustLyricsOffset,
                 onResetOffset = viewModel::resetLyricsOffset,
-                onWriteOffsetToLrc = viewModel::writeOffsetToExternalLrc,
+                onWriteOffsetToLrc = viewModel::submitWriteOffsetToExternalLrc,
                 onReadExternalText = viewModel::readExternalLyricsText,
                 onInspectRawLyrics = viewModel::inspectRawLyricsText,
-                onSaveLyrics = viewModel::saveExternalLyrics,
-                onDeleteExternalLyrics = viewModel::deleteExternalLyrics,
+                onSaveLyrics = viewModel::submitSaveExternalLyrics,
+                onDeleteExternalLyrics = viewModel::submitDeleteExternalLyrics,
                 onPickImportFile = onPickImportFile,
                 onRequestDirectoryWriteAccess = onRequestDirectoryWriteAccess,
                 onExportLyrics = onExportLyrics,
@@ -335,22 +335,14 @@ fun NowPlayingScreen(
             preview = currentImportPreview,
             state = lyricsDialogState.importDialog
                 ?: LyricsImportDialogState(selectedFormat = currentImportPreview.suggestedFormat),
-            onStateChange = { updated ->
-                viewModel.updateLyricsDialogState { it.copy(importDialog = updated) }
-            },
+            onStateChange = viewModel::updateImportDialogState,
             audioFileName = currentLyricsDetail.track.fileName,
             existingExternalNames = existingExternalNames,
             writeAccess = currentLyricsDetail.writeAccess,
-            onSave = viewModel::saveExternalLyrics,
+            onConfirmSave = viewModel::submitImportLyricsSave,
             onExport = onExportLyrics,
             onRequestDirectoryWriteAccess = { onRequestDirectoryWriteAccess(targetDirectory) },
-            onDismiss = onDismissImportPreview,
-            onSaved = { fileName ->
-                onDismissImportPreview()
-                viewModel.emitLyricsMessage(
-                    UiText.StringResource(DesignR.string.lyrics_manager_saved, fileName)
-                )
-            }
+            onDismiss = onDismissImportPreview
         )
     }
     val pickerTargets = artistPickerTargets

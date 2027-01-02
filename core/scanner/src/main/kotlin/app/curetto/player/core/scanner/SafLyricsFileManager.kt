@@ -34,7 +34,13 @@ class SafLyricsFileManager @Inject constructor(
     internal data class SafSaveOutcome(
         val result: LyricsSaveResult,
         val sizeBytes: Long = 0L,
-        val dateModifiedSec: Long = 0L
+        val dateModifiedSec: Long = 0L,
+        val rollbackAction: (suspend () -> Unit)? = null
+    )
+
+    internal data class SafDeleteOutcome(
+        val result: LyricsDeleteResult,
+        val rollbackAction: (suspend () -> Unit)? = null
     )
 
     suspend fun getDirectoryWriteAccess(relativePath: String): LyricsDirectoryWriteAccess =
@@ -172,59 +178,82 @@ class SafLyricsFileManager @Inject constructor(
     }
 
     suspend fun deleteSiblingLyrics(relativePath: String, displayName: String): LyricsDeleteResult =
-        withContext(Dispatchers.IO) {
-            val safTrees = readSafTreeUrisSafely()
-            val best = resolveBestSafTree(relativePath, safTrees)
-                ?: return@withContext LyricsDeleteResult.WritePermissionRequired(
+        deleteSiblingLyricsWithRollback(relativePath, displayName).result
+
+    internal suspend fun deleteSiblingLyricsWithRollback(
+        relativePath: String,
+        displayName: String
+    ): SafDeleteOutcome = withContext(Dispatchers.IO) {
+        val safTrees = readSafTreeUrisSafely()
+        val best = resolveBestSafTree(relativePath, safTrees)
+            ?: return@withContext SafDeleteOutcome(
+                LyricsDeleteResult.WritePermissionRequired(
                     access = LyricsDirectoryWriteAccess.NO_SAF_GRANT,
                     relativePath = relativePath
                 )
-            val (rootPrefix, treeUriString) = best
-            val persisted = context.contentResolver.persistedUriPermissions
-            val access = checkTreeWriteAccess(treeUriString, persisted)
-            if (access != LyricsDirectoryWriteAccess.WRITABLE) {
-                return@withContext LyricsDeleteResult.WritePermissionRequired(
+            )
+        val (rootPrefix, treeUriString) = best
+        val persisted = context.contentResolver.persistedUriPermissions
+        val access = checkTreeWriteAccess(treeUriString, persisted)
+        if (access != LyricsDirectoryWriteAccess.WRITABLE) {
+            return@withContext SafDeleteOutcome(
+                LyricsDeleteResult.WritePermissionRequired(
                     access = access,
                     relativePath = relativePath
                 )
-            }
-            val segments = relativeSubdirectorySegments(rootPrefix, relativePath)
-                ?: return@withContext LyricsDeleteResult.Error(
+            )
+        }
+        val segments = relativeSubdirectorySegments(rootPrefix, relativePath)
+            ?: return@withContext SafDeleteOutcome(
+                LyricsDeleteResult.Error(
                     "Target directory is outside the granted SAF tree"
                 )
-            try {
-                val treeUri = treeUriString.toUri()
-                val parentDocId = navigateToDirectory(treeUri, segments)
-                if (parentDocId == null) {
-                    val message = "Folder not found in granted SAF tree: $relativePath"
-                    return@withContext LyricsDeleteResult.Error(message)
+            )
+        try {
+            val treeUri = treeUriString.toUri()
+            val parentDocId = navigateToDirectory(treeUri, segments)
+            if (parentDocId == null) {
+                val message = "Folder not found in granted SAF tree: $relativePath"
+                return@withContext SafDeleteOutcome(LyricsDeleteResult.Error(message))
+            }
+            val existing = findChildFileIgnoreCase(treeUri, parentDocId, displayName)
+            if (existing == null) {
+                val message = "Lyrics file not found: $displayName"
+                return@withContext SafDeleteOutcome(LyricsDeleteResult.Error(message))
+            }
+            val format = LyricsFileFormat.fromExtension(
+                existing.displayName.substringAfterLast('.', "")
+            ) ?: LyricsFileFormat.LRC
+            deleteDocumentWithBackup(
+                displayName = existing.displayName,
+                relativePath = relativePath,
+                readBackup = { readBackupBytesIfSmall(existing.uri) },
+                deleteDocument = {
+                    DocumentsContract.deleteDocument(context.contentResolver, existing.uri)
+                },
+                buildRestoreAction = { bytes ->
+                    buildRestoreDeletedDocumentAction(
+                        treeUri = treeUri,
+                        parentDocId = parentDocId,
+                        displayName = existing.displayName,
+                        format = format,
+                        bytes = bytes
+                    )
                 }
-                val existing = findChildFileIgnoreCase(treeUri, parentDocId, displayName)
-                if (existing == null) {
-                    val message = "Lyrics file not found: $displayName"
-                    return@withContext LyricsDeleteResult.Error(message)
-                }
-                val deleted = DocumentsContract.deleteDocument(
-                    context.contentResolver,
-                    existing.uri
-                )
-                if (deleted) {
-                    LyricsDeleteResult.Deleted
-                } else {
-                    val message = "Unable to delete lyrics file: $displayName"
-                    LyricsDeleteResult.Error(message)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: SecurityException) {
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: SecurityException) {
+            SafDeleteOutcome(
                 LyricsDeleteResult.WritePermissionRequired(
                     access = LyricsDirectoryWriteAccess.READ_ONLY,
                     relativePath = relativePath
                 )
-            } catch (e: Exception) {
-                LyricsDeleteResult.Error(e.message ?: "Unable to delete lyrics file")
-            }
+            )
+        } catch (e: Exception) {
+            SafDeleteOutcome(LyricsDeleteResult.Error(e.message ?: "Unable to delete lyrics file"))
         }
+    }
 
     suspend fun exportToUri(outputUri: String, content: String): Result<Unit> =
         withContext(Dispatchers.IO) {
@@ -248,42 +277,30 @@ class SafLyricsFileManager @Inject constructor(
         existing: ChildDocEntry,
         payloadBytes: ByteArray,
         relativePath: String
-    ): SafSaveOutcome {
-        val backupBytes = readBackupBytesIfSmall(existing.uri)
-        return try {
+    ): SafSaveOutcome = overwriteDocumentWithBackup(
+        displayName = existing.displayName,
+        uriString = existing.uri.toString(),
+        relativePath = relativePath,
+        payloadSizeBytes = payloadBytes.size.toLong(),
+        readBackup = { readBackupBytesIfSmall(existing.uri) },
+        writePayload = { onOutputOpened ->
             val output = context.contentResolver.openOutputStream(existing.uri, "wt")
                 ?: throw IOException("Unable to open output stream for ${existing.displayName}")
+            onOutputOpened()
             output.use { stream ->
                 stream.write(payloadBytes)
                 stream.flush()
             }
-            val meta = queryDocumentMetadata(existing.uri)
-            SafSaveOutcome(
-                result = LyricsSaveResult.Saved(
-                    fileName = existing.displayName,
-                    uri = existing.uri.toString()
-                ),
-                sizeBytes = meta?.sizeBytes ?: payloadBytes.size.toLong(),
-                dateModifiedSec = meta?.dateModifiedSec ?: nowSeconds()
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: SecurityException) {
-            SafSaveOutcome(
-                LyricsSaveResult.WritePermissionRequired(
-                    access = LyricsDirectoryWriteAccess.READ_ONLY,
-                    relativePath = relativePath
-                )
-            )
-        } catch (e: IOException) {
-            if (backupBytes != null) {
-                tryRestoreBytes(existing.uri, backupBytes)
-            }
-            SafSaveOutcome(LyricsSaveResult.Error(e.message ?: "Failed to write lyrics file"))
-        } catch (e: Exception) {
-            SafSaveOutcome(LyricsSaveResult.Error(e.message ?: "Failed to write lyrics file"))
+        },
+        restoreBackup = { bytes -> tryRestoreBytes(existing.uri, bytes) },
+        queryMetadata = {
+            queryDocumentMetadata(existing.uri)?.let { it.sizeBytes to it.dateModifiedSec }
+        },
+        nowSeconds = ::nowSeconds,
+        buildRestoreAction = { bytes ->
+            { withContext(Dispatchers.IO) { tryRestoreBytes(existing.uri, bytes) } }
         }
-    }
+    )
 
     private fun createAndWriteDocument(
         treeUri: Uri,
@@ -344,7 +361,8 @@ class SafLyricsFileManager @Inject constructor(
                     uri = finalUri.toString()
                 ),
                 sizeBytes = meta?.sizeBytes ?: payloadBytes.size.toLong(),
-                dateModifiedSec = meta?.dateModifiedSec ?: nowSeconds()
+                dateModifiedSec = meta?.dateModifiedSec ?: nowSeconds(),
+                rollbackAction = { withContext(Dispatchers.IO) { bestEffortDelete(finalUri) } }
             )
         } catch (e: CancellationException) {
             bestEffortDelete(finalUri)
@@ -487,6 +505,24 @@ class SafLyricsFileManager @Inject constructor(
         null
     }
 
+    private fun buildRestoreDeletedDocumentAction(
+        treeUri: Uri,
+        parentDocId: String,
+        displayName: String,
+        format: LyricsFileFormat,
+        bytes: ByteArray
+    ): suspend () -> Unit = {
+        withContext(Dispatchers.IO) {
+            createAndWriteDocument(
+                treeUri = treeUri,
+                parentDocId = parentDocId,
+                targetFileName = displayName,
+                format = format,
+                payloadBytes = bytes
+            )
+        }
+    }
+
     private fun readBackupBytesIfSmall(uri: Uri): ByteArray? = try {
         context.contentResolver.openInputStream(uri)?.use { input ->
             ByteStreams.readUpTo(input, MAX_BACKUP_BYTES + 1)
@@ -586,6 +622,94 @@ internal fun relativeSubdirectorySegments(
     val remainder = normalizedTarget.substring(normalizedRoot.length).trim('/')
     if (remainder.isEmpty()) return emptyList()
     return remainder.split('/').filter { it.isNotEmpty() }
+}
+
+internal fun overwriteDocumentWithBackup(
+    displayName: String,
+    uriString: String,
+    relativePath: String,
+    payloadSizeBytes: Long,
+    readBackup: () -> ByteArray?,
+    writePayload: (onOutputOpened: () -> Unit) -> Unit,
+    restoreBackup: (ByteArray) -> Unit,
+    queryMetadata: () -> Pair<Long, Long>?,
+    nowSeconds: () -> Long,
+    buildRestoreAction: (ByteArray) -> (suspend () -> Unit)
+): SafLyricsFileManager.SafSaveOutcome {
+    val backupBytes = readBackup()
+    var outputOpened = false
+    fun restoreIfNeeded() {
+        if (!outputOpened || backupBytes == null) return
+        try {
+            restoreBackup(backupBytes)
+        } catch (_: Exception) {
+            // Best-effort rollback only.
+        }
+    }
+    return try {
+        writePayload { outputOpened = true }
+        val meta = queryMetadata()
+        SafLyricsFileManager.SafSaveOutcome(
+            result = LyricsSaveResult.Saved(
+                fileName = displayName,
+                uri = uriString
+            ),
+            sizeBytes = meta?.first ?: payloadSizeBytes,
+            dateModifiedSec = meta?.second ?: nowSeconds(),
+            rollbackAction = backupBytes?.let(buildRestoreAction)
+        )
+    } catch (e: CancellationException) {
+        restoreIfNeeded()
+        throw e
+    } catch (_: SecurityException) {
+        restoreIfNeeded()
+        SafLyricsFileManager.SafSaveOutcome(
+            LyricsSaveResult.WritePermissionRequired(
+                access = LyricsDirectoryWriteAccess.READ_ONLY,
+                relativePath = relativePath
+            )
+        )
+    } catch (e: Exception) {
+        restoreIfNeeded()
+        SafLyricsFileManager.SafSaveOutcome(
+            LyricsSaveResult.Error(e.message ?: "Failed to write lyrics file")
+        )
+    }
+}
+
+internal fun deleteDocumentWithBackup(
+    displayName: String,
+    relativePath: String,
+    readBackup: () -> ByteArray?,
+    deleteDocument: () -> Boolean,
+    buildRestoreAction: (ByteArray) -> (suspend () -> Unit)
+): SafLyricsFileManager.SafDeleteOutcome {
+    val backupBytes = readBackup()
+    return try {
+        if (deleteDocument()) {
+            SafLyricsFileManager.SafDeleteOutcome(
+                result = LyricsDeleteResult.Deleted,
+                rollbackAction = backupBytes?.let(buildRestoreAction)
+            )
+        } else {
+            SafLyricsFileManager.SafDeleteOutcome(
+                LyricsDeleteResult.Error("Unable to delete lyrics file: $displayName")
+            )
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: SecurityException) {
+        SafLyricsFileManager.SafDeleteOutcome(
+            LyricsDeleteResult.WritePermissionRequired(
+                access = LyricsDirectoryWriteAccess.READ_ONLY,
+                relativePath = relativePath
+            )
+        )
+    } catch (e: Exception) {
+        SafLyricsFileManager.SafDeleteOutcome(
+            LyricsDeleteResult.Error(e.message ?: "Unable to delete lyrics file")
+        )
+    }
 }
 
 internal fun mimeTypeForLyricsCreate(format: LyricsFileFormat): String = when (format) {
