@@ -34,7 +34,17 @@ import app.curetto.player.core.designsystem.theme.CurettoTheme
 import app.curetto.player.core.model.AppThemeMode
 import app.curetto.player.feature.library.LibraryViewModel
 import app.curetto.player.feature.player.NowPlayingScreen
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+
+internal sealed interface LibraryNavigationTarget {
+    data class Album(val albumKey: String) : LibraryNavigationTarget
+    data class Artist(val artistName: String, val albumArtistOnly: Boolean) :
+        LibraryNavigationTarget
+}
+
+internal data class OpenLibraryDetailEvent(val token: Long, val target: LibraryNavigationTarget)
 
 /**
  * App root: a Navigation 3 [NavDisplay] that owns the shell and the Now Playing sheet.
@@ -98,6 +108,22 @@ fun CurettoNavRoot(
             isNowPlayingLyricsExpanded = false
             if (rootBackStack.lastOrNull() is NowPlayingKey) rootBackStack.removeLastOrNull()
         }
+        val openLibraryDetailEvents = remember { MutableStateFlow<OpenLibraryDetailEvent?>(null) }
+        val libraryNavToken = remember { AtomicLong(0L) }
+        val consumeLibraryDetailEvent: (Long) -> Unit = remember(openLibraryDetailEvents) {
+            { token ->
+                if (openLibraryDetailEvents.value?.token == token) {
+                    openLibraryDetailEvents.value = null
+                }
+            }
+        }
+        val openLibraryDetailFromPlayer: (LibraryNavigationTarget) -> Unit = { target ->
+            closeNowPlaying()
+            openLibraryDetailEvents.value = OpenLibraryDetailEvent(
+                token = libraryNavToken.incrementAndGet(),
+                target = target
+            )
+        }
         val handleNowPlayingBack: () -> Unit = {
             if (isNowPlayingLyricsExpanded) {
                 predictiveBackProgress.floatValue = 0f
@@ -116,6 +142,8 @@ fun CurettoNavRoot(
                         rootBackStack = rootBackStack,
                         openNowPlayingEvents = openNowPlayingEvents,
                         openAddonEvents = openAddonEvents,
+                        openLibraryDetailEvents = openLibraryDetailEvents,
+                        onConsumeLibraryDetailEvent = consumeLibraryDetailEvent,
                         onOpenNowPlaying = openNowPlaying,
                         onCloseNowPlaying = closeNowPlaying
                     )
@@ -125,7 +153,18 @@ fun CurettoNavRoot(
                         onCollapse = closeNowPlaying,
                         isPresented = rootBackStack.lastOrNull() is NowPlayingKey,
                         isLyricsExpanded = isNowPlayingLyricsExpanded,
-                        onLyricsExpandedChange = setNowPlayingLyricsExpanded
+                        onLyricsExpandedChange = setNowPlayingLyricsExpanded,
+                        onOpenAlbum = { albumKey ->
+                            openLibraryDetailFromPlayer(LibraryNavigationTarget.Album(albumKey))
+                        },
+                        onOpenArtist = { artistName, albumArtistOnly ->
+                            openLibraryDetailFromPlayer(
+                                LibraryNavigationTarget.Artist(
+                                    artistName = artistName,
+                                    albumArtistOnly = albumArtistOnly
+                                )
+                            )
+                        }
                     )
                 }
             }

@@ -79,6 +79,8 @@ import app.curetto.player.core.model.ScanProgress
 import app.curetto.player.core.model.TrackSummary
 import app.curetto.player.feature.library.components.AddToPlaylistDialog
 import app.curetto.player.feature.library.components.CreatePlaylistDialog
+import app.curetto.player.feature.library.components.TrackInspectorHost
+import app.curetto.player.feature.library.components.rememberTrackInspectorState
 import kotlin.math.roundToInt
 
 /**
@@ -136,6 +138,7 @@ fun LibraryScreen(
     val context = LocalContext.current
     val layoutDirection = LocalLayoutDirection.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val trackInspector = rememberTrackInspectorState(onOpenArtist = onOpenArtist)
     val tabStateHolder = rememberSaveableStateHolder()
     val tabScrollable = remember { mutableStateMapOf<LibraryTab, Boolean>() }
 
@@ -328,6 +331,10 @@ fun LibraryScreen(
                                             addToPlaylistTargetFileId = track.fileId
                                             addToPlaylistTarget = track
                                         },
+                                        onViewArtist = trackInspector::openArtist,
+                                        onViewAlbum = onOpenAlbum,
+                                        onManageLyrics = trackInspector::openLyricsManager,
+                                        onOpenTrackDetail = trackInspector::openTrackDetail,
                                         onScrollableChange = { canScroll ->
                                             tabScrollable[LibraryTab.SONGS] = canScroll
                                         },
@@ -434,6 +441,15 @@ fun LibraryScreen(
                                         onLoadGenreTracksFailed =
                                         viewModel::onGenreTracksLoadFailed,
                                         onPlayTracks = viewModel::playTracks,
+                                        onEnqueueNext = viewModel::enqueueNext,
+                                        onAddToPlaylist = { track ->
+                                            addToPlaylistTargetFileId = track.fileId
+                                            addToPlaylistTarget = track
+                                        },
+                                        onViewArtist = trackInspector::openArtist,
+                                        onViewAlbum = onOpenAlbum,
+                                        onManageLyrics = trackInspector::openLyricsManager,
+                                        onOpenTrackDetail = trackInspector::openTrackDetail,
                                         onScrollableChange = { canScroll ->
                                             tabScrollable[LibraryTab.GENRES] = canScroll
                                         },
@@ -482,6 +498,11 @@ fun LibraryScreen(
             }
         )
     }
+
+    TrackInspectorHost(
+        state = trackInspector,
+        snackbarHostState = snackbarHostState
+    )
 }
 
 @Composable

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -66,6 +67,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.component.CurettoSnackbarHost
+import app.curetto.player.core.designsystem.component.TrackArtistTargets
 import app.curetto.player.core.designsystem.format.formatArtistsLocalized
 import app.curetto.player.core.designsystem.format.formatDurationMs
 import app.curetto.player.core.designsystem.image.CurettoArtwork
@@ -76,8 +78,12 @@ import app.curetto.player.core.model.LibraryRepository
 import app.curetto.player.core.model.PlayerGateway
 import app.curetto.player.core.model.PlaylistEntry
 import app.curetto.player.core.model.PlaylistSummary
+import app.curetto.player.core.model.TrackSummary
 import app.curetto.player.feature.library.components.DraggableFastScrollbar
 import app.curetto.player.feature.library.components.FAST_SCROLLBAR_TOUCH_GUTTER
+import app.curetto.player.feature.library.components.TrackInspectionMenuItems
+import app.curetto.player.feature.library.components.TrackInspectorHost
+import app.curetto.player.feature.library.components.rememberTrackInspectorState
 import app.curetto.player.feature.library.navigation.PlaylistDetailKey
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
@@ -215,7 +221,9 @@ class PlaylistDetailViewModel @AssistedInject constructor(
 fun PlaylistDetailScreen(
     key: PlaylistDetailKey,
     modifier: Modifier = Modifier,
-    onBack: () -> Unit = {}
+    onBack: () -> Unit = {},
+    onOpenAlbum: (String) -> Unit = {},
+    onOpenArtist: (artistName: String, albumArtistOnly: Boolean) -> Unit = { _, _ -> }
 ) {
     val viewModel: PlaylistDetailViewModel =
         hiltViewModel<PlaylistDetailViewModel, PlaylistDetailViewModel.Factory>(
@@ -228,6 +236,7 @@ fun PlaylistDetailScreen(
     val title = playlist?.name ?: stringResource(R.string.playlist_default_name)
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val trackInspector = rememberTrackInspectorState(onOpenArtist = onOpenArtist)
     var menuExpanded by remember { mutableStateOf(false) }
     var showRenameDialog by rememberSaveable { mutableStateOf(false) }
     var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
@@ -387,7 +396,11 @@ fun PlaylistDetailScreen(
                             onPlay = { viewModel.playEntry(entries, index) },
                             onMoveUp = { viewModel.moveEntry(entries, index, up = true) },
                             onMoveDown = { viewModel.moveEntry(entries, index, up = false) },
-                            onRemove = { viewModel.removeEntry(entry, entries) }
+                            onRemove = { viewModel.removeEntry(entry, entries) },
+                            onViewArtist = trackInspector::openArtist,
+                            onViewAlbum = onOpenAlbum,
+                            onManageLyrics = trackInspector::openLyricsManager,
+                            onOpenTrackDetail = trackInspector::openTrackDetail
                         )
                     }
                 }
@@ -445,6 +458,11 @@ fun PlaylistDetailScreen(
             }
         )
     }
+
+    TrackInspectorHost(
+        state = trackInspector,
+        snackbarHostState = snackbarHostState
+    )
 }
 
 private data class PlaylistDetailHeader(
@@ -469,7 +487,11 @@ private fun PlaylistEntryRow(
     onPlay: () -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    onViewArtist: (TrackArtistTargets) -> Unit,
+    onViewAlbum: (String) -> Unit,
+    onManageLyrics: (TrackSummary) -> Unit,
+    onOpenTrackDetail: (TrackSummary) -> Unit
 ) {
     val track = entry.resolvedTrack
     val playable = track != null
@@ -553,7 +575,11 @@ private fun PlaylistEntryRow(
                     contentDescription = stringResource(R.string.playlist_entry_actions)
                 )
             }
-            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                modifier = Modifier.widthIn(max = 280.dp)
+            ) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.playlist_move_up)) },
                     onClick = {
@@ -596,6 +622,16 @@ private fun PlaylistEntryRow(
                         )
                     }
                 )
+                if (track != null) {
+                    TrackInspectionMenuItems(
+                        track = track,
+                        onDismissMenu = { menuExpanded = false },
+                        onViewArtist = onViewArtist,
+                        onViewAlbum = { onViewAlbum(track.albumKey) },
+                        onManageLyrics = { onManageLyrics(track) },
+                        onOpenTrackDetail = { onOpenTrackDetail(track) }
+                    )
+                }
             }
         }
     }

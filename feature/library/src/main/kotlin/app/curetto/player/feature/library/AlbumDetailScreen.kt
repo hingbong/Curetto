@@ -70,8 +70,10 @@ import app.curetto.player.core.model.TrackSummary
 import app.curetto.player.feature.library.components.AddToPlaylistDialog
 import app.curetto.player.feature.library.components.DraggableFastScrollbar
 import app.curetto.player.feature.library.components.FAST_SCROLLBAR_TOUCH_GUTTER
+import app.curetto.player.feature.library.components.TrackInspectorHost
 import app.curetto.player.feature.library.components.TrackOverflowMenu
 import app.curetto.player.feature.library.components.TrackRow
+import app.curetto.player.feature.library.components.rememberTrackInspectorState
 import app.curetto.player.feature.library.navigation.AlbumDetailKey
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
@@ -174,7 +176,7 @@ fun AlbumDetailScreen(
     key: AlbumDetailKey,
     modifier: Modifier = Modifier,
     onBack: () -> Unit = {},
-    onOpenArtist: (String) -> Unit = {}
+    onOpenArtist: (artistName: String, albumArtistOnly: Boolean) -> Unit = { _, _ -> }
 ) {
     val viewModel: AlbumDetailViewModel =
         hiltViewModel<AlbumDetailViewModel, AlbumDetailViewModel.Factory>(
@@ -183,6 +185,7 @@ fun AlbumDetailScreen(
     val tracks = viewModel.tracks.collectAsStateWithLifecycle().value
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+    val trackInspector = rememberTrackInspectorState(onOpenArtist = onOpenArtist)
     var addToPlaylistTargetFileId by rememberSaveable { mutableStateOf<Long?>(null) }
     val addToPlaylistTarget = remember(addToPlaylistTargetFileId, tracks) {
         addToPlaylistTargetFileId?.let { id -> tracks.firstOrNull { it.fileId == id } }
@@ -293,7 +296,7 @@ fun AlbumDetailScreen(
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier
                                         .padding(top = 4.dp)
-                                        .clickable { onOpenArtist(header.artists.first()) }
+                                        .clickable { onOpenArtist(header.artists.first(), false) }
                                 )
                             }
                             Text(
@@ -353,8 +356,12 @@ fun AlbumDetailScreen(
                             onClick = { viewModel.playAt(tracks, index) },
                             trailing = {
                                 TrackOverflowMenu(
+                                    track = track,
                                     onEnqueueNext = { viewModel.enqueueNext(track) },
-                                    onAddToPlaylist = { addToPlaylistTargetFileId = track.fileId }
+                                    onAddToPlaylist = { addToPlaylistTargetFileId = track.fileId },
+                                    onViewArtist = trackInspector::openArtist,
+                                    onManageLyrics = { trackInspector.openLyricsManager(track) },
+                                    onOpenTrackDetail = { trackInspector.openTrackDetail(track) }
                                 )
                             }
                         )
@@ -397,6 +404,11 @@ fun AlbumDetailScreen(
             }
         )
     }
+
+    TrackInspectorHost(
+        state = trackInspector,
+        snackbarHostState = snackbarHostState
+    )
 }
 
 private data class AlbumDetailHeader(

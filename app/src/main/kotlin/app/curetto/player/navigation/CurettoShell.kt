@@ -107,6 +107,8 @@ internal fun CurettoShell(
     rootBackStack: NavBackStack<NavKey>,
     openNowPlayingEvents: StateFlow<Long>,
     openAddonEvents: StateFlow<OpenAddonEvent?>,
+    openLibraryDetailEvents: StateFlow<OpenLibraryDetailEvent?>,
+    onConsumeLibraryDetailEvent: (Long) -> Unit,
     onOpenNowPlaying: () -> Unit,
     onCloseNowPlaying: () -> Unit
 ) {
@@ -114,6 +116,7 @@ internal fun CurettoShell(
     val isPlaying by rootViewModel.isPlaying.collectAsStateWithLifecycle()
     val openNowPlayingSignal by openNowPlayingEvents.collectAsStateWithLifecycle()
     val openAddonSignal by openAddonEvents.collectAsStateWithLifecycle()
+    val openLibraryDetailSignal by openLibraryDetailEvents.collectAsStateWithLifecycle()
 
     val windowAdaptiveInfo = currentWindowAdaptiveInfoV2()
     val isCompactHeight = !windowAdaptiveInfo.windowSizeClass.isHeightAtLeastBreakpoint(
@@ -154,6 +157,7 @@ internal fun CurettoShell(
     val isNowPlayingOpen = rootBackStack.lastOrNull() is NowPlayingKey
     var handledOpenNowPlayingSignal by rememberSaveable { mutableLongStateOf(0L) }
     var handledOpenAddonToken by rememberSaveable { mutableLongStateOf(0L) }
+    var handledOpenLibraryDetailToken by remember { mutableLongStateOf(0L) }
     var notificationPrompted by rememberSaveable { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -207,6 +211,23 @@ internal fun CurettoShell(
         }
         activeDestination = RootDestination.SETTINGS
         settingsBackStack.openAddonDetail(signal.packageName, signal.addonId)
+    }
+
+    LaunchedEffect(openLibraryDetailSignal) {
+        val signal = openLibraryDetailSignal ?: return@LaunchedEffect
+        if (signal.token <= handledOpenLibraryDetailToken) return@LaunchedEffect
+        handledOpenLibraryDetailToken = signal.token
+        onConsumeLibraryDetailEvent(signal.token)
+        onCloseNowPlaying()
+        activeDestination = RootDestination.LIBRARY
+        val detailKey: NavKey = when (val target = signal.target) {
+            is LibraryNavigationTarget.Album -> AlbumDetailKey(target.albumKey)
+            is LibraryNavigationTarget.Artist -> ArtistDetailKey(
+                artistName = target.artistName,
+                albumArtistOnly = target.albumArtistOnly
+            )
+        }
+        libraryBackStack.openDetail(detailKey)
     }
 
     Box(
@@ -366,8 +387,13 @@ internal fun CurettoShell(
                                     AlbumDetailScreen(
                                         key = key,
                                         onBack = { libraryBackStack.removeLastOrNull() },
-                                        onOpenArtist = {
-                                            libraryBackStack.openDetail(ArtistDetailKey(it))
+                                        onOpenArtist = { artistName, albumArtistOnly ->
+                                            libraryBackStack.openDetail(
+                                                ArtistDetailKey(
+                                                    artistName = artistName,
+                                                    albumArtistOnly = albumArtistOnly
+                                                )
+                                            )
                                         }
                                     )
                                 }
@@ -377,7 +403,18 @@ internal fun CurettoShell(
                             ) { key ->
                                 ArtistDetailScreen(
                                     key = key,
-                                    onBack = { libraryBackStack.removeLastOrNull() }
+                                    onBack = { libraryBackStack.removeLastOrNull() },
+                                    onOpenAlbum = { albumKey ->
+                                        libraryBackStack.openDetail(AlbumDetailKey(albumKey))
+                                    },
+                                    onOpenArtist = { artistName, albumArtistOnly ->
+                                        libraryBackStack.openDetail(
+                                            ArtistDetailKey(
+                                                artistName = artistName,
+                                                albumArtistOnly = albumArtistOnly
+                                            )
+                                        )
+                                    }
                                 )
                             }
                             entry<FolderDetailKey>(
@@ -385,7 +422,18 @@ internal fun CurettoShell(
                             ) { key ->
                                 FolderDetailScreen(
                                     key = key,
-                                    onBack = { libraryBackStack.removeLastOrNull() }
+                                    onBack = { libraryBackStack.removeLastOrNull() },
+                                    onOpenAlbum = { albumKey ->
+                                        libraryBackStack.openDetail(AlbumDetailKey(albumKey))
+                                    },
+                                    onOpenArtist = { artistName, albumArtistOnly ->
+                                        libraryBackStack.openDetail(
+                                            ArtistDetailKey(
+                                                artistName = artistName,
+                                                albumArtistOnly = albumArtistOnly
+                                            )
+                                        )
+                                    }
                                 )
                             }
                             entry<PlaylistDetailKey>(
@@ -393,7 +441,18 @@ internal fun CurettoShell(
                             ) { key ->
                                 PlaylistDetailScreen(
                                     key = key,
-                                    onBack = { libraryBackStack.removeLastOrNull() }
+                                    onBack = { libraryBackStack.removeLastOrNull() },
+                                    onOpenAlbum = { albumKey ->
+                                        libraryBackStack.openDetail(AlbumDetailKey(albumKey))
+                                    },
+                                    onOpenArtist = { artistName, albumArtistOnly ->
+                                        libraryBackStack.openDetail(
+                                            ArtistDetailKey(
+                                                artistName = artistName,
+                                                albumArtistOnly = albumArtistOnly
+                                            )
+                                        )
+                                    }
                                 )
                             }
                             entry<FilterAuditKey> {
@@ -536,6 +595,7 @@ private val ROOT_CONTENT_KEYS: Set<Any> = setOf(
 )
 
 private fun NavBackStack<NavKey>.openDetail(key: NavKey) {
+    if (lastOrNull() == key) return
     while (lastOrNull()?.isDetailKey() == true) {
         removeAt(lastIndex)
     }

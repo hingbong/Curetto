@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -47,7 +48,11 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.window.core.layout.WindowSizeClass
+import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.component.CurettoSnackbarHost
+import app.curetto.player.core.designsystem.component.TrackArtistPickerDialog
+import app.curetto.player.core.designsystem.component.TrackArtistTargets
+import app.curetto.player.core.designsystem.component.TrackDetailBottomSheet
 import app.curetto.player.core.designsystem.component.lyrics.LyricsImportConfirmDialog
 import app.curetto.player.core.designsystem.component.lyrics.TrackLyricsManagerSheet
 import app.curetto.player.core.designsystem.image.CurettoArtwork
@@ -88,7 +93,9 @@ fun NowPlayingScreen(
     modifier: Modifier = Modifier,
     isPresented: Boolean = true,
     isLyricsExpanded: Boolean? = null,
-    onLyricsExpandedChange: ((Boolean) -> Unit)? = null
+    onLyricsExpandedChange: ((Boolean) -> Unit)? = null,
+    onOpenAlbum: (String) -> Unit = {},
+    onOpenArtist: (artistName: String, albumArtistOnly: Boolean) -> Unit = { _, _ -> }
 ) {
     val viewModel: NowPlayingViewModel = hiltViewModel()
     val context = LocalContext.current
@@ -100,6 +107,9 @@ fun NowPlayingScreen(
     val lyricsDetail by viewModel.lyricsDetail.collectAsStateWithLifecycle()
     val pendingImportPreview by viewModel.pendingImportPreview.collectAsStateWithLifecycle()
     var pendingExport by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var artistPickerTargets by remember { mutableStateOf<TrackArtistTargets?>(null) }
+    val currentOnOpenArtist by rememberUpdatedState(onOpenArtist)
+    val currentOnOpenAlbum by rememberUpdatedState(onOpenAlbum)
 
     val importLyricsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -117,12 +127,12 @@ fun NowPlayingScreen(
             when {
                 !outcome.readGranted -> {
                     viewModel.emitLyricsMessage(
-                        UiText.StringResource(R.string.lyrics_saf_grant_failed)
+                        UiText.StringResource(DesignR.string.lyrics_saf_grant_failed)
                     )
                 }
                 relativePath == null -> {
                     viewModel.emitLyricsMessage(
-                        UiText.StringResource(R.string.lyrics_saf_unrecognized_dir)
+                        UiText.StringResource(DesignR.string.lyrics_saf_unrecognized_dir)
                     )
                 }
                 else -> {
@@ -167,7 +177,7 @@ fun NowPlayingScreen(
                 importLyricsLauncher.launch(IMPORT_LYRICS_MIME_TYPES)
             } catch (_: ActivityNotFoundException) {
                 viewModel.emitLyricsMessage(
-                    UiText.StringResource(R.string.lyrics_picker_unavailable)
+                    UiText.StringResource(DesignR.string.lyrics_picker_unavailable)
                 )
             }
         }
@@ -179,7 +189,7 @@ fun NowPlayingScreen(
                     directoryGrantLauncher.launch(buildInitialDocumentTreeUri(relativePath))
                 } catch (_: ActivityNotFoundException) {
                     viewModel.emitLyricsMessage(
-                        UiText.StringResource(R.string.lyrics_picker_unavailable)
+                        UiText.StringResource(DesignR.string.lyrics_picker_unavailable)
                     )
                 }
             }
@@ -192,9 +202,23 @@ fun NowPlayingScreen(
             } catch (_: ActivityNotFoundException) {
                 pendingExport = null
                 viewModel.emitLyricsMessage(
-                    UiText.StringResource(R.string.lyrics_picker_unavailable)
+                    UiText.StringResource(DesignR.string.lyrics_picker_unavailable)
                 )
             }
+        }
+    }
+    val onViewArtist: (TrackArtistTargets) -> Unit = remember {
+        { targets ->
+            when {
+                targets.names.size == 1 ->
+                    currentOnOpenArtist(targets.names.first(), targets.albumArtistOnly)
+                targets.names.size > 1 -> artistPickerTargets = targets
+            }
+        }
+    }
+    val onViewAlbum: (String) -> Unit = remember {
+        { albumKey ->
+            if (albumKey.isNotBlank()) currentOnOpenAlbum(albumKey)
         }
     }
     val onTogglePlayPause: () -> Unit = remember(viewModel) { viewModel::togglePlayPause }
@@ -212,11 +236,12 @@ fun NowPlayingScreen(
     val onSleepAfterCurrentTrack: () -> Unit =
         remember(viewModel) { viewModel::setSleepAfterCurrentTrack }
     val onCancelSleepTimer: () -> Unit = remember(viewModel) { viewModel::cancelSleepTimer }
-    LaunchedEffect(isPresented) {
+    LaunchedEffect(isPresented, state.currentTrack?.fileId) {
         if (!isPresented) {
             viewModel.dismissTrackDetail()
             viewModel.dismissLyricsManager()
         }
+        artistPickerTargets = null
     }
     Box(modifier = modifier.fillMaxSize()) {
         NowPlayingContent(
@@ -228,6 +253,8 @@ fun NowPlayingScreen(
             onCollapse = onCollapse,
             onOpenTrackDetail = onOpenTrackDetail,
             onOpenLyricsManager = onOpenLyricsManager,
+            onViewArtist = onViewArtist,
+            onViewAlbum = onViewAlbum,
             onTogglePlayPause = onTogglePlayPause,
             onSeek = onSeek,
             onSkipNext = onSkipNext,
@@ -296,9 +323,20 @@ fun NowPlayingScreen(
             onSaved = { fileName ->
                 onDismissImportPreview()
                 viewModel.emitLyricsMessage(
-                    UiText.StringResource(R.string.lyrics_saved, fileName)
+                    UiText.StringResource(DesignR.string.lyrics_manager_saved, fileName)
                 )
             }
+        )
+    }
+    val pickerTargets = artistPickerTargets
+    if (pickerTargets != null) {
+        TrackArtistPickerDialog(
+            artists = pickerTargets.names,
+            onSelectArtist = { artistName ->
+                artistPickerTargets = null
+                onOpenArtist(artistName, pickerTargets.albumArtistOnly)
+            },
+            onDismiss = { artistPickerTargets = null }
         )
     }
 }
@@ -313,6 +351,8 @@ private fun NowPlayingContent(
     onCollapse: () -> Unit,
     onOpenTrackDetail: () -> Unit,
     onOpenLyricsManager: () -> Unit,
+    onViewArtist: (TrackArtistTargets) -> Unit,
+    onViewAlbum: (String) -> Unit,
     onTogglePlayPause: () -> Unit,
     onSeek: (Long) -> Unit,
     onSkipNext: () -> Unit,
@@ -544,9 +584,13 @@ private fun NowPlayingContent(
                             sleepTimer = state.sleepTimer,
                             compact = isCompactLandscape,
                             collapseDrag = collapseDrag,
+                            isPresented = isPresented,
                             onCollapse = onCollapse,
                             onExpandLyrics = onExpandLyrics,
                             onOpenTrackDetail = onOpenTrackDetail,
+                            onViewArtist = onViewArtist,
+                            onViewAlbum = onViewAlbum,
+                            onOpenLyricsManager = onOpenLyricsManager,
                             onTogglePlayPause = onTogglePlayPause,
                             onDragUpdate = onDragUpdate,
                             onSeekToFraction = onSeekToFraction,
@@ -578,11 +622,15 @@ private fun NowPlayingContent(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             NowPlayingTopBar(
-                                hasTrack = track != null,
+                                track = track,
                                 modifier = collapseDrag.topBarModifier,
+                                isPresented = isPresented,
                                 onCollapse = onCollapse,
                                 onExpandLyrics = onExpandLyrics,
-                                onOpenTrackDetail = onOpenTrackDetail
+                                onOpenTrackDetail = onOpenTrackDetail,
+                                onViewArtist = onViewArtist,
+                                onViewAlbum = onViewAlbum,
+                                onOpenLyricsManager = onOpenLyricsManager
                             )
 
                             if (track == null) {
@@ -655,6 +703,7 @@ private fun NowPlayingContent(
                                 queueSize = state.queue.size,
                                 sleepTimer = state.sleepTimer,
                                 onOpenTrackDetail = onOpenTrackDetail,
+                                onViewArtist = onViewArtist,
                                 onExpandLyrics = onExpandLyrics,
                                 onDragUpdate = onDragUpdate,
                                 onSeekToFraction = onSeekToFraction,

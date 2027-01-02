@@ -2,6 +2,7 @@ package app.curetto.player.feature.player
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.text.UiText
 import app.curetto.player.core.model.AudioOutputInfo
 import app.curetto.player.core.model.ImportedLyricsPreview
@@ -178,7 +179,10 @@ class NowPlayingViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 emitLyricsMessage(
-                    UiText.StringResource(R.string.lyrics_operation_failed, e.message.orEmpty())
+                    UiText.StringResource(
+                        DesignR.string.lyrics_operation_failed,
+                        e.message.orEmpty()
+                    )
                 )
             }
         }
@@ -194,7 +198,10 @@ class NowPlayingViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 emitLyricsMessage(
-                    UiText.StringResource(R.string.lyrics_operation_failed, e.message.orEmpty())
+                    UiText.StringResource(
+                        DesignR.string.lyrics_operation_failed,
+                        e.message.orEmpty()
+                    )
                 )
             }
         }
@@ -214,23 +221,31 @@ class NowPlayingViewModel @Inject constructor(
                     is LyricsSaveResult.Saved -> {
                         refreshTrackDetailIfOpen(fileId)
                         emitLyricsMessage(
-                            UiText.StringResource(R.string.lyrics_offset_written, result.fileName)
+                            UiText.StringResource(
+                                DesignR.string.lyrics_offset_written,
+                                result.fileName
+                            )
                         )
                     }
                     is LyricsSaveResult.WritePermissionRequired -> {
-                        emitLyricsMessage(UiText.StringResource(R.string.lyrics_saf_grant_failed))
+                        emitLyricsMessage(
+                            UiText.StringResource(DesignR.string.lyrics_saf_grant_failed)
+                        )
                     }
                     is LyricsSaveResult.Conflict -> {
                         emitLyricsMessage(
                             UiText.StringResource(
-                                R.string.lyrics_operation_failed,
+                                DesignR.string.lyrics_operation_failed,
                                 result.existingFileName
                             )
                         )
                     }
                     is LyricsSaveResult.Error -> {
                         emitLyricsMessage(
-                            UiText.StringResource(R.string.lyrics_operation_failed, result.message)
+                            UiText.StringResource(
+                                DesignR.string.lyrics_operation_failed,
+                                result.message
+                            )
                         )
                     }
                 }
@@ -238,7 +253,10 @@ class NowPlayingViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 emitLyricsMessage(
-                    UiText.StringResource(R.string.lyrics_operation_failed, e.message.orEmpty())
+                    UiText.StringResource(
+                        DesignR.string.lyrics_operation_failed,
+                        e.message.orEmpty()
+                    )
                 )
             }
         }
@@ -305,12 +323,14 @@ class NowPlayingViewModel @Inject constructor(
                         _pendingImportPreview.value = preview
                     }
                     .onFailure {
-                        emitLyricsMessage(UiText.StringResource(R.string.lyrics_import_read_failed))
+                        emitLyricsMessage(
+                            UiText.StringResource(DesignR.string.lyrics_import_read_failed)
+                        )
                     }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                emitLyricsMessage(UiText.StringResource(R.string.lyrics_import_read_failed))
+                emitLyricsMessage(UiText.StringResource(DesignR.string.lyrics_import_read_failed))
             }
         }
     }
@@ -324,15 +344,17 @@ class NowPlayingViewModel @Inject constructor(
             try {
                 lyricsRepository.exportLyricsToUri(outputUri, content)
                     .onSuccess {
-                        emitLyricsMessage(UiText.StringResource(R.string.lyrics_exported))
+                        emitLyricsMessage(UiText.StringResource(DesignR.string.lyrics_exported))
                     }
                     .onFailure {
-                        emitLyricsMessage(UiText.StringResource(R.string.lyrics_export_failed))
+                        emitLyricsMessage(
+                            UiText.StringResource(DesignR.string.lyrics_export_failed)
+                        )
                     }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                emitLyricsMessage(UiText.StringResource(R.string.lyrics_export_failed))
+                emitLyricsMessage(UiText.StringResource(DesignR.string.lyrics_export_failed))
             }
         }
     }
@@ -356,15 +378,15 @@ class NowPlayingViewModel @Inject constructor(
                 lyricsRepository.notifySafPermissionsChanged()
                 playbackState.value.currentTrack?.fileId?.let(::refreshTrackDetailIfOpen)
                 val messageRes = if (writeGranted) {
-                    R.string.lyrics_saf_write_granted
+                    DesignR.string.lyrics_saf_write_granted
                 } else {
-                    R.string.lyrics_saf_read_only_granted
+                    DesignR.string.lyrics_saf_read_only_granted
                 }
                 emitLyricsMessage(UiText.StringResource(messageRes, targetPath))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                emitLyricsMessage(UiText.StringResource(R.string.lyrics_saf_grant_failed))
+                emitLyricsMessage(UiText.StringResource(DesignR.string.lyrics_saf_grant_failed))
             }
         }
     }

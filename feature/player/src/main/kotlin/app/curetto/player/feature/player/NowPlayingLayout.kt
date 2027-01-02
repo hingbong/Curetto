@@ -25,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,8 +41,10 @@ import androidx.compose.ui.unit.dp
 import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.component.HiResBadge
 import app.curetto.player.core.designsystem.component.MarqueeText
+import app.curetto.player.core.designsystem.component.TrackArtistTargets
 import app.curetto.player.core.designsystem.component.TwoLineLyricsView
 import app.curetto.player.core.designsystem.component.fixedLineHeightSlot
+import app.curetto.player.core.designsystem.component.resolveTrackArtistTargets
 import app.curetto.player.core.designsystem.format.formatArtistsLocalized
 import app.curetto.player.core.designsystem.format.formatAudioSpec
 import app.curetto.player.core.designsystem.format.formatDurationMs
@@ -138,9 +141,13 @@ internal fun ExpandedNowPlayingLayout(
     sleepTimer: SleepTimerState,
     compact: Boolean,
     collapseDrag: CollapseDragState,
+    isPresented: Boolean,
     onCollapse: () -> Unit,
     onExpandLyrics: () -> Unit,
     onOpenTrackDetail: () -> Unit,
+    onViewArtist: (TrackArtistTargets) -> Unit,
+    onViewAlbum: (String) -> Unit,
+    onOpenLyricsManager: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onDragUpdate: (Float?) -> Unit,
     onSeekToFraction: (Float) -> Unit,
@@ -157,11 +164,15 @@ internal fun ExpandedNowPlayingLayout(
             .padding(horizontal = 24.dp)
     ) {
         NowPlayingTopBar(
-            hasTrack = true,
+            track = track,
             modifier = collapseDrag.topBarModifier,
+            isPresented = isPresented,
             onCollapse = onCollapse,
             onExpandLyrics = onExpandLyrics,
             onOpenTrackDetail = onOpenTrackDetail,
+            onViewArtist = onViewArtist,
+            onViewAlbum = onViewAlbum,
+            onOpenLyricsManager = onOpenLyricsManager,
             showSecondaryActions = compact,
             queueCount = queueSize,
             sleepTimer = sleepTimer,
@@ -219,6 +230,7 @@ internal fun ExpandedNowPlayingLayout(
                     queueSize = queueSize,
                     sleepTimer = sleepTimer,
                     onOpenTrackDetail = onOpenTrackDetail,
+                    onViewArtist = onViewArtist,
                     onExpandLyrics = onExpandLyrics,
                     onDragUpdate = onDragUpdate,
                     onSeekToFraction = onSeekToFraction,
@@ -251,6 +263,7 @@ internal fun TrackMetadataAndControls(
     queueSize: Int,
     sleepTimer: SleepTimerState,
     onOpenTrackDetail: () -> Unit,
+    onViewArtist: (TrackArtistTargets) -> Unit,
     onExpandLyrics: () -> Unit,
     onDragUpdate: (Float?) -> Unit,
     onSeekToFraction: (Float) -> Unit,
@@ -275,16 +288,43 @@ internal fun TrackMetadataAndControls(
             typography.headlineSmall
         }
     )
-    MarqueeText(
-        text = formatArtistsLocalized(track),
-        style = if (compact) {
-            typography.bodyMedium
-        } else {
-            typography.titleMedium
-        },
-        color = scheme.primary,
-        modifier = Modifier.padding(top = if (compact) 2.dp else 4.dp)
-    )
+    val artistTargets = remember(track.artists, track.albumArtists) {
+        resolveTrackArtistTargets(track)
+    }
+    val canOpenArtist = artistTargets.names.isNotEmpty()
+    val openArtistLabel = if (artistTargets.names.size == 1) {
+        stringResource(DesignR.string.track_view_artist_named, artistTargets.names.first())
+    } else {
+        stringResource(DesignR.string.track_view_artist)
+    }
+    Box(
+        modifier = Modifier
+            .padding(top = if (compact) 2.dp else 4.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .then(
+                if (canOpenArtist) {
+                    Modifier.clickable(
+                        onClickLabel = openArtistLabel,
+                        onClick = { onViewArtist(artistTargets) }
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .padding(horizontal = 6.dp)
+            .testTag("player_artist_text"),
+        contentAlignment = Alignment.Center
+    ) {
+        MarqueeText(
+            text = formatArtistsLocalized(track),
+            style = if (compact) {
+                typography.bodyMedium
+            } else {
+                typography.titleMedium
+            },
+            color = scheme.primary
+        )
+    }
     val audioSpec = formatAudioSpec(track)
     val specHeight = specRowHeight(
         compact = compact,
@@ -306,7 +346,7 @@ internal fun TrackMetadataAndControls(
                     .defaultMinSize(minHeight = 48.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(
-                        onClickLabel = stringResource(R.string.track_detail_title),
+                        onClickLabel = stringResource(DesignR.string.track_detail_title),
                         onClick = onOpenTrackDetail
                     )
                     .padding(

@@ -35,6 +35,7 @@ import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import androidx.paging.compose.itemContentType
 import androidx.paging.compose.itemKey
+import app.curetto.player.core.designsystem.component.TrackArtistTargets
 import app.curetto.player.core.designsystem.format.formatDurationMs
 import app.curetto.player.core.designsystem.theme.LocalMiniPlayerPadding
 import app.curetto.player.core.model.TrackSortField
@@ -68,6 +69,10 @@ internal fun SongsTab(
     sortField: TrackSortField,
     onEnqueueNext: (TrackSummary) -> Unit,
     onAddToPlaylist: (TrackSummary) -> Unit,
+    onViewArtist: (TrackArtistTargets) -> Unit,
+    onViewAlbum: (String) -> Unit,
+    onManageLyrics: (TrackSummary) -> Unit,
+    onOpenTrackDetail: (TrackSummary) -> Unit,
     onScrollableChange: (Boolean) -> Unit,
     bottomPadding: Dp = LocalMiniPlayerPadding.current + 16.dp,
     isCompactHeight: Boolean = false
@@ -275,7 +280,11 @@ internal fun SongsTab(
                             isCurrentPlaying = track.fileId == currentPlayingFileId,
                             isHighlighted = track.fileId == highlightedFileId,
                             onEnqueueNext = { onEnqueueNext(track) },
-                            onAddToPlaylist = { onAddToPlaylist(track) }
+                            onAddToPlaylist = { onAddToPlaylist(track) },
+                            onViewArtist = onViewArtist,
+                            onViewAlbum = { onViewAlbum(track.albumKey) },
+                            onManageLyrics = { onManageLyrics(track) },
+                            onOpenTrackDetail = { onOpenTrackDetail(track) }
                         )
                     }
                 }
@@ -346,7 +355,11 @@ private fun SongTrackRow(
     isCurrentPlaying: Boolean,
     isHighlighted: Boolean,
     onEnqueueNext: () -> Unit,
-    onAddToPlaylist: () -> Unit
+    onAddToPlaylist: () -> Unit,
+    onViewArtist: (TrackArtistTargets) -> Unit,
+    onViewAlbum: () -> Unit,
+    onManageLyrics: () -> Unit,
+    onOpenTrackDetail: () -> Unit
 ) {
     TrackRow(
         track = track,
@@ -355,8 +368,13 @@ private fun SongTrackRow(
         isHighlighted = isHighlighted,
         trailing = {
             TrackOverflowMenu(
+                track = track,
                 onEnqueueNext = onEnqueueNext,
-                onAddToPlaylist = onAddToPlaylist
+                onAddToPlaylist = onAddToPlaylist,
+                onViewArtist = onViewArtist,
+                onViewAlbum = onViewAlbum,
+                onManageLyrics = onManageLyrics,
+                onOpenTrackDetail = onOpenTrackDetail
             )
         }
     )

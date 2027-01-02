@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.animation.curettoSharedElement
 import app.curetto.player.core.designsystem.component.HiResBadge
+import app.curetto.player.core.designsystem.component.TrackArtistTargets
 import app.curetto.player.core.designsystem.component.fixedLineHeightSlot
 import app.curetto.player.core.designsystem.image.CurettoArtwork
 import app.curetto.player.core.designsystem.theme.LocalMiniPlayerPadding
@@ -70,6 +71,7 @@ import app.curetto.player.core.model.PlaylistSummary
 import app.curetto.player.core.model.TrackSummary
 import app.curetto.player.feature.library.components.DraggableFastScrollbar
 import app.curetto.player.feature.library.components.FAST_SCROLLBAR_TOUCH_GUTTER
+import app.curetto.player.feature.library.components.TrackOverflowMenu
 import app.curetto.player.feature.library.components.TrackRow
 import app.curetto.player.feature.library.components.formatYearMonth
 import kotlinx.coroutines.CancellationException
@@ -577,6 +579,12 @@ internal fun GenresTab(
     onLoadGenreTracks: suspend (String) -> List<TrackSummary>,
     onLoadGenreTracksFailed: () -> Unit,
     onPlayTracks: (List<TrackSummary>, Int) -> Unit,
+    onEnqueueNext: (TrackSummary) -> Unit,
+    onAddToPlaylist: (TrackSummary) -> Unit,
+    onViewArtist: (TrackArtistTargets) -> Unit,
+    onViewAlbum: (String) -> Unit,
+    onManageLyrics: (TrackSummary) -> Unit,
+    onOpenTrackDetail: (TrackSummary) -> Unit,
     onScrollableChange: (Boolean) -> Unit,
     bottomPadding: Dp = LocalMiniPlayerPadding.current + 16.dp
 ) {
@@ -743,6 +751,23 @@ internal fun GenresTab(
                             onClick = {
                                 onPlayTracks(loadedTracks, index)
                                 hideSheet()
+                            },
+                            trailing = {
+                                TrackOverflowMenu(
+                                    track = track,
+                                    onEnqueueNext = { onEnqueueNext(track) },
+                                    onAddToPlaylist = { onAddToPlaylist(track) },
+                                    onViewArtist = { targets ->
+                                        hideSheet()
+                                        onViewArtist(targets)
+                                    },
+                                    onViewAlbum = {
+                                        hideSheet()
+                                        onViewAlbum(track.albumKey)
+                                    },
+                                    onManageLyrics = { onManageLyrics(track) },
+                                    onOpenTrackDetail = { onOpenTrackDetail(track) }
+                                )
                             }
                         )
                     }
