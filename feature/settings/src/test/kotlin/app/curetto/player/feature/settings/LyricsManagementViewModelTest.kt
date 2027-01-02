@@ -421,7 +421,7 @@ class LyricsManagementViewModelTest {
         viewModel.importLyricsFromUri("content://lyrics/1.lrc")
         advanceUntilIdle()
 
-        repo.saveExternalResult = LyricsSaveResult.Conflict("song.lrc")
+        repo.saveExternalResult = LyricsSaveResult.Conflict("song.lrc", "content://lyrics/song.lrc")
         viewModel.submitImportLyricsSave(overwrite = false)
         advanceUntilIdle()
         assertEquals(
@@ -458,7 +458,8 @@ class LyricsManagementViewModelTest {
             viewModel.importLyricsFromUri("content://lyrics/1.lrc")
             advanceUntilIdle()
 
-            repo.saveExternalResult = LyricsSaveResult.Conflict("song.lrc")
+            repo.saveExternalResult =
+                LyricsSaveResult.Conflict("song.lrc", "content://lyrics/song.lrc")
             viewModel.submitImportLyricsSave(overwrite = false)
             advanceUntilIdle()
             assertEquals(
@@ -500,7 +501,8 @@ class LyricsManagementViewModelTest {
             viewModel.importLyricsFromUri("content://lyrics/1.lrc")
             advanceUntilIdle()
 
-            repo.saveExternalResult = LyricsSaveResult.Conflict("song.lrc")
+            repo.saveExternalResult =
+                LyricsSaveResult.Conflict("song.lrc", "content://lyrics/song.lrc")
             viewModel.submitImportLyricsSave(overwrite = false)
             advanceUntilIdle()
             assertEquals(

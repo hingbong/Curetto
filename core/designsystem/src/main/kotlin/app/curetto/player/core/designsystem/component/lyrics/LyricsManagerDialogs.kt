@@ -154,12 +154,13 @@ fun LyricsEditorDialog(
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-                if (preview != null) {
+                val currentPreview = preview
+                if (currentPreview != null) {
                     LyricsParsedSummaryBadges(
-                        lineCount = preview.lineCount,
-                        isTimed = preview.isTimed,
-                        hasTranslation = preview.hasTranslation,
-                        hasTransliteration = preview.hasTransliteration
+                        lineCount = currentPreview.lineCount,
+                        isTimed = currentPreview.isTimed,
+                        hasTranslation = currentPreview.hasTranslation,
+                        hasTransliteration = currentPreview.hasTransliteration
                     )
                 }
                 Row(
