@@ -222,7 +222,7 @@ internal fun NowPlayingTopBar(
                             }
                         )
                     }
-                    if (showAlbumItem && track != null) {
+                    if (showAlbumItem) {
                         val label = if (track.albumName.isNotBlank()) {
                             stringResource(
                                 DesignR.string.track_view_album_named,

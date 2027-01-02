@@ -97,7 +97,6 @@ class TrackInspectorViewModel @Inject constructor(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val lyricsDetail: StateFlow<TrackLyricsDetail?> = lyricsFileId
-        .distinctUntilChanged()
         .flatMapLatest { fileId ->
             if (fileId == null) {
                 flowOf(null)
