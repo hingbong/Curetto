@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -75,7 +76,7 @@ class LyricsManagementViewModelTest {
         }
         val viewModel = createViewModel(lyricsRepository = repo)
         val messages = mutableListOf<UiText>()
-        val messageJob = backgroundScope.launch {
+        val messageJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.statusMessage.collect { messages.add(it) }
         }
         viewModel.openTrack(1L)
@@ -124,7 +125,7 @@ class LyricsManagementViewModelTest {
     fun adjustLyricsOffsetAccumulatesRapidDeltasAndResetSetsZero() = runTest(testDispatcher) {
         val repo = FakeLyricsRepository(initialOffsetMs = 100L)
         val viewModel = createViewModel(lyricsRepository = repo)
-        val detailJob = backgroundScope.launch {
+        val detailJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.selectedTrackDetail.collect {}
         }
         viewModel.openTrack(1L)
@@ -353,7 +354,7 @@ class LyricsManagementViewModelTest {
                 failNextDetailObserve = true
             }
             val viewModel = createViewModel(lyricsRepository = repo)
-            val detailJob = backgroundScope.launch {
+            val detailJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
                 viewModel.selectedTrackDetail.collect {}
             }
 

@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -104,7 +105,7 @@ class SettingsViewModelWhitelistGrantTest {
             lyricsRepository = lyricsRepo
         )
         val statusMessages = mutableListOf<UiText>()
-        val statusJob = backgroundScope.launch {
+        val statusJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.statusMessage.collect { statusMessages.add(it) }
         }
 

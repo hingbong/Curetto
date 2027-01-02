@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -93,8 +94,12 @@ class NowPlayingViewModelLyricsTest {
                 libraryRepository = libraryRepo,
                 lyricsRepository = lyricsRepo
             )
-            val trackDetailJob = backgroundScope.launch { viewModel.trackDetail.collect {} }
-            val lyricsDetailJob = backgroundScope.launch { viewModel.lyricsDetail.collect {} }
+            val trackDetailJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.trackDetail.collect {}
+            }
+            val lyricsDetailJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.lyricsDetail.collect {}
+            }
 
             viewModel.openTrackDetail()
             advanceUntilIdle()
@@ -187,8 +192,10 @@ class NowPlayingViewModelLyricsTest {
             lyricsRepository = lyricsRepo
         )
         val messages = mutableListOf<UiText>()
-        val detailJob = backgroundScope.launch { viewModel.lyricsDetail.collect {} }
-        val messageJob = backgroundScope.launch {
+        val detailJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.lyricsDetail.collect {}
+        }
+        val messageJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             viewModel.lyricsStatusMessage.collect { messages.add(it) }
         }
 
@@ -224,7 +231,7 @@ class NowPlayingViewModelLyricsTest {
             )
             val released = mutableListOf<String>()
             val messages = mutableListOf<UiText>()
-            val messageJob = backgroundScope.launch {
+            val messageJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
                 viewModel.lyricsStatusMessage.collect { messages.add(it) }
             }
 
@@ -255,10 +262,15 @@ class NowPlayingViewModelLyricsTest {
                 store.getSafTreeUris()
             )
             assertEquals(listOf("content://tree/outside"), released)
-            assertTrue(
-                messages.contains(
+            assertEquals(
+                listOf(
+                    UiText.StringResource(
+                        DesignR.string.lyrics_saf_write_granted,
+                        "Music/sync/Albums/"
+                    ),
                     UiText.StringResource(DesignR.string.lyrics_saf_outside_whitelist)
-                )
+                ),
+                messages
             )
             messageJob.cancel()
         }

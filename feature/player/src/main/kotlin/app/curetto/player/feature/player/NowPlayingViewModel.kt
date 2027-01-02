@@ -64,6 +64,7 @@ class NowPlayingViewModel @Inject constructor(
 
     private val _trackDetail = MutableStateFlow<TrackDetail?>(null)
     private var openTrackDetailJob: Job? = null
+    private var openTrackDetailFileId: Long? = null
 
     private val lyricsManagerRequest = MutableStateFlow<LyricsDetailRequest?>(null)
     private var nextLyricsRequestNonce = 0L
@@ -180,9 +181,12 @@ class NowPlayingViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             currentFileId.collect { fileId ->
-                if (_trackDetail.value?.summary?.fileId != fileId) {
+                if (openTrackDetailFileId != fileId) {
                     openTrackDetailJob?.cancel()
                     openTrackDetailJob = null
+                    openTrackDetailFileId = null
+                }
+                if (_trackDetail.value?.summary?.fileId != fileId) {
                     _trackDetail.value = null
                 }
             }
@@ -202,6 +206,7 @@ class NowPlayingViewModel @Inject constructor(
     fun openTrackDetail() {
         val track = playbackState.value.currentTrack ?: return
         openTrackDetailJob?.cancel()
+        openTrackDetailFileId = track.fileId
         openTrackDetailJob = viewModelScope.launch {
             val detail = try {
                 libraryRepository.getTrackDetail(track.fileId)
@@ -227,6 +232,7 @@ class NowPlayingViewModel @Inject constructor(
     fun dismissTrackDetail() {
         openTrackDetailJob?.cancel()
         openTrackDetailJob = null
+        openTrackDetailFileId = null
         _trackDetail.value = null
     }
 
@@ -510,6 +516,7 @@ class NowPlayingViewModel @Inject constructor(
     override fun onCleared() {
         openTrackDetailJob?.cancel()
         openTrackDetailJob = null
+        openTrackDetailFileId = null
         super.onCleared()
     }
 

@@ -2,13 +2,30 @@ package app.curetto.player.core.scanner
 
 import app.curetto.player.core.model.LyricsFileFormat
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
+import org.kxml2.io.KXmlParser
+import org.xmlpull.v1.XmlPullParser
 
 class MediaStoreScannerTest {
+    private lateinit var originalParserFactory: () -> XmlPullParser
+
+    @Before
+    fun setUp() {
+        originalParserFactory = TtmlParser.parserFactory
+        TtmlParser.parserFactory = { KXmlParser() }
+    }
+
+    @After
+    fun tearDown() {
+        TtmlParser.parserFactory = originalParserFactory
+    }
+
     @Test
     fun keepsPlainTrackNumbersWithoutDisc() {
         assertEquals(3 to null, parseMediaStoreTrackAndDisc(rawTrack = 3, rawDisc = null))

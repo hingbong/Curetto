@@ -4,7 +4,10 @@ import com.android.build.api.dsl.LibraryExtension
 import org.gradle.api.JavaVersion
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.tasks.testing.Test
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.gradle.kotlin.dsl.configure
+import org.gradle.kotlin.dsl.withType
 
 /**
  * Library-module convention: shared SDK levels, Java toolchain target and a namespace
@@ -35,6 +38,15 @@ class CurettoLibraryConventionPlugin : Plugin<Project> {
                 lint {
                     lintConfig = file("$rootDir/lint.xml")
                     abortOnError = true
+                }
+            }
+
+            tasks.withType<Test>().configureEach {
+                testLogging {
+                    exceptionFormat = TestExceptionFormat.FULL
+                    showCauses = true
+                    showExceptions = true
+                    showStackTraces = true
                 }
             }
         }
