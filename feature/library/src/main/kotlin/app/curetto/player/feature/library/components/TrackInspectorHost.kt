@@ -576,6 +576,7 @@ internal fun TrackInspectorHost(state: TrackInspectorState, snackbarHostState: S
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var pendingExportDraftName by rememberSaveable { mutableStateOf<String?>(null) }
+    var exportPreparing by remember { mutableStateOf(false) }
     val trackDetail by viewModel.trackDetail.collectAsStateWithLifecycle()
     val lyricsDetail by viewModel.lyricsDetail.collectAsStateWithLifecycle()
     val pendingImportPreview by viewModel.pendingImportPreview.collectAsStateWithLifecycle()
@@ -679,20 +680,26 @@ internal fun TrackInspectorHost(state: TrackInspectorState, snackbarHostState: S
     val onExportLyrics: (String, String) -> Unit =
         remember(exportLyricsLauncher, viewModel, coroutineScope, context) {
             { suggestedFileName, content ->
-                val appContext = context.applicationContext
-                coroutineScope.launch {
-                    viewModel.stageExportContent(content)
-                    val draftName = stageLyricsExportDraft(appContext, content)
-                    pendingExportDraftName = draftName
-                    try {
-                        exportLyricsLauncher.launch(suggestedFileName)
-                    } catch (_: ActivityNotFoundException) {
-                        viewModel.clearPendingExportContent()
-                        pendingExportDraftName = null
-                        deleteLyricsExportDraft(appContext, draftName)
-                        viewModel.emitMessage(
-                            UiText.StringResource(DesignR.string.lyrics_picker_unavailable)
-                        )
+                if (!exportPreparing) {
+                    exportPreparing = true
+                    val appContext = context.applicationContext
+                    coroutineScope.launch {
+                        var draftName: String? = null
+                        try {
+                            viewModel.stageExportContent(content)
+                            draftName = stageLyricsExportDraft(appContext, content)
+                            pendingExportDraftName = draftName
+                            exportLyricsLauncher.launch(suggestedFileName)
+                        } catch (_: ActivityNotFoundException) {
+                            viewModel.clearPendingExportContent()
+                            pendingExportDraftName = null
+                            deleteLyricsExportDraft(appContext, draftName)
+                            viewModel.emitMessage(
+                                UiText.StringResource(DesignR.string.lyrics_picker_unavailable)
+                            )
+                        } finally {
+                            exportPreparing = false
+                        }
                     }
                 }
             }
@@ -735,7 +742,8 @@ internal fun TrackInspectorHost(state: TrackInspectorState, snackbarHostState: S
                 onRequestDirectoryWriteAccess = onRequestDirectoryWriteAccess,
                 onExportLyrics = onExportLyrics,
                 onShowMessage = viewModel::emitMessage,
-                displayedOffsetMs = displayedOffsetMs
+                displayedOffsetMs = displayedOffsetMs,
+                isExportPreparing = exportPreparing
             )
         }
     }
@@ -756,6 +764,7 @@ internal fun TrackInspectorHost(state: TrackInspectorState, snackbarHostState: S
             audioFileName = currentLyricsDetail.track.fileName,
             existingExternalNames = existingExternalNames,
             writeAccess = currentLyricsDetail.writeAccess,
+            isExportPreparing = exportPreparing,
             onConfirmSave = viewModel::submitImportLyricsSave,
             onExport = onExportLyrics,
             onRequestDirectoryWriteAccess = { onRequestDirectoryWriteAccess(targetDirectory) },

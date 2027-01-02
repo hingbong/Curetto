@@ -96,6 +96,7 @@ fun LyricsEditorDialog(
     existingExternalNames: Set<String>,
     writeAccess: LyricsDirectoryWriteAccess,
     isSaving: Boolean,
+    isExportPreparing: Boolean = false,
     onInspectRawLyrics: (rawText: String, originalFileName: String) -> ImportedLyricsPreview,
     onSave: (content: String, format: LyricsFileFormat) -> Unit,
     onExport: (fileName: String, content: String) -> Unit,
@@ -206,7 +207,7 @@ fun LyricsEditorDialog(
                 if (!isWritable) {
                     OutlinedButton(
                         onClick = { onExport(targetFileName, text) },
-                        enabled = text.isNotBlank() && !isSaving,
+                        enabled = text.isNotBlank() && !isSaving && !isExportPreparing,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(stringResource(R.string.lyrics_manager_save_elsewhere))
@@ -250,6 +251,7 @@ fun LyricsImportConfirmDialog(
     audioFileName: String,
     existingExternalNames: Set<String>,
     writeAccess: LyricsDirectoryWriteAccess,
+    isExportPreparing: Boolean = false,
     onConfirmSave: (overwrite: Boolean) -> Unit,
     onExport: (fileName: String, content: String) -> Unit,
     onRequestDirectoryWriteAccess: () -> Unit,
@@ -340,7 +342,7 @@ fun LyricsImportConfirmDialog(
                 if (!isWritable) {
                     OutlinedButton(
                         onClick = { onExport(targetFileName, preview.rawText) },
-                        enabled = preview.rawText.isNotBlank() && !isSaving,
+                        enabled = preview.rawText.isNotBlank() && !isSaving && !isExportPreparing,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(stringResource(R.string.lyrics_manager_save_elsewhere))
@@ -389,6 +391,7 @@ fun LyricsImportConfirmDialog(
         LyricsWritePermissionDialog(
             relativePath = permissionPath,
             action = LyricsWritePermissionAction.SAVE,
+            isExportPreparing = isExportPreparing,
             onGrantAccess = {
                 onStateChange { it.copy(pendingPermissionPath = null) }
                 onRequestDirectoryWriteAccess()
@@ -522,6 +525,7 @@ internal enum class LyricsWritePermissionAction {
 internal fun LyricsWritePermissionDialog(
     relativePath: String,
     action: LyricsWritePermissionAction,
+    isExportPreparing: Boolean = false,
     onGrantAccess: () -> Unit,
     onExport: () -> Unit,
     onDismiss: () -> Unit
@@ -548,6 +552,7 @@ internal fun LyricsWritePermissionDialog(
                 if (allowExport) {
                     OutlinedButton(
                         onClick = onExport,
+                        enabled = !isExportPreparing,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(stringResource(R.string.lyrics_manager_save_elsewhere))

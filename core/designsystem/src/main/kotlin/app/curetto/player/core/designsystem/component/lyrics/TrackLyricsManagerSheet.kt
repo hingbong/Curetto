@@ -95,7 +95,8 @@ fun TrackLyricsManagerSheet(
     onRequestDirectoryWriteAccess: (String?) -> Unit,
     onExportLyrics: (suggestedFileName: String, content: String) -> Unit,
     onShowMessage: (String) -> Unit,
-    displayedOffsetMs: Long = detail.preference.offsetMs
+    displayedOffsetMs: Long = detail.preference.offsetMs,
+    isExportPreparing: Boolean = false
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -422,6 +423,7 @@ fun TrackLyricsManagerSheet(
             existingExternalNames = existingExternalNames,
             writeAccess = detail.writeAccess,
             isSaving = controlsBusy,
+            isExportPreparing = isExportPreparing,
             onInspectRawLyrics = onInspectRawLyrics,
             onSave = { content, format ->
                 onSaveLyrics(track.fileName, content, format, false)
@@ -505,6 +507,7 @@ fun TrackLyricsManagerSheet(
                 LyricsWritePermissionDialog(
                     relativePath = permission.relativePath,
                     action = LyricsWritePermissionAction.SAVE,
+                    isExportPreparing = isExportPreparing,
                     onGrantAccess = {
                         updateDialogState { it.copy(pendingPermission = null) }
                         onRequestDirectoryWriteAccess(targetDirectory)

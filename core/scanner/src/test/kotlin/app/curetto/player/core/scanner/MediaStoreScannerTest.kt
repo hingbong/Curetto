@@ -5,6 +5,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -504,5 +505,106 @@ class MediaStoreScannerTest {
         val entries = result[key].orEmpty()
         assertEquals(bytes.size.toLong(), entries[0].sizeBytes)
         assertEquals(999L, entries[1].sizeBytes)
+    }
+
+    @Test
+    fun lyricsInspectionCacheRespectsPositiveAndNegativeTtl() {
+        val cache = LyricsInspectionCache(
+            maxEntries = 16,
+            positiveTtlMs = 5L * 60_000L,
+            negativeTtlMs = 15_000L
+        )
+        val stamp = LyricsFileStamp(modified = 100L, size = 256L)
+        val startMs = 1_000_000L
+
+        cache.put(
+            uri = "content://media/external/file/ok",
+            stamp = stamp,
+            format = LyricsFileFormat.LRC,
+            readable = true,
+            isTimed = true,
+            nowMs = startMs
+        )
+        assertNotNull(
+            cache.get(
+                uri = "content://media/external/file/ok",
+                currentStamp = stamp,
+                format = LyricsFileFormat.LRC,
+                nowMs = startMs + 5L * 60_000L
+            )
+        )
+        assertNull(
+            cache.get(
+                uri = "content://media/external/file/ok",
+                currentStamp = stamp,
+                format = LyricsFileFormat.LRC,
+                nowMs = startMs + 5L * 60_000L + 1L
+            )
+        )
+
+        cache.put(
+            uri = "content://media/external/file/bad",
+            stamp = stamp,
+            format = LyricsFileFormat.LRC,
+            readable = false,
+            isTimed = false,
+            nowMs = startMs
+        )
+        assertNotNull(
+            cache.get(
+                uri = "content://media/external/file/bad",
+                currentStamp = stamp,
+                format = LyricsFileFormat.LRC,
+                nowMs = startMs + 15_000L
+            )
+        )
+        assertNull(
+            cache.get(
+                uri = "content://media/external/file/bad",
+                currentStamp = stamp,
+                format = LyricsFileFormat.LRC,
+                nowMs = startMs + 15_000L + 1L
+            )
+        )
+    }
+
+    @Test
+    fun lyricsInspectionCacheMissesOnClockRollbackMismatchAndInvalidate() {
+        val cache = LyricsInspectionCache(
+            maxEntries = 16,
+            positiveTtlMs = 5L * 60_000L,
+            negativeTtlMs = 15_000L
+        )
+        val uri = "content://media/external/file/1"
+        val stamp = LyricsFileStamp(modified = 10L, size = 50L)
+        val startMs = 10_000L
+
+        cache.put(
+            uri = uri,
+            stamp = stamp,
+            format = LyricsFileFormat.LRC,
+            readable = true,
+            isTimed = true,
+            nowMs = startMs
+        )
+        assertNull(cache.get(uri, stamp.copy(size = 51L), LyricsFileFormat.LRC, startMs + 1L))
+        assertNull(cache.get(uri, stamp, LyricsFileFormat.TTML, startMs + 1L))
+        assertNull(cache.get(uri, null, LyricsFileFormat.LRC, startMs + 1L))
+        assertNull(cache.get(uri, stamp, LyricsFileFormat.LRC, startMs - 1L))
+
+        // Clock rollback removes the entry so a subsequent read at startMs also misses.
+        assertNull(cache.get(uri, stamp, LyricsFileFormat.LRC, startMs))
+
+        cache.put(
+            uri = uri,
+            stamp = stamp,
+            format = LyricsFileFormat.LRC,
+            readable = true,
+            isTimed = true,
+            nowMs = startMs
+        )
+        assertNotNull(cache.get(uri, stamp, LyricsFileFormat.LRC, startMs))
+        cache.invalidate(uri)
+        assertNull(cache.get(uri, stamp, LyricsFileFormat.LRC, startMs))
     }
 }

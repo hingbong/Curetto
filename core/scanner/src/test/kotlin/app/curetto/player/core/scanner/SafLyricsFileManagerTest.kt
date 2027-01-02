@@ -298,4 +298,97 @@ class SafLyricsFileManagerTest {
         assertFalse(isCreatedDocumentNameAcceptable("song.lrc", "song (1).lrc"))
         assertFalse(isCreatedDocumentNameAcceptable("song.lrc", "song.lrc.txt"))
     }
+
+    @Test
+    fun isDeletedDocumentRestoreComplete_requiresSavedWithMatchingOriginalUri() {
+        val originalUri = "content://provider/tree/music/document/song.lrc"
+        val differentUri = "content://provider/tree/music/document/random-id"
+
+        assertTrue(
+            isDeletedDocumentRestoreComplete(
+                LyricsSaveResult.Saved(fileName = "song.lrc", uri = originalUri),
+                originalUri
+            )
+        )
+        assertFalse(
+            isDeletedDocumentRestoreComplete(
+                LyricsSaveResult.Saved(fileName = "song.lrc", uri = differentUri),
+                originalUri
+            )
+        )
+        assertFalse(
+            isDeletedDocumentRestoreComplete(
+                LyricsSaveResult.Error("restore failed"),
+                originalUri
+            )
+        )
+    }
+
+    @Test
+    fun overwriteDocumentWithBackup_securityExceptionAfterOpenAndRestoreFailsReturnsError() {
+        val original = "before".toByteArray(Charsets.UTF_8)
+        var restoreCalled = false
+
+        val outcome = overwriteDocumentWithBackup(
+            displayName = "song.lrc",
+            uriString = "content://provider/tree/music/document/song.lrc",
+            relativePath = "Music/",
+            payloadSizeBytes = 10L,
+            readBackup = { original.copyOf() },
+            writePayload = { onOutputOpened ->
+                onOutputOpened()
+                throw SecurityException("permission revoked")
+            },
+            restoreBackup = {
+                restoreCalled = true
+                false
+            },
+            queryMetadata = { null },
+            nowSeconds = { 99L },
+            buildRestoreAction = { { false } }
+        )
+
+        assertTrue(restoreCalled)
+        assertEquals(
+            LyricsSaveResult.Error(
+                "permission revoked (original file could not be restored; please verify or rescan)"
+            ),
+            outcome.result
+        )
+    }
+
+    @Test
+    fun overwriteDocumentWithBackup_securityExceptionAfterOpenAndRestoreSucceedsReturnsReadOnly() {
+        val original = "before".toByteArray(Charsets.UTF_8)
+        var diskBytes = original
+
+        val outcome = overwriteDocumentWithBackup(
+            displayName = "song.lrc",
+            uriString = "content://provider/tree/music/document/song.lrc",
+            relativePath = "Music/",
+            payloadSizeBytes = 10L,
+            readBackup = { original.copyOf() },
+            writePayload = { onOutputOpened ->
+                onOutputOpened()
+                diskBytes = "partial".toByteArray(Charsets.UTF_8)
+                throw SecurityException("permission revoked")
+            },
+            restoreBackup = { bytes ->
+                diskBytes = bytes
+                true
+            },
+            queryMetadata = { null },
+            nowSeconds = { 99L },
+            buildRestoreAction = { { true } }
+        )
+
+        assertArrayEquals(original, diskBytes)
+        assertEquals(
+            LyricsSaveResult.WritePermissionRequired(
+                access = LyricsDirectoryWriteAccess.READ_ONLY,
+                relativePath = "Music/"
+            ),
+            outcome.result
+        )
+    }
 }

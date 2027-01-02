@@ -111,6 +111,7 @@ fun NowPlayingScreen(
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var pendingExportDraftName by rememberSaveable { mutableStateOf<String?>(null) }
+    var exportPreparing by remember { mutableStateOf(false) }
     val state by viewModel.playbackState.collectAsStateWithLifecycle()
     val lyrics by viewModel.lyrics.collectAsStateWithLifecycle()
     val trackDetail by viewModel.trackDetail.collectAsStateWithLifecycle()
@@ -226,20 +227,26 @@ fun NowPlayingScreen(
     val onExportLyrics: (String, String) -> Unit =
         remember(exportLyricsLauncher, viewModel, coroutineScope, context) {
             { suggestedFileName, content ->
-                val appContext = context.applicationContext
-                coroutineScope.launch {
-                    viewModel.stageExportContent(content)
-                    val draftName = stageLyricsExportDraft(appContext, content)
-                    pendingExportDraftName = draftName
-                    try {
-                        exportLyricsLauncher.launch(suggestedFileName)
-                    } catch (_: ActivityNotFoundException) {
-                        viewModel.clearPendingExportContent()
-                        pendingExportDraftName = null
-                        deleteLyricsExportDraft(appContext, draftName)
-                        viewModel.emitLyricsMessage(
-                            UiText.StringResource(DesignR.string.lyrics_picker_unavailable)
-                        )
+                if (!exportPreparing) {
+                    exportPreparing = true
+                    val appContext = context.applicationContext
+                    coroutineScope.launch {
+                        var draftName: String? = null
+                        try {
+                            viewModel.stageExportContent(content)
+                            draftName = stageLyricsExportDraft(appContext, content)
+                            pendingExportDraftName = draftName
+                            exportLyricsLauncher.launch(suggestedFileName)
+                        } catch (_: ActivityNotFoundException) {
+                            viewModel.clearPendingExportContent()
+                            pendingExportDraftName = null
+                            deleteLyricsExportDraft(appContext, draftName)
+                            viewModel.emitLyricsMessage(
+                                UiText.StringResource(DesignR.string.lyrics_picker_unavailable)
+                            )
+                        } finally {
+                            exportPreparing = false
+                        }
                     }
                 }
             }
@@ -356,7 +363,8 @@ fun NowPlayingScreen(
                 onRequestDirectoryWriteAccess = onRequestDirectoryWriteAccess,
                 onExportLyrics = onExportLyrics,
                 onShowMessage = onShowLyricsMessage,
-                displayedOffsetMs = displayedOffsetMs
+                displayedOffsetMs = displayedOffsetMs,
+                isExportPreparing = exportPreparing
             )
         }
     }
@@ -375,6 +383,7 @@ fun NowPlayingScreen(
             audioFileName = currentLyricsDetail.track.fileName,
             existingExternalNames = existingExternalNames,
             writeAccess = currentLyricsDetail.writeAccess,
+            isExportPreparing = exportPreparing,
             onConfirmSave = viewModel::submitImportLyricsSave,
             onExport = onExportLyrics,
             onRequestDirectoryWriteAccess = { onRequestDirectoryWriteAccess(targetDirectory) },

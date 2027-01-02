@@ -118,6 +118,7 @@ fun LyricsManagementScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     var pendingExportDraftName by rememberSaveable { mutableStateOf<String?>(null) }
+    var exportPreparing by remember { mutableStateOf(false) }
     val searchState = rememberTextFieldState(searchQuery)
     val hasQuery = searchState.text.isNotEmpty()
 
@@ -185,18 +186,24 @@ fun LyricsManagementScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {
         }
     }
     val launchExportPicker: (String, String) -> Unit = { suggestedFileName, content ->
-        val appContext = context.applicationContext
-        coroutineScope.launch {
-            viewModel.stageExportContent(content)
-            val draftName = stageLyricsExportDraft(appContext, content)
-            pendingExportDraftName = draftName
-            try {
-                exportPicker.launch(suggestedFileName)
-            } catch (_: ActivityNotFoundException) {
-                viewModel.clearPendingExportContent()
-                pendingExportDraftName = null
-                deleteLyricsExportDraft(appContext, draftName)
-                viewModel.reportError(UiText.StringResource(R.string.saf_picker_unavailable))
+        if (!exportPreparing) {
+            exportPreparing = true
+            val appContext = context.applicationContext
+            coroutineScope.launch {
+                var draftName: String? = null
+                try {
+                    viewModel.stageExportContent(content)
+                    draftName = stageLyricsExportDraft(appContext, content)
+                    pendingExportDraftName = draftName
+                    exportPicker.launch(suggestedFileName)
+                } catch (_: ActivityNotFoundException) {
+                    viewModel.clearPendingExportContent()
+                    pendingExportDraftName = null
+                    deleteLyricsExportDraft(appContext, draftName)
+                    viewModel.reportError(UiText.StringResource(R.string.saf_picker_unavailable))
+                } finally {
+                    exportPreparing = false
+                }
             }
         }
     }
@@ -417,7 +424,8 @@ fun LyricsManagementScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {
                 onShowMessage = { message ->
                     viewModel.emitStatusMessage(UiText.DynamicString(message))
                 },
-                displayedOffsetMs = displayedOffsetMs
+                displayedOffsetMs = displayedOffsetMs,
+                isExportPreparing = exportPreparing
             )
         }
     }
@@ -436,6 +444,7 @@ fun LyricsManagementScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {
             audioFileName = activeDetail.track.fileName,
             existingExternalNames = existingNames,
             writeAccess = activeDetail.writeAccess,
+            isExportPreparing = exportPreparing,
             onConfirmSave = viewModel::submitImportLyricsSave,
             onExport = launchExportPicker,
             onRequestDirectoryWriteAccess = { launchDirectoryPicker(targetDirectory) },

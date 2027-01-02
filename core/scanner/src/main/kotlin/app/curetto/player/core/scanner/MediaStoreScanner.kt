@@ -193,9 +193,9 @@ class MediaStoreScanner @Inject constructor(
             rawCandidates = rawCandidates,
             stamps = stamps,
             bypassValidationCache = bypassValidationCache,
-            getCached = { uri, stamp, format -> getCachedLyricsInspection(uri, stamp, format) },
+            getCached = { uri, stamp, format -> lyricsInspectionCache.get(uri, stamp, format) },
             putCached = { uri, stamp, format, readable, isTimed ->
-                putCachedLyricsInspection(uri, stamp, format, readable, isTimed)
+                lyricsInspectionCache.put(uri, stamp, format, readable, isTimed)
             },
             readBytes = ::readBoundedExternalLyricsBytes
         )
@@ -208,9 +208,7 @@ class MediaStoreScanner @Inject constructor(
     }
 
     fun invalidateLyricsCache(uri: String) {
-        synchronized(lyricsInspectionLock) {
-            lyricsInspectionCache.remove(uri)
-        }
+        lyricsInspectionCache.invalidate(uri)
     }
 
     private suspend fun queryMediaStoreMultiLyricsFiles(
@@ -669,55 +667,11 @@ class MediaStoreScanner @Inject constructor(
     private fun Cursor.getIntOrNull(index: Int): Int? =
         if (index < 0 || isNull(index)) null else getInt(index)
 
-    private val lyricsInspectionLock = Any()
-    private val lyricsInspectionCache =
-        object : LinkedHashMap<String, CachedLyricsInspection>(64, 0.75f, true) {
-            override fun removeEldestEntry(
-                eldest: MutableMap.MutableEntry<String, CachedLyricsInspection>?
-            ): Boolean = size > MAX_LYRICS_VALIDATION_CACHE_SIZE
-        }
-
-    private fun getCachedLyricsInspection(
-        uri: String,
-        currentStamp: LyricsFileStamp?,
-        format: LyricsFileFormat,
-        nowMs: Long = System.currentTimeMillis()
-    ): CachedLyricsInspection? {
-        if (currentStamp == null) return null
-        val cached = synchronized(lyricsInspectionLock) {
-            val entry = lyricsInspectionCache[uri] ?: return null
-            val ttlMs = if (entry.readable) {
-                POSITIVE_LYRICS_CACHE_TTL_MS
-            } else {
-                NEGATIVE_LYRICS_CACHE_TTL_MS
-            }
-            if ((nowMs - entry.cachedAtMs) !in 0L..ttlMs) {
-                lyricsInspectionCache.remove(uri)
-                return null
-            }
-            entry
-        }
-        return if (cached.stamp == currentStamp && cached.format == format) cached else null
-    }
-
-    private fun putCachedLyricsInspection(
-        uri: String,
-        stamp: LyricsFileStamp,
-        format: LyricsFileFormat,
-        readable: Boolean,
-        isTimed: Boolean,
-        nowMs: Long = System.currentTimeMillis()
-    ) {
-        synchronized(lyricsInspectionLock) {
-            lyricsInspectionCache[uri] = CachedLyricsInspection(
-                stamp = stamp,
-                format = format,
-                readable = readable,
-                isTimed = isTimed,
-                cachedAtMs = nowMs
-            )
-        }
-    }
+    private val lyricsInspectionCache = LyricsInspectionCache(
+        maxEntries = MAX_LYRICS_VALIDATION_CACHE_SIZE,
+        positiveTtlMs = POSITIVE_LYRICS_CACHE_TTL_MS,
+        negativeTtlMs = NEGATIVE_LYRICS_CACHE_TTL_MS
+    )
 
     private data class SafLyricsScanStatus(
         val allIncomplete: Boolean,
@@ -751,6 +705,64 @@ internal data class CachedLyricsInspection(
     val isTimed: Boolean,
     val cachedAtMs: Long = 0L
 )
+
+internal class LyricsInspectionCache(
+    private val maxEntries: Int = 8_192,
+    private val positiveTtlMs: Long = 5L * 60_000L,
+    private val negativeTtlMs: Long = 15_000L
+) {
+    private val lock = Any()
+    private val entries =
+        object : LinkedHashMap<String, CachedLyricsInspection>(64, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<String, CachedLyricsInspection>?
+            ): Boolean = size > maxEntries
+        }
+
+    fun get(
+        uri: String,
+        currentStamp: LyricsFileStamp?,
+        format: LyricsFileFormat,
+        nowMs: Long = System.currentTimeMillis()
+    ): CachedLyricsInspection? {
+        if (currentStamp == null) return null
+        val cached = synchronized(lock) {
+            val entry = entries[uri] ?: return null
+            val ttlMs = if (entry.readable) positiveTtlMs else negativeTtlMs
+            if ((nowMs - entry.cachedAtMs) !in 0L..ttlMs) {
+                entries.remove(uri)
+                return null
+            }
+            entry
+        }
+        return if (cached.stamp == currentStamp && cached.format == format) cached else null
+    }
+
+    fun put(
+        uri: String,
+        stamp: LyricsFileStamp,
+        format: LyricsFileFormat,
+        readable: Boolean,
+        isTimed: Boolean,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        synchronized(lock) {
+            entries[uri] = CachedLyricsInspection(
+                stamp = stamp,
+                format = format,
+                readable = readable,
+                isTimed = isTimed,
+                cachedAtMs = nowMs
+            )
+        }
+    }
+
+    fun invalidate(uri: String) {
+        synchronized(lock) {
+            entries.remove(uri)
+        }
+    }
+}
 
 internal suspend fun assembleExternalLyricsByTrackKey(
     rawCandidates: List<RawExternalLyricsCandidate>,

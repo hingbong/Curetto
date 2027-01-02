@@ -449,4 +449,41 @@ class LyricsRepositoryWriteCoordinatorTest {
             events
         )
     }
+
+    @Test
+    fun saveAbortsAndRollsBackWhenTrackDisappearsBeforeDbUpsert() = runTest {
+        var rollbackCalled = false
+        var insertedRow = false
+        val uri = "content://com.example.docs/tree/music/document/song.lrc"
+
+        val coordinator = ExternalLyricsWriteCoordinator(
+            commitMutation = { _, writeBlock -> writeBlock() },
+            invalidateCache = {},
+            bumpScanRevision = {}
+        )
+
+        val result = coordinator.save(
+            fileId = 50L,
+            saveFile = {
+                SafLyricsFileManager.SafSaveOutcome(
+                    result = LyricsSaveResult.Saved(fileName = "song.lrc", uri = uri),
+                    rollbackAction = {
+                        rollbackCalled = true
+                        true
+                    }
+                )
+            },
+            upsertInDb = { _, _ ->
+                val trackStillExists = false
+                if (!trackStillExists) {
+                    throw IllegalStateException("Track was removed from library")
+                }
+                insertedRow = true
+            }
+        )
+
+        assertFalse(insertedRow)
+        assertTrue(rollbackCalled)
+        assertEquals(LyricsSaveResult.Error("Track was removed from library"), result)
+    }
 }

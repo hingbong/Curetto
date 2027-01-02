@@ -296,6 +296,7 @@ class SafLyricsFileManager @Inject constructor(
                     buildRestoreDeletedDocumentAction(
                         treeUri = treeUri,
                         parentDocId = parentDocId,
+                        originalUri = existing.uri.toString(),
                         displayName = existing.displayName,
                         format = format,
                         bytes = bytes
@@ -408,10 +409,11 @@ class SafLyricsFileManager @Inject constructor(
             }
         }
         if (!isCreatedDocumentNameAcceptable(targetFileName, actualName)) {
-            bestEffortDelete(finalUri)
+            val deleted = bestEffortDelete(finalUri)
+            val suffix = if (deleted) "" else " (failed to delete the renamed empty file)"
             return SafSaveOutcome(
                 LyricsSaveResult.Error(
-                    "Storage provider saved file as $actualName instead of $targetFileName"
+                    "Storage provider saved file as $actualName instead of $targetFileName$suffix"
                 )
             )
         }
@@ -577,18 +579,20 @@ class SafLyricsFileManager @Inject constructor(
     private fun buildRestoreDeletedDocumentAction(
         treeUri: Uri,
         parentDocId: String,
+        originalUri: String,
         displayName: String,
         format: LyricsFileFormat,
         bytes: ByteArray
     ): suspend () -> Boolean = {
         withContext(Dispatchers.IO) {
-            createAndWriteDocument(
+            val outcome = createAndWriteDocument(
                 treeUri = treeUri,
                 parentDocId = parentDocId,
                 targetFileName = displayName,
                 format = format,
                 payloadBytes = bytes
-            ).result is LyricsSaveResult.Saved
+            )
+            isDeletedDocumentRestoreComplete(outcome.result, originalUri)
         }
     }
 
@@ -728,14 +732,23 @@ internal fun overwriteDocumentWithBackup(
     } catch (e: CancellationException) {
         restoreIfNeeded()
         throw e
-    } catch (_: SecurityException) {
-        restoreIfNeeded()
-        SafLyricsFileManager.SafSaveOutcome(
-            LyricsSaveResult.WritePermissionRequired(
-                access = LyricsDirectoryWriteAccess.READ_ONLY,
-                relativePath = relativePath
+    } catch (e: SecurityException) {
+        val restored = restoreIfNeeded()
+        if (outputOpened && !restored) {
+            val baseMessage = e.message ?: "Permission denied while writing lyrics file"
+            SafLyricsFileManager.SafSaveOutcome(
+                LyricsSaveResult.Error(
+                    "$baseMessage (original file could not be restored; please verify or rescan)"
+                )
             )
-        )
+        } else {
+            SafLyricsFileManager.SafSaveOutcome(
+                LyricsSaveResult.WritePermissionRequired(
+                    access = LyricsDirectoryWriteAccess.READ_ONLY,
+                    relativePath = relativePath
+                )
+            )
+        }
     } catch (e: Exception) {
         val restored = restoreIfNeeded()
         val baseMessage = e.message ?: "Failed to write lyrics file"
@@ -782,6 +795,11 @@ internal fun deleteDocumentWithBackup(
         )
     }
 }
+
+internal fun isDeletedDocumentRestoreComplete(
+    restoreResult: LyricsSaveResult,
+    originalUri: String
+): Boolean = restoreResult is LyricsSaveResult.Saved && restoreResult.uri == originalUri
 
 internal fun isCreatedDocumentNameAcceptable(targetFileName: String, actualName: String?): Boolean =
     actualName == null || actualName.equals(targetFileName, ignoreCase = true)

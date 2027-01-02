@@ -394,6 +394,8 @@ class LyricsRepositoryImpl @Inject constructor(
                 )
             },
             upsertInDb = { saved, outcome ->
+                val liveEntity = trackDao.getEntity(fileId)
+                    ?: throw IllegalStateException("Track was removed from library")
                 trackExternalLyricsDao.upsert(
                     TrackExternalLyricsEntity(
                         fileId = fileId,
@@ -411,13 +413,13 @@ class LyricsRepositoryImpl @Inject constructor(
                 trackDao.setExternalLrcUri(fileId, topUri)
                 if (selectAfterSave || resetOffset) {
                     val existing = findEffectivePreferenceInDb(
-                        entity.trackFingerprint,
-                        entity.semanticKey
+                        liveEntity.trackFingerprint,
+                        liveEntity.semanticKey
                     )
                     trackLyricsPreferenceDao.upsert(
                         TrackLyricsPreferenceEntity(
-                            trackFingerprint = entity.trackFingerprint,
-                            semanticKey = entity.semanticKey,
+                            trackFingerprint = liveEntity.trackFingerprint,
+                            semanticKey = liveEntity.semanticKey,
                             selectionMode = if (selectAfterSave) {
                                 LyricsSelectionMode.EXTERNAL_FILE.name
                             } else {
@@ -537,6 +539,8 @@ class LyricsRepositoryImpl @Inject constructor(
                     )
                 },
                 upsertInDb = { saved, outcome ->
+                    val liveEntity = trackDao.getEntity(fileId)
+                        ?: throw IllegalStateException("Track was removed from library")
                     trackExternalLyricsDao.upsert(
                         TrackExternalLyricsEntity(
                             fileId = fileId,
@@ -553,13 +557,13 @@ class LyricsRepositoryImpl @Inject constructor(
                     val topUri = trackExternalLyricsDao.getByFileId(fileId).firstOrNull()?.uri
                     trackDao.setExternalLrcUri(fileId, topUri)
                     val existing = findEffectivePreferenceInDb(
-                        entity.trackFingerprint,
-                        entity.semanticKey
+                        liveEntity.trackFingerprint,
+                        liveEntity.semanticKey
                     )
                     trackLyricsPreferenceDao.upsert(
                         TrackLyricsPreferenceEntity(
-                            trackFingerprint = entity.trackFingerprint,
-                            semanticKey = entity.semanticKey,
+                            trackFingerprint = liveEntity.trackFingerprint,
+                            semanticKey = liveEntity.semanticKey,
                             selectionMode = existing?.selectionMode
                                 ?: LyricsSelectionMode.AUTO.name,
                             selectedFileName = existing?.selectedFileName,
