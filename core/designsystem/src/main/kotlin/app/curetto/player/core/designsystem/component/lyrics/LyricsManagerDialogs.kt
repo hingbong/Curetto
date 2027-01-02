@@ -30,10 +30,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -242,7 +244,7 @@ fun LyricsImportConfirmDialog(
     onDismiss: () -> Unit,
     onSaved: (String) -> Unit
 ) {
-    val context = LocalContext.current
+    val currentResources by rememberUpdatedState(LocalResources.current)
     val scope = rememberCoroutineScope()
     var selectedFormat by remember(preview.sourceUri, preview.suggestedFormat) {
         mutableStateOf(preview.suggestedFormat)
@@ -284,7 +286,7 @@ fun LyricsImportConfirmDialog(
                     pendingPermissionPath = result.relativePath
                 }
                 is LyricsSaveResult.Error -> {
-                    errorMessage = context.getString(
+                    errorMessage = currentResources.getString(
                         R.string.lyrics_manager_save_failed,
                         result.message
                     )

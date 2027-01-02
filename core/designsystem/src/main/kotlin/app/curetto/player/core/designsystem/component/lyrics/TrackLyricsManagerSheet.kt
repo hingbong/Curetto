@@ -39,10 +39,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -91,6 +93,7 @@ fun TrackLyricsManagerSheet(
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val currentResources by rememberUpdatedState(LocalResources.current)
     val scope = rememberCoroutineScope()
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
@@ -135,7 +138,12 @@ fun TrackLyricsManagerSheet(
                     pendingConflict = null
                     pendingPermission = null
                     editorState = null
-                    onShowMessage(context.getString(R.string.lyrics_manager_saved, result.fileName))
+                    onShowMessage(
+                        currentResources.getString(
+                            R.string.lyrics_manager_saved,
+                            result.fileName
+                        )
+                    )
                 }
                 is LyricsSaveResult.Conflict -> {
                     pendingConflict = PendingSaveConflict(
@@ -153,7 +161,10 @@ fun TrackLyricsManagerSheet(
                 }
                 is LyricsSaveResult.Error -> {
                     onShowMessage(
-                        context.getString(R.string.lyrics_manager_save_failed, result.message)
+                        currentResources.getString(
+                            R.string.lyrics_manager_save_failed,
+                            result.message
+                        )
                     )
                 }
             }
@@ -171,14 +182,19 @@ fun TrackLyricsManagerSheet(
             }
             when (result) {
                 LyricsDeleteResult.Deleted -> {
-                    onShowMessage(context.getString(R.string.lyrics_manager_deleted, displayName))
+                    onShowMessage(
+                        currentResources.getString(R.string.lyrics_manager_deleted, displayName)
+                    )
                 }
                 is LyricsDeleteResult.WritePermissionRequired -> {
                     pendingPermission = PendingPermissionDialog.Delete(result.relativePath)
                 }
                 is LyricsDeleteResult.Error -> {
                     onShowMessage(
-                        context.getString(R.string.lyrics_manager_delete_failed, result.message)
+                        currentResources.getString(
+                            R.string.lyrics_manager_delete_failed,
+                            result.message
+                        )
                     )
                 }
             }
