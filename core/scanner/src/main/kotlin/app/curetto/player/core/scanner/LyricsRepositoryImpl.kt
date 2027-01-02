@@ -33,6 +33,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -225,28 +226,6 @@ class LyricsRepositoryImpl @Inject constructor(
             }
         }
 
-    override suspend fun inspectRawLyricsText(
-        rawText: String,
-        originalFileName: String
-    ): ImportedLyricsPreview = withContext(Dispatchers.Default) {
-        val summary = LyricsResolver.inspectText(rawText, effectiveAppLocale())
-        val suggestedFormat = if (summary.detectedFormat == LyricsFileFormat.TTML) {
-            LyricsFileFormat.TTML
-        } else {
-            LyricsFileFormat.LRC
-        }
-        ImportedLyricsPreview(
-            sourceUri = "",
-            originalFileName = originalFileName,
-            rawText = rawText,
-            suggestedFormat = suggestedFormat,
-            isTimed = summary.isTimed,
-            lineCount = summary.lines.size,
-            hasTranslation = summary.hasTranslation,
-            hasTransliteration = summary.hasTransliteration
-        )
-    }
-
     override suspend fun setTrackLyricsSelection(
         fileId: Long,
         mode: LyricsSelectionMode,
@@ -313,6 +292,34 @@ class LyricsRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun adjustTrackLyricsOffset(fileId: Long, deltaMs: Long): Long =
+        withContext(Dispatchers.IO) {
+            val entity = trackDao.getEntity(fileId) ?: return@withContext 0L
+            val clamped = database.withWriteTransaction {
+                val existing = findEffectivePreferenceInDb(
+                    entity.trackFingerprint,
+                    entity.semanticKey
+                )
+                val nextOffset = ((existing?.offsetMs ?: 0L) + deltaMs).coerceIn(
+                    -LrcParser.MAX_OFFSET_MS,
+                    LrcParser.MAX_OFFSET_MS
+                )
+                trackLyricsPreferenceDao.upsert(
+                    TrackLyricsPreferenceEntity(
+                        trackFingerprint = entity.trackFingerprint,
+                        semanticKey = entity.semanticKey,
+                        selectionMode = existing?.selectionMode ?: LyricsSelectionMode.AUTO.name,
+                        selectedFileName = existing?.selectedFileName,
+                        offsetMs = nextOffset,
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                )
+                nextOffset
+            }
+            scanner.bumpScanRevision()
+            clamped
+        }
+
     override suspend fun saveExternalLyrics(
         fileId: Long,
         content: String,
@@ -344,41 +351,55 @@ class LyricsRepositoryImpl @Inject constructor(
                 format = format,
                 isEmbedded = false
             ) * 2 + 1
-            database.withWriteTransaction {
-                trackExternalLyricsDao.upsert(
-                    TrackExternalLyricsEntity(
-                        fileId = fileId,
-                        displayNameLower = result.fileName.lowercase(Locale.ROOT),
-                        displayName = result.fileName,
-                        uri = result.uri,
-                        format = format.name,
-                        isTimed = isTimed,
-                        sizeBytes = outcome.sizeBytes,
-                        dateModifiedSec = outcome.dateModifiedSec,
-                        priority = priority
-                    )
-                )
-                val topUri = trackExternalLyricsDao.getByFileId(fileId).firstOrNull()?.uri
-                trackDao.setExternalLrcUri(fileId, topUri)
-                if (selectAfterSave) {
-                    val existing = findEffectivePreferenceInDb(
-                        entity.trackFingerprint,
-                        entity.semanticKey
-                    )
-                    trackLyricsPreferenceDao.upsert(
-                        TrackLyricsPreferenceEntity(
-                            trackFingerprint = entity.trackFingerprint,
-                            semanticKey = entity.semanticKey,
-                            selectionMode = LyricsSelectionMode.EXTERNAL_FILE.name,
-                            selectedFileName = result.fileName,
-                            offsetMs = existing?.offsetMs ?: 0L,
-                            updatedAtMs = System.currentTimeMillis()
+            return@withContext withContext(NonCancellable) {
+                var finalResult: LyricsSaveResult = result
+                try {
+                    database.withWriteTransaction {
+                        scanner.markExternalLyricsMutated(fileId)
+                        trackExternalLyricsDao.upsert(
+                            TrackExternalLyricsEntity(
+                                fileId = fileId,
+                                displayNameLower = result.fileName.lowercase(Locale.ROOT),
+                                displayName = result.fileName,
+                                uri = result.uri,
+                                format = format.name,
+                                isTimed = isTimed,
+                                sizeBytes = outcome.sizeBytes,
+                                dateModifiedSec = outcome.dateModifiedSec,
+                                priority = priority
+                            )
                         )
+                        val topUri = trackExternalLyricsDao.getByFileId(fileId).firstOrNull()?.uri
+                        trackDao.setExternalLrcUri(fileId, topUri)
+                        if (selectAfterSave) {
+                            val existing = findEffectivePreferenceInDb(
+                                entity.trackFingerprint,
+                                entity.semanticKey
+                            )
+                            trackLyricsPreferenceDao.upsert(
+                                TrackLyricsPreferenceEntity(
+                                    trackFingerprint = entity.trackFingerprint,
+                                    semanticKey = entity.semanticKey,
+                                    selectionMode = LyricsSelectionMode.EXTERNAL_FILE.name,
+                                    selectedFileName = result.fileName,
+                                    offsetMs = existing?.offsetMs ?: 0L,
+                                    updatedAtMs = System.currentTimeMillis()
+                                )
+                            )
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    finalResult = LyricsSaveResult.Error(
+                        e.message ?: "Failed to update lyrics index"
                     )
+                } finally {
+                    mediaStoreScanner.invalidateLyricsCache(result.uri)
+                    scanner.bumpScanRevision()
                 }
+                finalResult
             }
-            mediaStoreScanner.invalidateLyricsCache(result.uri)
-            scanner.bumpScanRevision()
         }
         result
     }
@@ -399,40 +420,55 @@ class LyricsRepositoryImpl @Inject constructor(
             displayName = targetDisplayName
         )
         if (result is LyricsDeleteResult.Deleted) {
-            database.withWriteTransaction {
-                trackExternalLyricsDao.deleteByFileIdAndName(
-                    fileId = fileId,
-                    displayNameLower = targetDisplayName.lowercase(Locale.ROOT)
-                )
-                val remainingTopUri = trackExternalLyricsDao.getByFileId(fileId).firstOrNull()?.uri
-                trackDao.setExternalLrcUri(fileId, remainingTopUri)
-                val existingPref = findEffectivePreferenceInDb(
-                    entity.trackFingerprint,
-                    entity.semanticKey
-                )
-                if (existingPref != null &&
-                    existingPref.selectionMode == LyricsSelectionMode.EXTERNAL_FILE.name &&
-                    existingPref.selectedFileName?.equals(
-                        targetDisplayName,
-                        ignoreCase = true
-                    ) == true
-                ) {
-                    trackLyricsPreferenceDao.upsert(
-                        TrackLyricsPreferenceEntity(
-                            trackFingerprint = entity.trackFingerprint,
-                            semanticKey = entity.semanticKey,
-                            selectionMode = LyricsSelectionMode.AUTO.name,
-                            selectedFileName = null,
-                            offsetMs = existingPref.offsetMs,
-                            updatedAtMs = System.currentTimeMillis()
+            return@withContext withContext(NonCancellable) {
+                var finalResult: LyricsDeleteResult = result
+                try {
+                    database.withWriteTransaction {
+                        scanner.markExternalLyricsMutated(fileId)
+                        trackExternalLyricsDao.deleteByFileIdAndName(
+                            fileId = fileId,
+                            displayNameLower = targetDisplayName.lowercase(Locale.ROOT)
                         )
+                        val remainingTopUri =
+                            trackExternalLyricsDao.getByFileId(fileId).firstOrNull()?.uri
+                        trackDao.setExternalLrcUri(fileId, remainingTopUri)
+                        val existingPref = findEffectivePreferenceInDb(
+                            entity.trackFingerprint,
+                            entity.semanticKey
+                        )
+                        if (existingPref != null &&
+                            existingPref.selectionMode == LyricsSelectionMode.EXTERNAL_FILE.name &&
+                            existingPref.selectedFileName?.equals(
+                                targetDisplayName,
+                                ignoreCase = true
+                            ) == true
+                        ) {
+                            trackLyricsPreferenceDao.upsert(
+                                TrackLyricsPreferenceEntity(
+                                    trackFingerprint = entity.trackFingerprint,
+                                    semanticKey = entity.semanticKey,
+                                    selectionMode = LyricsSelectionMode.AUTO.name,
+                                    selectedFileName = null,
+                                    offsetMs = existingPref.offsetMs,
+                                    updatedAtMs = System.currentTimeMillis()
+                                )
+                            )
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    finalResult = LyricsDeleteResult.Error(
+                        e.message ?: "Failed to update lyrics index"
                     )
+                } finally {
+                    if (deletedUri != null) {
+                        mediaStoreScanner.invalidateLyricsCache(deletedUri)
+                    }
+                    scanner.bumpScanRevision()
                 }
+                finalResult
             }
-            if (deletedUri != null) {
-                mediaStoreScanner.invalidateLyricsCache(deletedUri)
-            }
-            scanner.bumpScanRevision()
         }
         result
     }
@@ -464,27 +500,40 @@ class LyricsRepositoryImpl @Inject constructor(
             selectAfterSave = false
         )
         if (saveResult is LyricsSaveResult.Saved) {
-            val entity = trackDao.getEntity(fileId)
-            if (entity != null) {
-                database.withWriteTransaction {
-                    val existing = findEffectivePreferenceInDb(
-                        entity.trackFingerprint,
-                        entity.semanticKey
+            return@withContext withContext(NonCancellable) {
+                var finalResult: LyricsSaveResult = saveResult
+                try {
+                    val entity = trackDao.getEntity(fileId)
+                    if (entity != null) {
+                        database.withWriteTransaction {
+                            val existing = findEffectivePreferenceInDb(
+                                entity.trackFingerprint,
+                                entity.semanticKey
+                            )
+                            trackLyricsPreferenceDao.upsert(
+                                TrackLyricsPreferenceEntity(
+                                    trackFingerprint = entity.trackFingerprint,
+                                    semanticKey = entity.semanticKey,
+                                    selectionMode = existing?.selectionMode
+                                        ?: LyricsSelectionMode.AUTO.name,
+                                    selectedFileName = existing?.selectedFileName,
+                                    offsetMs = 0L,
+                                    updatedAtMs = System.currentTimeMillis()
+                                )
+                            )
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    finalResult = LyricsSaveResult.Error(
+                        e.message ?: "Failed to reset lyrics offset"
                     )
-                    trackLyricsPreferenceDao.upsert(
-                        TrackLyricsPreferenceEntity(
-                            trackFingerprint = entity.trackFingerprint,
-                            semanticKey = entity.semanticKey,
-                            selectionMode = existing?.selectionMode
-                                ?: LyricsSelectionMode.AUTO.name,
-                            selectedFileName = existing?.selectedFileName,
-                            offsetMs = 0L,
-                            updatedAtMs = System.currentTimeMillis()
-                        )
-                    )
+                } finally {
+                    scanner.bumpScanRevision()
                 }
+                finalResult
             }
-            scanner.bumpScanRevision()
         }
         saveResult
     }

@@ -123,11 +123,6 @@ interface LyricsRepository {
 
     suspend fun inspectExternalLyricsFile(uri: String): Result<ImportedLyricsPreview>
 
-    suspend fun inspectRawLyricsText(
-        rawText: String,
-        originalFileName: String = ""
-    ): ImportedLyricsPreview
-
     suspend fun setTrackLyricsSelection(
         fileId: Long,
         mode: LyricsSelectionMode,
@@ -135,6 +130,8 @@ interface LyricsRepository {
     )
 
     suspend fun setTrackLyricsOffset(fileId: Long, offsetMs: Long)
+
+    suspend fun adjustTrackLyricsOffset(fileId: Long, deltaMs: Long): Long
 
     suspend fun saveExternalLyrics(
         fileId: Long,

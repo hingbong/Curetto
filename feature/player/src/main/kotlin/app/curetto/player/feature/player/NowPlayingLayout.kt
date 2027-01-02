@@ -75,6 +75,9 @@ internal fun specRowHeight(
     return maxOf(48.dp, maxOf(badgeHeight, specTextHeight) + innerVerticalPadding * 2)
 }
 
+internal fun artistRowHeight(artistStyle: TextStyle, density: Density): Dp =
+    maxOf(48.dp, with(density) { artistStyle.lineHeight.toDp() })
+
 /**
  * Fixed vertical space occupied by everything around the portrait artwork area. The artwork
  * region takes the remaining height; when that would drop below [PORTRAIT_ARTWORK_MIN_SIZE] the
@@ -87,7 +90,6 @@ internal fun portraitFixedChromeHeight(): Dp {
     fun lineHeight(style: TextStyle): Dp = with(density) { style.lineHeight.toDp() }
 
     val titleLineHeight = lineHeight(typography.headlineSmall)
-    val artistLineHeight = lineHeight(typography.titleMedium)
     val labelMediumLineHeight = lineHeight(typography.labelMedium)
     val labelLargeLineHeight = lineHeight(typography.labelLarge)
     val activeLyricLineHeight = lineHeight(typography.titleMedium)
@@ -101,7 +103,8 @@ internal fun portraitFixedChromeHeight(): Dp {
         labelMediumStyle = typography.labelMedium,
         density = density
     )
-    val metadataHeight = titleLineHeight + artistLineHeight + 4.dp + specHeight + 6.dp
+    val metadataHeight = titleLineHeight + artistRowHeight(typography.titleMedium, density) +
+        specHeight
     val progressHeight = 48.dp + labelMediumLineHeight
     val controlsHeight = 4.dp + 72.dp
     val lyricsViewHeight =
@@ -299,7 +302,7 @@ internal fun TrackMetadataAndControls(
     }
     Box(
         modifier = Modifier
-            .padding(top = if (compact) 2.dp else 4.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(6.dp))
             .then(
                 if (canOpenArtist) {
@@ -333,7 +336,6 @@ internal fun TrackMetadataAndControls(
         density = density
     )
     // Always reserve the same slot so the Hi-Res badge and spec text never shift the controls.
-    Spacer(modifier = Modifier.height(if (compact) 2.dp else 6.dp))
     Box(
         modifier = Modifier
             .fillMaxWidth()

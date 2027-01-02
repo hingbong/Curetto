@@ -61,9 +61,7 @@ internal fun NowPlayingTopBar(
     val hasTrack = track != null
     var menuExpanded by remember { mutableStateOf(false) }
     LaunchedEffect(isPresented, track?.fileId) {
-        if (!isPresented || track == null) {
-            menuExpanded = false
-        }
+        menuExpanded = false
     }
     val artistTargets = remember(track?.artists, track?.albumArtists) {
         track?.let { resolveTrackArtistTargets(it) }

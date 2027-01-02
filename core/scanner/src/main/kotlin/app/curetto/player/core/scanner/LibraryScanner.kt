@@ -56,6 +56,7 @@ class LibraryScanner @Inject constructor(
     private val identityManager: DeviceIdentityManager
 ) {
     private val scanMutex = Mutex()
+    private val externalLyricsMutations = ExternalLyricsMutationTracker()
     private val mutableProgress = MutableStateFlow(ScanProgress())
     private val mutableScanRevision = MutableStateFlow(0L)
     private var previousStoredTitleKeys: Set<String> = emptySet()
@@ -68,6 +69,10 @@ class LibraryScanner @Inject constructor(
 
     internal fun bumpScanRevision() {
         mutableScanRevision.value += 1L
+    }
+
+    internal fun markExternalLyricsMutated(fileId: Long) {
+        externalLyricsMutations.markMutated(fileId)
     }
 
     /**
@@ -124,6 +129,7 @@ class LibraryScanner @Inject constructor(
                     val overrides = trackOverrideDao.getOverrides()
                         .associate { it.trackFingerprint to it.isForceIncluded }
                     val existingRows = trackDao.getScanRows().associateBy { it.fileId }
+                    val externalLyricsScanStartSeq = externalLyricsMutations.currentSeq()
                     val existingExternalByFileId = trackExternalLyricsDao.getAll()
                         .groupBy { it.fileId }
                     val storedSortKeys = StoredSortKeyIndex(trackSortKeyDao.getAll())
@@ -293,43 +299,65 @@ class LibraryScanner @Inject constructor(
                         return@withLock ScanOutcome.REFUSED_PERMANENT
                     }
                     val deletedIds = existingRows.keys.filter { it !in currentIds }
-                    val latestStoredSortKeys = database.withWriteTransaction {
-                        val refreshedIndex = StoredSortKeyIndex(trackSortKeyDao.getAll())
-                        for (update in pendingUnchangedUpdates) {
-                            val refreshed = refreshUnchangedUpdate(update, refreshedIndex)
-                            trackDao.updateUnchangedTrackState(
-                                fileId = refreshed.fileId,
-                                externalLrcUri = refreshed.externalLrcUri,
-                                sortKey = refreshed.sortKey,
-                                artistSortKey = refreshed.artistSortKey,
-                                needsSortKey = refreshed.needsSortKey,
-                                titleSortCategory = refreshed.titleSortCategory,
-                                titleOrderKey = refreshed.titleOrderKey,
-                                titleSectionKey = refreshed.titleSectionKey,
-                                artistSortCategory = refreshed.artistSortCategory,
-                                artistOrderKey = refreshed.artistOrderKey,
-                                artistSectionKey = refreshed.artistSectionKey,
-                                isExcluded = refreshed.isExcluded,
-                                excludedByRuleId = refreshed.excludedByRuleId,
-                                isForceIncluded = refreshed.isForceIncluded
-                            )
+                    val (latestStoredSortKeys, committedExternalLyricsSeq) =
+                        database.withWriteTransaction {
+                            val commitSeq = externalLyricsMutations.currentSeq()
+                            val mutatedExternalFileIds =
+                                externalLyricsMutations.mutatedFileIdsSince(
+                                    externalLyricsScanStartSeq
+                                )
+                            val refreshedIndex = StoredSortKeyIndex(trackSortKeyDao.getAll())
+                            for (update in pendingUnchangedUpdates) {
+                                val refreshed = refreshUnchangedUpdate(update, refreshedIndex)
+                                val externalLrcUri = if (update.fileId in mutatedExternalFileIds) {
+                                    trackExternalLyricsDao.getByFileId(update.fileId)
+                                        .firstOrNull()?.uri
+                                } else {
+                                    refreshed.externalLrcUri
+                                }
+                                trackDao.updateUnchangedTrackState(
+                                    fileId = refreshed.fileId,
+                                    externalLrcUri = externalLrcUri,
+                                    sortKey = refreshed.sortKey,
+                                    artistSortKey = refreshed.artistSortKey,
+                                    needsSortKey = refreshed.needsSortKey,
+                                    titleSortCategory = refreshed.titleSortCategory,
+                                    titleOrderKey = refreshed.titleOrderKey,
+                                    titleSectionKey = refreshed.titleSectionKey,
+                                    artistSortCategory = refreshed.artistSortCategory,
+                                    artistOrderKey = refreshed.artistOrderKey,
+                                    artistSectionKey = refreshed.artistSectionKey,
+                                    isExcluded = refreshed.isExcluded,
+                                    excludedByRuleId = refreshed.excludedByRuleId,
+                                    isForceIncluded = refreshed.isForceIncluded
+                                )
+                            }
+                            if (deletedIds.isNotEmpty()) {
+                                trackDao.deleteByIds(deletedIds)
+                                trackExternalLyricsDao.deleteByFileIds(deletedIds)
+                            }
+                            val refreshedUpserts = pendingUpserts.map { entity ->
+                                val refreshed = refreshUpsertEntity(entity, refreshedIndex)
+                                if (refreshed.fileId in mutatedExternalFileIds) {
+                                    val latestUri = trackExternalLyricsDao
+                                        .getByFileId(refreshed.fileId)
+                                        .firstOrNull()?.uri
+                                    refreshed.copy(externalLrcUri = latestUri)
+                                } else {
+                                    refreshed
+                                }
+                            }
+                            upsertInBatches(refreshedUpserts)
+                            for ((fileId, entries) in pendingExternalLyricsUpdates) {
+                                if (fileId in mutatedExternalFileIds) continue
+                                trackExternalLyricsDao.replaceForFileId(fileId, entries)
+                            }
+                            if (preferencesRepairState.readScanFolders() != whitelist) {
+                                throw ScanFoldersChangedException()
+                            }
+                            refreshedIndex to commitSeq
                         }
-                        if (deletedIds.isNotEmpty()) {
-                            trackDao.deleteByIds(deletedIds)
-                            trackExternalLyricsDao.deleteByFileIds(deletedIds)
-                        }
-                        val refreshedUpserts = pendingUpserts.map { entity ->
-                            refreshUpsertEntity(entity, refreshedIndex)
-                        }
-                        upsertInBatches(refreshedUpserts)
-                        for ((fileId, entries) in pendingExternalLyricsUpdates) {
-                            trackExternalLyricsDao.replaceForFileId(fileId, entries)
-                        }
-                        if (preferencesRepairState.readScanFolders() != whitelist) {
-                            throw ScanFoldersChangedException()
-                        }
-                        refreshedIndex
-                    }
+                    externalLyricsMutations.pruneUpTo(committedExternalLyricsSeq)
                     previousStoredTitleKeys = latestStoredSortKeys.titleFingerprints
                     previousStoredTitleSemanticKeys = latestStoredSortKeys.titleSemanticKeys
                     previousStoredArtistKeys = latestStoredSortKeys.artistFingerprints
@@ -796,56 +824,6 @@ class LibraryScanner @Inject constructor(
         }
     }
 
-    private fun mergeExternalLyricsForTrack(
-        fileId: Long,
-        fresh: List<DiscoveredExternalLyrics>,
-        existing: List<TrackExternalLyricsEntity>,
-        scan: ExternalLyricsMultiScanResult
-    ): List<TrackExternalLyricsEntity> {
-        if (fresh.isEmpty() && existing.isEmpty()) return emptyList()
-        val merged = ArrayList<TrackExternalLyricsEntity>(fresh.size + existing.size)
-        val freshNames = HashSet<String>(fresh.size)
-        for (item in fresh) {
-            freshNames.add(item.displayNameLower)
-            merged.add(
-                TrackExternalLyricsEntity(
-                    fileId = fileId,
-                    displayNameLower = item.displayNameLower,
-                    displayName = item.displayName,
-                    uri = item.uri,
-                    format = item.format.name,
-                    isTimed = item.isTimed,
-                    sizeBytes = item.sizeBytes,
-                    dateModifiedSec = item.dateModifiedSec,
-                    priority = item.priority
-                )
-            )
-        }
-        for (item in existing) {
-            if (item.displayNameLower in freshNames) continue
-            if (isExternalLyricsSourceIncomplete(item.uri, scan)) {
-                merged.add(item)
-            }
-        }
-        merged.sortWith(
-            compareByDescending<TrackExternalLyricsEntity> { it.priority }
-                .thenBy { it.displayNameLower }
-        )
-        return merged
-    }
-
-    private fun isExternalLyricsSourceIncomplete(
-        uri: String,
-        scan: ExternalLyricsMultiScanResult
-    ): Boolean {
-        val treePrefix = safTreePrefix(uri)
-        return if (treePrefix != null) {
-            scan.safAllIncomplete || treePrefix in scan.incompleteSafTreePrefixes
-        } else {
-            !scan.mediaStoreComplete
-        }
-    }
-
     private fun TrackEntity.toFilterTrack(): FilterTrack = FilterTrack(
         title = title,
         fileName = fileName,
@@ -884,6 +862,83 @@ class LibraryScanner @Inject constructor(
         SUCCESS,
         REFUSED_PERMANENT,
         FAILED_TRANSIENT
+    }
+}
+
+internal class ExternalLyricsMutationTracker {
+    private val lock = Any()
+    private var nextSeq = 0L
+    private val seqByFileId = HashMap<Long, Long>()
+
+    fun currentSeq(): Long = synchronized(lock) { nextSeq }
+
+    fun markMutated(fileId: Long): Long = synchronized(lock) {
+        val seq = ++nextSeq
+        seqByFileId[fileId] = seq
+        seq
+    }
+
+    fun mutatedFileIdsSince(startSeq: Long): Set<Long> = synchronized(lock) {
+        seqByFileId.filterValues { it > startSeq }.keys.toSet()
+    }
+
+    fun pruneUpTo(seq: Long) = synchronized(lock) {
+        val iter = seqByFileId.entries.iterator()
+        while (iter.hasNext()) {
+            if (iter.next().value <= seq) {
+                iter.remove()
+            }
+        }
+    }
+}
+
+internal fun mergeExternalLyricsForTrack(
+    fileId: Long,
+    fresh: List<DiscoveredExternalLyrics>,
+    existing: List<TrackExternalLyricsEntity>,
+    scan: ExternalLyricsMultiScanResult
+): List<TrackExternalLyricsEntity> {
+    if (fresh.isEmpty() && existing.isEmpty()) return emptyList()
+    val merged = ArrayList<TrackExternalLyricsEntity>(fresh.size + existing.size)
+    val freshNames = HashSet<String>(fresh.size)
+    for (item in fresh) {
+        freshNames.add(item.displayNameLower)
+        merged.add(
+            TrackExternalLyricsEntity(
+                fileId = fileId,
+                displayNameLower = item.displayNameLower,
+                displayName = item.displayName,
+                uri = item.uri,
+                format = item.format.name,
+                isTimed = item.isTimed,
+                sizeBytes = item.sizeBytes,
+                dateModifiedSec = item.dateModifiedSec,
+                priority = item.priority
+            )
+        )
+    }
+    for (item in existing) {
+        if (item.displayNameLower in freshNames) continue
+        if (isExternalLyricsSourceIncomplete(item.uri, scan)) {
+            merged.add(item)
+        }
+    }
+    merged.sortWith(
+        compareByDescending<TrackExternalLyricsEntity> { it.priority }
+            .thenBy { it.displayNameLower }
+    )
+    return merged
+}
+
+internal fun isExternalLyricsSourceIncomplete(
+    uri: String,
+    scan: ExternalLyricsMultiScanResult
+): Boolean {
+    val treePrefix = safTreePrefix(uri)
+    return if (treePrefix != null) {
+        scan.safAllIncomplete || treePrefix in scan.incompleteSafTreePrefixes
+    } else {
+        !scan.mediaStoreComplete
     }
 }
 

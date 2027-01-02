@@ -75,6 +75,8 @@
     <string name="lyrics_permission_dialog_save_message">Curetto cannot write to %1$s yet. Grant folder write access or save a copy elsewhere.</string>
     <string name="lyrics_permission_dialog_delete_title">Write permission required</string>
     <string name="lyrics_permission_dialog_delete_message">Curetto cannot delete files in %1$s yet. Grant folder write access first.</string>
+    <string name="lyrics_permission_dialog_write_offset_title">Write permission required</string>
+    <string name="lyrics_permission_dialog_write_offset_message">Curetto cannot update files in %1$s yet. Grant folder write access first.</string>
     <string name="lyrics_manager_clipboard_empty">Clipboard is empty</string>
     <string name="lyrics_manager_copied">Copied to clipboard</string>
     <string name="lyrics_manager_saved">Saved %1$s</string>

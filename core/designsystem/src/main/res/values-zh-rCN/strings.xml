@@ -73,6 +73,8 @@
     <string name="lyrics_permission_dialog_save_message">Curetto 暂无 %1$s 的写入权限。请授予文件夹写入权限，或将副本另存为其他位置。</string>
     <string name="lyrics_permission_dialog_delete_title">需要写入权限</string>
     <string name="lyrics_permission_dialog_delete_message">Curetto 暂无 %1$s 的删除权限，请先授予文件夹写入权限。</string>
+    <string name="lyrics_permission_dialog_write_offset_title">需要写入权限</string>
+    <string name="lyrics_permission_dialog_write_offset_message">Curetto 暂无 %1$s 的写入权限，请先授予文件夹写入权限。</string>
     <string name="lyrics_manager_clipboard_empty">剪贴板为空</string>
     <string name="lyrics_manager_copied">已复制到剪贴板</string>
     <string name="lyrics_manager_saved">已保存 %1$s</string>

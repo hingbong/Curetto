@@ -47,6 +47,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -65,12 +66,14 @@ import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.component.CurettoSnackbarHost
 import app.curetto.player.core.designsystem.component.lyrics.LyricsBadge
 import app.curetto.player.core.designsystem.component.lyrics.LyricsImportConfirmDialog
+import app.curetto.player.core.designsystem.component.lyrics.LyricsImportDialogState
 import app.curetto.player.core.designsystem.component.lyrics.TrackLyricsManagerSheet
 import app.curetto.player.core.designsystem.format.formatArtistsLocalized
 import app.curetto.player.core.designsystem.image.CurettoArtwork
+import app.curetto.player.core.designsystem.saf.SafDirectoryPickResult
 import app.curetto.player.core.designsystem.saf.buildInitialDocumentTreeUri
-import app.curetto.player.core.designsystem.saf.relativePathFromExternalTreeUri
-import app.curetto.player.core.designsystem.saf.takePersistableReadWriteGrant
+import app.curetto.player.core.designsystem.saf.handlePickedSafDirectory
+import app.curetto.player.core.designsystem.saf.releasePersistableReadWriteGrants
 import app.curetto.player.core.designsystem.text.UiText
 import app.curetto.player.core.designsystem.text.asString
 import app.curetto.player.core.designsystem.text.resolve
@@ -99,6 +102,8 @@ fun LyricsManagementScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {
     val filteredTracks by viewModel.filteredTracks.collectAsStateWithLifecycle()
     val selectedTrackDetail by viewModel.selectedTrackDetail.collectAsStateWithLifecycle()
     val pendingImportPreview by viewModel.pendingImportPreview.collectAsStateWithLifecycle()
+    val lyricsDialogState by viewModel.lyricsDialogState.collectAsStateWithLifecycle()
+    val optimisticLyricsOffset by viewModel.optimisticLyricsOffset.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -150,7 +155,12 @@ fun LyricsManagementScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {
     }
     val launchExportPicker: (String, String) -> Unit = { suggestedFileName, content ->
         viewModel.stageExportContent(content)
-        launchLyricsPickerSafely(viewModel) { exportPicker.launch(suggestedFileName) }
+        launchLyricsPickerSafely(
+            viewModel = viewModel,
+            onUnavailable = viewModel::clearPendingExportContent
+        ) {
+            exportPicker.launch(suggestedFileName)
+        }
     }
 
     Scaffold(
@@ -339,23 +349,39 @@ fun LyricsManagementScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {
 
     val activeDetail = selectedTrackDetail
     if (activeDetail != null) {
-        TrackLyricsManagerSheet(
-            detail = activeDetail,
-            onDismiss = viewModel::dismissTrack,
-            onSelectMode = viewModel::selectLyricsMode,
-            onOffsetChange = viewModel::setLyricsOffset,
-            onWriteOffsetToLrc = viewModel::writeOffsetToExternalLrc,
-            onReadExternalText = viewModel::readExternalLyricsText,
-            onInspectRawLyrics = viewModel::inspectRawLyricsText,
-            onSaveLyrics = viewModel::saveExternalLyrics,
-            onDeleteExternalLyrics = viewModel::deleteExternalLyrics,
-            onPickImportFile = launchImportPicker,
-            onRequestDirectoryWriteAccess = launchDirectoryPicker,
-            onExportLyrics = launchExportPicker,
-            onShowMessage = { message ->
-                viewModel.emitStatusMessage(UiText.DynamicString(message))
-            }
-        )
+        val displayedOffsetMs = optimisticLyricsOffset
+            ?.takeIf { it.first == activeDetail.track.fileId }
+            ?.second
+            ?: activeDetail.preference.offsetMs
+        LaunchedEffect(activeDetail.track.fileId, activeDetail.preference.offsetMs) {
+            viewModel.onLyricsOffsetSynced(
+                fileId = activeDetail.track.fileId,
+                offsetMs = activeDetail.preference.offsetMs
+            )
+        }
+        key(activeDetail.track.fileId) {
+            TrackLyricsManagerSheet(
+                detail = activeDetail,
+                dialogState = lyricsDialogState,
+                onDialogStateChange = viewModel::updateLyricsDialogState,
+                onDismiss = viewModel::dismissTrack,
+                onSelectMode = viewModel::selectLyricsMode,
+                onAdjustOffset = viewModel::adjustLyricsOffset,
+                onResetOffset = viewModel::resetLyricsOffset,
+                onWriteOffsetToLrc = viewModel::writeOffsetToExternalLrc,
+                onReadExternalText = viewModel::readExternalLyricsText,
+                onInspectRawLyrics = viewModel::inspectRawLyricsText,
+                onSaveLyrics = viewModel::saveExternalLyrics,
+                onDeleteExternalLyrics = viewModel::deleteExternalLyrics,
+                onPickImportFile = launchImportPicker,
+                onRequestDirectoryWriteAccess = launchDirectoryPicker,
+                onExportLyrics = launchExportPicker,
+                onShowMessage = { message ->
+                    viewModel.emitStatusMessage(UiText.DynamicString(message))
+                },
+                displayedOffsetMs = displayedOffsetMs
+            )
+        }
     }
 
     val importPreview = pendingImportPreview
@@ -366,6 +392,11 @@ fun LyricsManagementScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {
         val targetDirectory = activeDetail.matchingWhitelistPath ?: activeDetail.track.relativePath
         LyricsImportConfirmDialog(
             preview = importPreview,
+            state = lyricsDialogState.importDialog
+                ?: LyricsImportDialogState(selectedFormat = importPreview.suggestedFormat),
+            onStateChange = { updated ->
+                viewModel.updateLyricsDialogState { it.copy(importDialog = updated) }
+            },
             audioFileName = activeDetail.track.fileName,
             existingExternalNames = existingNames,
             writeAccess = activeDetail.writeAccess,
@@ -507,10 +538,15 @@ private fun formatOffsetBadge(offsetMs: Long): String {
     return if (offsetMs > 0L) "+$formatted" else "-$formatted"
 }
 
-private fun launchLyricsPickerSafely(viewModel: LyricsManagementViewModel, launch: () -> Unit) {
+private fun launchLyricsPickerSafely(
+    viewModel: LyricsManagementViewModel,
+    onUnavailable: () -> Unit = {},
+    launch: () -> Unit
+) {
     try {
         launch()
     } catch (_: ActivityNotFoundException) {
+        onUnavailable()
         viewModel.reportError(UiText.StringResource(R.string.saf_picker_unavailable))
     }
 }
@@ -520,19 +556,20 @@ private fun handleGrantedLyricsDirectory(
     uri: Uri,
     viewModel: LyricsManagementViewModel
 ) {
-    val relativePath = relativePathFromExternalTreeUri(uri)
-    if (relativePath == null) {
-        viewModel.reportError(UiText.StringResource(R.string.unrecognized_directory))
-        return
+    when (val result = handlePickedSafDirectory(context, uri)) {
+        SafDirectoryPickResult.UnrecognizedDirectory -> {
+            viewModel.reportError(UiText.StringResource(R.string.unrecognized_directory))
+        }
+        SafDirectoryPickResult.PermissionDenied -> {
+            viewModel.reportError(UiText.StringResource(R.string.whitelist_permission_failed))
+        }
+        is SafDirectoryPickResult.Granted -> {
+            viewModel.onSafDirectoryGranted(
+                relativePath = result.relativePath,
+                treeUri = result.treeUri,
+                writeGranted = result.writeGranted,
+                onReleaseUris = { uris -> releasePersistableReadWriteGrants(context, uris) }
+            )
+        }
     }
-    val outcome = takePersistableReadWriteGrant(context, uri)
-    if (!outcome.readGranted) {
-        viewModel.reportError(UiText.StringResource(R.string.whitelist_permission_failed))
-        return
-    }
-    viewModel.onSafDirectoryGranted(
-        relativePath = relativePath,
-        treeUri = uri.toString(),
-        writeGranted = outcome.writeGranted
-    )
 }

@@ -67,18 +67,20 @@ import app.curetto.player.core.model.TrackLyricsDetail
 import app.curetto.player.core.model.siblingLyricsFileName
 import java.util.Locale
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-
-private const val MAX_OFFSET_MS = 3_600_000L
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrackLyricsManagerSheet(
     detail: TrackLyricsDetail,
+    dialogState: LyricsManagerDialogState,
+    onDialogStateChange: ((LyricsManagerDialogState) -> LyricsManagerDialogState) -> Unit,
     onDismiss: () -> Unit,
     onSelectMode: (LyricsSelectionMode, String?) -> Unit,
-    onOffsetChange: (Long) -> Unit,
-    onWriteOffsetToLrc: (displayName: String, offsetMs: Long) -> Unit,
+    onAdjustOffset: (deltaMs: Long) -> Unit,
+    onResetOffset: () -> Unit,
+    onWriteOffsetToLrc: suspend (displayName: String, offsetMs: Long) -> LyricsSaveResult,
     onReadExternalText: suspend (uri: String) -> Result<String>,
     onInspectRawLyrics: (rawText: String, originalFileName: String) -> ImportedLyricsPreview,
     onSaveLyrics: suspend (
@@ -90,7 +92,8 @@ fun TrackLyricsManagerSheet(
     onPickImportFile: () -> Unit,
     onRequestDirectoryWriteAccess: (String?) -> Unit,
     onExportLyrics: (suggestedFileName: String, content: String) -> Unit,
-    onShowMessage: (String) -> Unit
+    onShowMessage: (String) -> Unit,
+    displayedOffsetMs: Long = detail.preference.offsetMs
 ) {
     val context = LocalContext.current
     val currentResources by rememberUpdatedState(LocalResources.current)
@@ -101,20 +104,31 @@ fun TrackLyricsManagerSheet(
     )
     val track = detail.track
     val targetDirectory = detail.matchingWhitelistPath ?: track.relativePath
+    val scopedDialogState = if (dialogState.fileId == track.fileId) {
+        dialogState
+    } else {
+        LyricsManagerDialogState(fileId = track.fileId)
+    }
     val existingExternalNames = remember(detail.externalFiles) {
         detail.externalFiles.mapTo(HashSet()) { it.displayName }
     }
     val hasAnyTimedSource = detail.activeInfo.isTimed ||
         detail.externalFiles.any { it.isTimed } ||
         detail.embedded?.isTimed == true
-    val showOffsetSection = hasAnyTimedSource || detail.preference.offsetMs != 0L
+    val showOffsetSection = hasAnyTimedSource || displayedOffsetMs != 0L
 
     var isBusy by remember { mutableStateOf(false) }
-    var editorState by remember { mutableStateOf<EditorState?>(null) }
-    var previewState by remember { mutableStateOf<PreviewState?>(null) }
-    var pendingDeleteFile by remember { mutableStateOf<String?>(null) }
-    var pendingConflict by remember { mutableStateOf<PendingSaveConflict?>(null) }
-    var pendingPermission by remember { mutableStateOf<PendingPermissionDialog?>(null) }
+
+    fun updateDialogState(transform: (LyricsManagerDialogState) -> LyricsManagerDialogState) {
+        onDialogStateChange { current ->
+            val base = if (current.fileId == track.fileId) {
+                current
+            } else {
+                LyricsManagerDialogState(fileId = track.fileId)
+            }
+            transform(base).copy(fileId = track.fileId)
+        }
+    }
 
     val emptyClipboardMessage = stringResource(R.string.lyrics_manager_clipboard_empty)
     val copiedMessage = stringResource(R.string.lyrics_manager_copied)
@@ -130,14 +144,22 @@ fun TrackLyricsManagerSheet(
         scope.launch {
             val result = try {
                 onSaveLyrics(content, format, overwrite)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LyricsSaveResult.Error(e.message.orEmpty())
             } finally {
                 isBusy = false
             }
             when (result) {
                 is LyricsSaveResult.Saved -> {
-                    pendingConflict = null
-                    pendingPermission = null
-                    editorState = null
+                    updateDialogState {
+                        it.copy(
+                            pendingConflict = null,
+                            pendingPermission = null,
+                            editor = null
+                        )
+                    }
                     onShowMessage(
                         currentResources.getString(
                             R.string.lyrics_manager_saved,
@@ -146,18 +168,26 @@ fun TrackLyricsManagerSheet(
                     )
                 }
                 is LyricsSaveResult.Conflict -> {
-                    pendingConflict = PendingSaveConflict(
-                        existingFileName = result.existingFileName,
-                        content = content,
-                        format = format
-                    )
+                    updateDialogState {
+                        it.copy(
+                            pendingConflict = LyricsPendingConflict(
+                                existingFileName = result.existingFileName,
+                                content = content,
+                                format = format
+                            )
+                        )
+                    }
                 }
                 is LyricsSaveResult.WritePermissionRequired -> {
-                    pendingPermission = PendingPermissionDialog.Save(
-                        relativePath = result.relativePath,
-                        suggestedFileName = siblingLyricsFileName(track.fileName, format),
-                        content = content
-                    )
+                    updateDialogState {
+                        it.copy(
+                            pendingPermission = LyricsPendingPermission.Save(
+                                relativePath = result.relativePath,
+                                suggestedFileName = siblingLyricsFileName(track.fileName, format),
+                                content = content
+                            )
+                        )
+                    }
                 }
                 is LyricsSaveResult.Error -> {
                     onShowMessage(
@@ -177,6 +207,10 @@ fun TrackLyricsManagerSheet(
         scope.launch {
             val result = try {
                 onDeleteExternalLyrics(displayName)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LyricsDeleteResult.Error(e.message.orEmpty())
             } finally {
                 isBusy = false
             }
@@ -187,7 +221,11 @@ fun TrackLyricsManagerSheet(
                     )
                 }
                 is LyricsDeleteResult.WritePermissionRequired -> {
-                    pendingPermission = PendingPermissionDialog.Delete(result.relativePath)
+                    updateDialogState {
+                        it.copy(
+                            pendingPermission = LyricsPendingPermission.Delete(result.relativePath)
+                        )
+                    }
                 }
                 is LyricsDeleteResult.Error -> {
                     onShowMessage(
@@ -207,6 +245,10 @@ fun TrackLyricsManagerSheet(
         scope.launch {
             val result = try {
                 onReadExternalText(file.uri)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
             } finally {
                 isBusy = false
             }
@@ -214,9 +256,64 @@ fun TrackLyricsManagerSheet(
         }
     }
 
-    fun adjustOffset(deltaMs: Long) {
-        val next = (detail.preference.offsetMs + deltaMs).coerceIn(-MAX_OFFSET_MS, MAX_OFFSET_MS)
-        onOffsetChange(next)
+    fun writeOffsetToLrc(displayName: String, offsetMs: Long) {
+        if (isBusy) return
+        if (detail.writeAccess != LyricsDirectoryWriteAccess.WRITABLE) {
+            updateDialogState {
+                it.copy(
+                    pendingPermission = LyricsPendingPermission.WriteOffset(targetDirectory)
+                )
+            }
+            return
+        }
+        isBusy = true
+        scope.launch {
+            val result = try {
+                onWriteOffsetToLrc(displayName, offsetMs)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LyricsSaveResult.Error(e.message.orEmpty())
+            } finally {
+                isBusy = false
+            }
+            when (result) {
+                is LyricsSaveResult.Saved -> {
+                    updateDialogState { it.copy(pendingPermission = null) }
+                    onShowMessage(
+                        currentResources.getString(
+                            R.string.lyrics_offset_written,
+                            result.fileName
+                        )
+                    )
+                }
+                is LyricsSaveResult.WritePermissionRequired -> {
+                    updateDialogState {
+                        it.copy(
+                            pendingPermission = LyricsPendingPermission.WriteOffset(
+                                result.relativePath
+                            )
+                        )
+                    }
+                }
+                is LyricsSaveResult.Conflict -> {
+                    onShowMessage(
+                        currentResources.getString(
+                            R.string.lyrics_operation_failed,
+                            result.existingFileName
+                        )
+                    )
+                }
+                is LyricsSaveResult.Error -> {
+                    onShowMessage(
+                        currentResources.getString(
+                            R.string.lyrics_operation_failed,
+                            result.message
+                        )
+                    )
+                }
+            }
+        }
     }
 
     ModalBottomSheet(
@@ -281,15 +378,21 @@ fun TrackLyricsManagerSheet(
                             } else {
                                 LyricsFileFormat.LRC
                             }
-                            editorState = EditorState(initialText = pasted, initialFormat = format)
+                            updateDialogState {
+                                it.copy(editor = LyricsEditorDraft(text = pasted, format = format))
+                            }
                         }
                     },
                     onImportFile = onPickImportFile,
                     onNew = {
-                        editorState = EditorState(
-                            initialText = "",
-                            initialFormat = LyricsFileFormat.LRC
-                        )
+                        updateDialogState {
+                            it.copy(
+                                editor = LyricsEditorDraft(
+                                    text = "",
+                                    format = LyricsFileFormat.LRC
+                                )
+                            )
+                        }
                     }
                 )
             }
@@ -336,20 +439,28 @@ fun TrackLyricsManagerSheet(
                     },
                     onPreview = {
                         readExternalFile(file) { text ->
-                            previewState = PreviewState(
-                                title = file.displayName,
-                                text = text,
-                                readOnlyNote = null,
-                                extractFormat = null
-                            )
+                            updateDialogState {
+                                it.copy(
+                                    preview = LyricsPreviewDraft(
+                                        title = file.displayName,
+                                        text = text,
+                                        readOnlyNote = null,
+                                        extractFormat = null
+                                    )
+                                )
+                            }
                         }
                     },
                     onEdit = {
                         readExternalFile(file) { text ->
-                            editorState = EditorState(
-                                initialText = text,
-                                initialFormat = file.format
-                            )
+                            updateDialogState {
+                                it.copy(
+                                    editor = LyricsEditorDraft(
+                                        text = text,
+                                        format = file.format
+                                    )
+                                )
+                            }
                         }
                     },
                     onCopy = {
@@ -358,7 +469,9 @@ fun TrackLyricsManagerSheet(
                             onShowMessage(copiedMessage)
                         }
                     },
-                    onDelete = { pendingDeleteFile = file.displayName }
+                    onDelete = {
+                        updateDialogState { it.copy(pendingDeleteFile = file.displayName) }
+                    }
                 )
             }
 
@@ -372,22 +485,30 @@ fun TrackLyricsManagerSheet(
                         actionsEnabled = !isBusy,
                         onSelect = { onSelectMode(LyricsSelectionMode.EMBEDDED, null) },
                         onPreview = {
-                            previewState = PreviewState(
-                                title = embeddedTitle,
-                                text = embedded.rawText,
-                                readOnlyNote = embeddedReadOnlyNote,
-                                extractFormat = embedded.detectedFormat
-                            )
+                            updateDialogState {
+                                it.copy(
+                                    preview = LyricsPreviewDraft(
+                                        title = embeddedTitle,
+                                        text = embedded.rawText,
+                                        readOnlyNote = embeddedReadOnlyNote,
+                                        extractFormat = embedded.detectedFormat
+                                    )
+                                )
+                            }
                         },
                         onCopy = {
                             copyTextToClipboard(context, embeddedTitle, embedded.rawText)
                             onShowMessage(copiedMessage)
                         },
                         onExtract = {
-                            editorState = EditorState(
-                                initialText = embedded.rawText,
-                                initialFormat = embedded.detectedFormat
-                            )
+                            updateDialogState {
+                                it.copy(
+                                    editor = LyricsEditorDraft(
+                                        text = embedded.rawText,
+                                        format = embedded.detectedFormat
+                                    )
+                                )
+                            }
                         }
                     )
                 }
@@ -407,24 +528,30 @@ fun TrackLyricsManagerSheet(
                     HorizontalDivider()
                     Spacer(modifier = Modifier.height(8.dp))
                     TimingOffsetSection(
-                        offsetMs = detail.preference.offsetMs,
+                        offsetMs = displayedOffsetMs,
                         activeInfo = detail.activeInfo,
                         enabled = !isBusy,
-                        onAdjust = ::adjustOffset,
-                        onReset = { onOffsetChange(0L) },
-                        onWriteOffsetToLrc = onWriteOffsetToLrc
+                        onAdjust = onAdjustOffset,
+                        onReset = onResetOffset,
+                        onWriteOffsetToLrc = ::writeOffsetToLrc
                     )
                 }
             }
         }
     }
 
-    val currentEditor = editorState
+    val currentEditor = scopedDialogState.editor
     if (currentEditor != null) {
         LyricsEditorDialog(
             audioFileName = track.fileName,
-            initialText = currentEditor.initialText,
-            initialFormat = currentEditor.initialFormat,
+            text = currentEditor.text,
+            onTextChange = { value ->
+                updateDialogState { it.copy(editor = it.editor?.copy(text = value)) }
+            },
+            selectedFormat = currentEditor.format,
+            onFormatChange = { format ->
+                updateDialogState { it.copy(editor = it.editor?.copy(format = format)) }
+            },
             existingExternalNames = existingExternalNames,
             writeAccess = detail.writeAccess,
             isSaving = isBusy,
@@ -434,11 +561,11 @@ fun TrackLyricsManagerSheet(
             },
             onExport = onExportLyrics,
             onRequestDirectoryWriteAccess = { onRequestDirectoryWriteAccess(targetDirectory) },
-            onDismiss = { editorState = null }
+            onDismiss = { updateDialogState { it.copy(editor = null) } }
         )
     }
 
-    val currentPreview = previewState
+    val currentPreview = scopedDialogState.preview
     if (currentPreview != null) {
         LyricsPreviewDialog(
             title = currentPreview.title,
@@ -450,27 +577,31 @@ fun TrackLyricsManagerSheet(
             },
             onExtract = currentPreview.extractFormat?.let { format ->
                 {
-                    previewState = null
-                    editorState = EditorState(
-                        initialText = currentPreview.text,
-                        initialFormat = format
-                    )
+                    updateDialogState {
+                        it.copy(
+                            preview = null,
+                            editor = LyricsEditorDraft(
+                                text = currentPreview.text,
+                                format = format
+                            )
+                        )
+                    }
                 }
             },
-            onDismiss = { previewState = null }
+            onDismiss = { updateDialogState { it.copy(preview = null) } }
         )
     }
 
-    val fileToDelete = pendingDeleteFile
+    val fileToDelete = scopedDialogState.pendingDeleteFile
     if (fileToDelete != null) {
         AlertDialog(
-            onDismissRequest = { pendingDeleteFile = null },
+            onDismissRequest = { updateDialogState { it.copy(pendingDeleteFile = null) } },
             title = { Text(stringResource(R.string.lyrics_delete_title)) },
             text = { Text(stringResource(R.string.lyrics_delete_message, fileToDelete)) },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        pendingDeleteFile = null
+                        updateDialogState { it.copy(pendingDeleteFile = null) }
                         deleteFile(fileToDelete)
                     }
                 ) {
@@ -481,79 +612,69 @@ fun TrackLyricsManagerSheet(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteFile = null }) {
+                TextButton(onClick = { updateDialogState { it.copy(pendingDeleteFile = null) } }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             }
         )
     }
 
-    val conflict = pendingConflict
+    val conflict = scopedDialogState.pendingConflict
     if (conflict != null) {
         LyricsConflictDialog(
             existingFileName = conflict.existingFileName,
             onConfirm = {
-                pendingConflict = null
+                updateDialogState { it.copy(pendingConflict = null) }
                 saveWithConflictHandling(conflict.content, conflict.format, overwrite = true)
             },
-            onDismiss = { pendingConflict = null }
+            onDismiss = { updateDialogState { it.copy(pendingConflict = null) } }
         )
     }
 
-    val permission = pendingPermission
+    val permission = scopedDialogState.pendingPermission
     if (permission != null) {
         when (permission) {
-            is PendingPermissionDialog.Save -> {
+            is LyricsPendingPermission.Save -> {
                 LyricsWritePermissionDialog(
                     relativePath = permission.relativePath,
-                    allowExport = true,
+                    action = LyricsWritePermissionAction.SAVE,
                     onGrantAccess = {
-                        pendingPermission = null
+                        updateDialogState { it.copy(pendingPermission = null) }
                         onRequestDirectoryWriteAccess(targetDirectory)
                     },
                     onExport = {
-                        pendingPermission = null
+                        updateDialogState { it.copy(pendingPermission = null) }
                         onExportLyrics(permission.suggestedFileName, permission.content)
                     },
-                    onDismiss = { pendingPermission = null }
+                    onDismiss = { updateDialogState { it.copy(pendingPermission = null) } }
                 )
             }
-            is PendingPermissionDialog.Delete -> {
+            is LyricsPendingPermission.Delete -> {
                 LyricsWritePermissionDialog(
                     relativePath = permission.relativePath,
-                    allowExport = false,
+                    action = LyricsWritePermissionAction.DELETE,
                     onGrantAccess = {
-                        pendingPermission = null
+                        updateDialogState { it.copy(pendingPermission = null) }
                         onRequestDirectoryWriteAccess(targetDirectory)
                     },
                     onExport = {},
-                    onDismiss = { pendingPermission = null }
+                    onDismiss = { updateDialogState { it.copy(pendingPermission = null) } }
+                )
+            }
+            is LyricsPendingPermission.WriteOffset -> {
+                LyricsWritePermissionDialog(
+                    relativePath = permission.relativePath,
+                    action = LyricsWritePermissionAction.WRITE_OFFSET,
+                    onGrantAccess = {
+                        updateDialogState { it.copy(pendingPermission = null) }
+                        onRequestDirectoryWriteAccess(targetDirectory)
+                    },
+                    onExport = {},
+                    onDismiss = { updateDialogState { it.copy(pendingPermission = null) } }
                 )
             }
         }
     }
-}
-
-private data class EditorState(val initialText: String, val initialFormat: LyricsFileFormat)
-
-private data class PreviewState(
-    val title: String,
-    val text: String,
-    val readOnlyNote: String?,
-    val extractFormat: LyricsFileFormat?
-)
-
-private data class PendingSaveConflict(
-    val existingFileName: String,
-    val content: String,
-    val format: LyricsFileFormat
-)
-
-private sealed interface PendingPermissionDialog {
-    data class Save(val relativePath: String, val suggestedFileName: String, val content: String) :
-        PendingPermissionDialog
-
-    data class Delete(val relativePath: String) : PendingPermissionDialog
 }
 
 @Composable

@@ -314,16 +314,6 @@ object LyricsResolver {
         }
     }
 
-    internal fun isReadableExternalLyrics(
-        bytes: ByteArray,
-        preferredLocale: Locale = Locale.getDefault(),
-        expectTtml: Boolean = false
-    ): Boolean = if (expectTtml) {
-        TtmlParser.looksLikeTtml(bytes) && TtmlParser.parse(bytes, preferredLocale).isNotEmpty()
-    } else {
-        bytes.isNotEmpty() && parseExternal(bytes, preferredLocale) != null
-    }
-
     private fun summarize(
         lines: List<LrcLine>,
         detectedFormat: LyricsFileFormat

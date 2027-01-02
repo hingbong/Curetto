@@ -33,22 +33,60 @@ fun takePersistableReadWriteGrant(context: Context, uri: Uri): SafGrantOutcome {
 fun releasePersistableReadWriteGrants(context: Context, uriStrings: List<String>) {
     val resolver = context.contentResolver
     for (uriString in uriStrings) {
-        val uri = runCatching { uriString.toUri() }.getOrNull() ?: continue
-        val releasedCombined = runCatching {
+        val uri = try {
+            uriString.toUri()
+        } catch (_: RuntimeException) {
+            continue
+        }
+        val releasedCombined = try {
             resolver.releasePersistableUriPermission(uri, READ_WRITE_FLAGS)
-        }.isSuccess
+            true
+        } catch (_: SecurityException) {
+            false
+        } catch (_: RuntimeException) {
+            false
+        }
         if (!releasedCombined) {
-            runCatching {
+            try {
                 resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {
+                // Best-effort cleanup; ignore missing or revoked grants.
+            } catch (_: RuntimeException) {
+                // Best-effort cleanup; ignore invalid provider state.
             }
-            runCatching {
+            try {
                 resolver.releasePersistableUriPermission(
                     uri,
                     Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
+            } catch (_: SecurityException) {
+                // Best-effort cleanup; ignore missing or revoked grants.
+            } catch (_: RuntimeException) {
+                // Best-effort cleanup; ignore invalid provider state.
             }
         }
     }
+}
+
+sealed interface SafDirectoryPickResult {
+    data object UnrecognizedDirectory : SafDirectoryPickResult
+    data object PermissionDenied : SafDirectoryPickResult
+    data class Granted(val relativePath: String, val treeUri: String, val writeGranted: Boolean) :
+        SafDirectoryPickResult
+}
+
+fun handlePickedSafDirectory(context: Context, uri: Uri): SafDirectoryPickResult {
+    val relativePath = relativePathFromExternalTreeUri(uri)
+        ?: return SafDirectoryPickResult.UnrecognizedDirectory
+    val outcome = takePersistableReadWriteGrant(context, uri)
+    if (!outcome.readGranted) {
+        return SafDirectoryPickResult.PermissionDenied
+    }
+    return SafDirectoryPickResult.Granted(
+        relativePath = relativePath,
+        treeUri = uri.toString(),
+        writeGranted = outcome.writeGranted
+    )
 }
 
 fun buildInitialDocumentTreeUri(relativePath: String?): Uri? {

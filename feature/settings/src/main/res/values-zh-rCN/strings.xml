@@ -143,9 +143,6 @@
     <string name="lyrics_management_badge_static">纯文本</string>
     <string name="lyrics_management_badge_manual">手动</string>
     <string name="lyrics_management_update_failed">更新歌词设置失败：%1$s</string>
-    <string name="lyrics_management_save_failed">保存歌词失败：%1$s</string>
-    <string name="lyrics_management_offset_written">已将偏移写入 %1$s</string>
-    <string name="lyrics_management_write_permission_required">需要 %1$s 的写入权限</string>
     <string name="lyrics_management_import_failed">导入歌词失败：%1$s</string>
     <string name="lyrics_management_exported">歌词已导出</string>
     <string name="lyrics_management_write_access_granted">已授予文件夹写入权限</string>

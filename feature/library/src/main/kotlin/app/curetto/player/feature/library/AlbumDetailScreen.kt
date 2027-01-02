@@ -59,6 +59,7 @@ import app.curetto.player.core.designsystem.R as DesignR
 import app.curetto.player.core.designsystem.animation.curettoSharedElement
 import app.curetto.player.core.designsystem.component.CurettoSnackbarHost
 import app.curetto.player.core.designsystem.component.HiResBadge
+import app.curetto.player.core.designsystem.component.TrackArtistTargets
 import app.curetto.player.core.designsystem.image.CurettoArtwork
 import app.curetto.player.core.designsystem.text.UiText
 import app.curetto.player.core.designsystem.text.resolve
@@ -79,6 +80,7 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.Locale
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -288,15 +290,18 @@ fun AlbumDetailScreen(
                                     HiResBadge()
                                 }
                             }
-                            if (header.artists.isNotEmpty()) {
+                            if (header.artistTargets.names.isNotEmpty()) {
                                 Text(
-                                    text = header.artists.joinToString(separator = " / "),
+                                    text = header.artistTargets.names
+                                        .joinToString(separator = " / "),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.primary,
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier
                                         .padding(top = 4.dp)
-                                        .clickable { onOpenArtist(header.artists.first(), false) }
+                                        .clickable {
+                                            trackInspector.openArtist(header.artistTargets)
+                                        }
                                 )
                             }
                             Text(
@@ -411,19 +416,37 @@ fun AlbumDetailScreen(
     )
 }
 
-private data class AlbumDetailHeader(
+internal data class AlbumDetailHeader(
     val albumName: String,
-    val artists: List<String>,
+    val artistTargets: TrackArtistTargets,
     val year: Int?,
     val artworkUri: String?,
     val hasHiRes: Boolean
 )
 
-private fun albumDetailHeader(tracks: List<TrackSummary>, fallbackName: String): AlbumDetailHeader {
-    val albumArtists = tracks.flatMap { it.albumArtists }.distinct()
+internal fun albumDetailHeader(
+    tracks: List<TrackSummary>,
+    fallbackName: String
+): AlbumDetailHeader {
+    val albumArtists = tracks.flatMap { it.albumArtists }
+        .map(String::trim)
+        .filter(String::isNotEmpty)
+        .distinctBy { it.lowercase(Locale.ROOT) }
+    val artistTargets = if (albumArtists.isNotEmpty()) {
+        TrackArtistTargets(names = albumArtists, albumArtistOnly = true)
+    } else {
+        TrackArtistTargets(
+            names = tracks.flatMap { it.artists }
+                .map(String::trim)
+                .filter(String::isNotEmpty)
+                .distinctBy { it.lowercase(Locale.ROOT) },
+            albumArtistOnly = false
+        )
+    }
     return AlbumDetailHeader(
-        albumName = tracks.firstOrNull()?.albumName?.takeIf { it.isNotBlank() } ?: fallbackName,
-        artists = albumArtists.ifEmpty { tracks.flatMap { it.artists }.distinct() },
+        albumName = tracks.firstOrNull()?.albumName?.takeIf { it.isNotBlank() }
+            ?: fallbackName,
+        artistTargets = artistTargets,
         year = tracks.firstNotNullOfOrNull { it.year },
         artworkUri = tracks.firstOrNull { it.hasArtwork }?.contentUri
             ?: tracks.firstOrNull()?.contentUri,

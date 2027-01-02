@@ -31,6 +31,7 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -54,11 +55,13 @@ import app.curetto.player.core.designsystem.component.TrackArtistPickerDialog
 import app.curetto.player.core.designsystem.component.TrackArtistTargets
 import app.curetto.player.core.designsystem.component.TrackDetailBottomSheet
 import app.curetto.player.core.designsystem.component.lyrics.LyricsImportConfirmDialog
+import app.curetto.player.core.designsystem.component.lyrics.LyricsImportDialogState
 import app.curetto.player.core.designsystem.component.lyrics.TrackLyricsManagerSheet
 import app.curetto.player.core.designsystem.image.CurettoArtwork
+import app.curetto.player.core.designsystem.saf.SafDirectoryPickResult
 import app.curetto.player.core.designsystem.saf.buildInitialDocumentTreeUri
-import app.curetto.player.core.designsystem.saf.relativePathFromExternalTreeUri
-import app.curetto.player.core.designsystem.saf.takePersistableReadWriteGrant
+import app.curetto.player.core.designsystem.saf.handlePickedSafDirectory
+import app.curetto.player.core.designsystem.saf.releasePersistableReadWriteGrants
 import app.curetto.player.core.designsystem.text.UiText
 import app.curetto.player.core.designsystem.text.resolve
 import app.curetto.player.core.model.LrcLine
@@ -103,10 +106,10 @@ fun NowPlayingScreen(
     val state by viewModel.playbackState.collectAsStateWithLifecycle()
     val lyrics by viewModel.lyrics.collectAsStateWithLifecycle()
     val trackDetail by viewModel.trackDetail.collectAsStateWithLifecycle()
-    val isLyricsManagerOpen by viewModel.isLyricsManagerOpen.collectAsStateWithLifecycle()
     val lyricsDetail by viewModel.lyricsDetail.collectAsStateWithLifecycle()
+    val lyricsDialogState by viewModel.lyricsDialogState.collectAsStateWithLifecycle()
+    val optimisticLyricsOffset by viewModel.optimisticLyricsOffset.collectAsStateWithLifecycle()
     val pendingImportPreview by viewModel.pendingImportPreview.collectAsStateWithLifecycle()
-    var pendingExport by remember { mutableStateOf<Pair<String, String>?>(null) }
     var artistPickerTargets by remember { mutableStateOf<TrackArtistTargets?>(null) }
     val currentOnOpenArtist by rememberUpdatedState(onOpenArtist)
     val currentOnOpenAlbum by rememberUpdatedState(onOpenAlbum)
@@ -122,24 +125,23 @@ fun NowPlayingScreen(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         if (uri != null) {
-            val outcome = takePersistableReadWriteGrant(context, uri)
-            val relativePath = relativePathFromExternalTreeUri(uri)
-            when {
-                !outcome.readGranted -> {
-                    viewModel.emitLyricsMessage(
-                        UiText.StringResource(DesignR.string.lyrics_saf_grant_failed)
-                    )
-                }
-                relativePath == null -> {
+            when (val picked = handlePickedSafDirectory(context, uri)) {
+                SafDirectoryPickResult.UnrecognizedDirectory -> {
                     viewModel.emitLyricsMessage(
                         UiText.StringResource(DesignR.string.lyrics_saf_unrecognized_dir)
                     )
                 }
-                else -> {
+                SafDirectoryPickResult.PermissionDenied -> {
+                    viewModel.emitLyricsMessage(
+                        UiText.StringResource(DesignR.string.lyrics_saf_grant_failed)
+                    )
+                }
+                is SafDirectoryPickResult.Granted -> {
                     viewModel.onSafDirectoryGranted(
-                        relativePath = relativePath,
-                        treeUri = uri.toString(),
-                        writeGranted = outcome.writeGranted
+                        relativePath = picked.relativePath,
+                        treeUri = picked.treeUri,
+                        writeGranted = picked.writeGranted,
+                        onReleaseUris = { uris -> releasePersistableReadWriteGrants(context, uris) }
                     )
                 }
             }
@@ -148,10 +150,9 @@ fun NowPlayingScreen(
     val exportLyricsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
-        val exportData = pendingExport
-        pendingExport = null
-        if (uri != null && exportData != null) {
-            viewModel.exportLyricsToUri(uri.toString(), exportData.second)
+        val content = viewModel.consumePendingExportContent()
+        if (uri != null && content != null) {
+            viewModel.exportLyricsToUri(uri.toString(), content)
         }
     }
 
@@ -196,11 +197,11 @@ fun NowPlayingScreen(
         }
     val onExportLyrics: (String, String) -> Unit = remember(exportLyricsLauncher, viewModel) {
         { suggestedFileName, content ->
-            pendingExport = suggestedFileName to content
+            viewModel.stageExportContent(content)
             try {
                 exportLyricsLauncher.launch(suggestedFileName)
             } catch (_: ActivityNotFoundException) {
-                pendingExport = null
+                viewModel.clearPendingExportContent()
                 viewModel.emitLyricsMessage(
                     UiText.StringResource(DesignR.string.lyrics_picker_unavailable)
                 )
@@ -287,22 +288,41 @@ fun NowPlayingScreen(
         )
     }
     val currentLyricsDetail = lyricsDetail
-    if (isLyricsManagerOpen && currentLyricsDetail != null) {
-        TrackLyricsManagerSheet(
-            detail = currentLyricsDetail,
-            onDismiss = onDismissLyricsManager,
-            onSelectMode = viewModel::selectLyricsMode,
-            onOffsetChange = viewModel::setLyricsOffset,
-            onWriteOffsetToLrc = viewModel::writeOffsetToExternalLrc,
-            onReadExternalText = viewModel::readExternalLyricsText,
-            onInspectRawLyrics = viewModel::inspectRawLyricsText,
-            onSaveLyrics = viewModel::saveExternalLyrics,
-            onDeleteExternalLyrics = viewModel::deleteExternalLyrics,
-            onPickImportFile = onPickImportFile,
-            onRequestDirectoryWriteAccess = onRequestDirectoryWriteAccess,
-            onExportLyrics = onExportLyrics,
-            onShowMessage = onShowLyricsMessage
-        )
+    if (currentLyricsDetail != null) {
+        key(currentLyricsDetail.track.fileId) {
+            val displayedOffsetMs = optimisticLyricsOffset
+                ?.takeIf { it.first == currentLyricsDetail.track.fileId }
+                ?.second
+                ?: currentLyricsDetail.preference.offsetMs
+            LaunchedEffect(
+                currentLyricsDetail.track.fileId,
+                currentLyricsDetail.preference.offsetMs
+            ) {
+                viewModel.onLyricsOffsetSynced(
+                    currentLyricsDetail.track.fileId,
+                    currentLyricsDetail.preference.offsetMs
+                )
+            }
+            TrackLyricsManagerSheet(
+                detail = currentLyricsDetail,
+                dialogState = lyricsDialogState,
+                onDialogStateChange = viewModel::updateLyricsDialogState,
+                onDismiss = onDismissLyricsManager,
+                onSelectMode = viewModel::selectLyricsMode,
+                onAdjustOffset = viewModel::adjustLyricsOffset,
+                onResetOffset = viewModel::resetLyricsOffset,
+                onWriteOffsetToLrc = viewModel::writeOffsetToExternalLrc,
+                onReadExternalText = viewModel::readExternalLyricsText,
+                onInspectRawLyrics = viewModel::inspectRawLyricsText,
+                onSaveLyrics = viewModel::saveExternalLyrics,
+                onDeleteExternalLyrics = viewModel::deleteExternalLyrics,
+                onPickImportFile = onPickImportFile,
+                onRequestDirectoryWriteAccess = onRequestDirectoryWriteAccess,
+                onExportLyrics = onExportLyrics,
+                onShowMessage = onShowLyricsMessage,
+                displayedOffsetMs = displayedOffsetMs
+            )
+        }
     }
     val currentImportPreview = pendingImportPreview
     if (currentImportPreview != null && currentLyricsDetail != null) {
@@ -313,6 +333,11 @@ fun NowPlayingScreen(
             currentLyricsDetail.matchingWhitelistPath ?: currentLyricsDetail.track.relativePath
         LyricsImportConfirmDialog(
             preview = currentImportPreview,
+            state = lyricsDialogState.importDialog
+                ?: LyricsImportDialogState(selectedFormat = currentImportPreview.suggestedFormat),
+            onStateChange = { updated ->
+                viewModel.updateLyricsDialogState { it.copy(importDialog = updated) }
+            },
             audioFileName = currentLyricsDetail.track.fileName,
             existingExternalNames = existingExternalNames,
             writeAccess = currentLyricsDetail.writeAccess,

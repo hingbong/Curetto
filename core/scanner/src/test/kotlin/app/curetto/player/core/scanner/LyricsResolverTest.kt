@@ -4,10 +4,10 @@ import app.curetto.player.core.model.LyricsFileFormat
 import app.curetto.player.core.model.LyricsSelectionMode
 import app.curetto.player.core.model.LyricsSource
 import app.curetto.player.core.model.TrackLyricsPreference
-import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -29,7 +29,7 @@ class LyricsResolverTest {
     }
 
     @Test
-    fun skipsUnreadableSidecars() = runTest {
+    fun skipsUnreadableSidecars() {
         val damaged = "content://media/external/file/7"
         val missing = "content://media/external/file/8"
         val lrc = "content://media/external/file/9"
@@ -38,105 +38,64 @@ class LyricsResolverTest {
             lrc -> "[00:01]External".toByteArray()
             else -> null
         }
-        suspend fun bind(vararg candidates: Pair<String, Int>): String? {
-            val chosen = selectReadableLyricsCandidate(candidates.toList(), ::read)
-            val result = ExternalLyricsScanResult(
-                files = chosen?.let { mapOf("song" to it.first) }.orEmpty(),
-                mediaStoreComplete = true
+
+        assertNull(
+            LyricsResolver.inspectBytes(
+                bytes = read(damaged)!!,
+                fileFormatHint = LyricsFileFormat.TTML
             )
-            return result.resolveUri("song", damaged)
-        }
-        for (uri in listOf(bind(damaged to 3), bind(damaged to 3, missing to 2))) {
-            assertEquals(null, uri)
-            val resolved = LyricsResolver.resolve(uri, "Embedded", ::read)
-            assertEquals(LyricsSource.EMBEDDED, resolved.info.source)
-        }
-        val selected = bind(damaged to 3, lrc to 2)
-        assertEquals(lrc, selected)
-        val lines = LyricsResolver.resolveLines(selected, "Embedded", ::read)
-        assertEquals("External", lines.single().primaryText)
+        )
+        val damagedOnly = LyricsResolver.resolveWithCandidates(
+            externalFiles = listOf(
+                ExternalLyricsCandidateInput(damaged, "song.ttml", LyricsFileFormat.TTML),
+                ExternalLyricsCandidateInput(missing, "song.lrc", LyricsFileFormat.LRC)
+            ),
+            embeddedLyrics = "Embedded",
+            preference = null,
+            readExternalBytes = ::read
+        )
+        assertEquals(LyricsSource.EMBEDDED, damagedOnly.info.source)
+        assertEquals("Embedded", damagedOnly.lines.single().primaryText)
+
+        val fallbackToLrc = LyricsResolver.resolveWithCandidates(
+            externalFiles = listOf(
+                ExternalLyricsCandidateInput(damaged, "song.ttml", LyricsFileFormat.TTML),
+                ExternalLyricsCandidateInput(lrc, "song.lrc", LyricsFileFormat.LRC)
+            ),
+            embeddedLyrics = "Embedded",
+            preference = null,
+            readExternalBytes = ::read
+        )
+        assertEquals(LyricsSource.EXTERNAL_LRC, fallbackToLrc.info.source)
+        assertEquals("song.lrc", fallbackToLrc.info.activeFileName)
+        assertEquals("External", fallbackToLrc.lines.single().primaryText)
+
+        val resolved = LyricsResolver.resolve(lrc, "Embedded", ::read)
+        assertEquals(LyricsSource.EXTERNAL_LRC, resolved.info.source)
+        val externalLines = LyricsResolver.resolveLines(lrc, "Embedded", ::read)
+        assertEquals("External", externalLines.single().primaryText)
+
         val stale = LyricsResolver.resolveLines(damaged, "Embedded", ::read)
         assertEquals("Embedded", stale.single().primaryText)
     }
 
     @Test
-    fun skipsReadingSingleTrustedExistingSidecar() = runTest {
-        val uri = "content://media/external/file/7"
-        var reads = 0
-        val selected = selectReadableLyricsCandidate(
-            candidates = listOf(uri to 2),
-            read = {
-                reads++
-                "[00:01]External".toByteArray()
-            },
-            canSkipSingleValidation = { it == uri }
-        )
-        assertEquals(uri to 2, selected)
-        assertEquals(0, reads)
-    }
-
-    @Test
-    fun validatesMultipleCandidatesEvenWhenTrusted() = runTest {
-        val ttml = "content://media/external/file/7"
-        val lrc = "content://media/external/file/8"
-        var reads = 0
-        val selected = selectReadableLyricsCandidate(
-            candidates = listOf(ttml to 3, lrc to 2),
-            read = { uri ->
-                reads++
-                if (uri == ttml) "<body><p>broken".toByteArray() else "[00:01]Ok".toByteArray()
-            },
-            canSkipSingleValidation = { true }
-        )
-        assertEquals(lrc to 2, selected)
-        assertEquals(2, reads)
-    }
-
-    @Test
-    fun usesCachedReadabilityWithoutRereading() = runTest {
-        val damaged = "content://media/external/file/7"
-        val lrc = "content://media/external/file/8"
-        val cache = mutableMapOf<Pair<String, Boolean>, Boolean>()
-        var reads = 0
-        fun read(uri: String): ByteArray {
-            reads++
-            return if (uri == damaged) {
-                "<body><p>broken".toByteArray()
-            } else {
-                "[00:01]Ok".toByteArray()
-            }
-        }
-        val first = selectReadableLyricsCandidate(
-            candidates = listOf(damaged to 3, lrc to 2),
-            read = ::read,
-            cachedReadability = { uri, isTtml -> cache[uri to isTtml] },
-            onValidated = { uri, isTtml, readable -> cache[uri to isTtml] = readable }
-        )
-        assertEquals(lrc to 2, first)
-        assertEquals(2, reads)
-
-        val second = selectReadableLyricsCandidate(
-            candidates = listOf(damaged to 3, lrc to 2),
-            read = ::read,
-            cachedReadability = { uri, isTtml -> cache[uri to isTtml] },
-            onValidated = { uri, isTtml, readable -> cache[uri to isTtml] = readable }
-        )
-        assertEquals(lrc to 2, second)
-        assertEquals(2, reads)
-    }
-
-    @Test
-    fun readsTtmlAfterALongXmlComment() = runTest {
+    fun readsTtmlAfterALongXmlComment() {
         val uri = "content://media/external/file/7"
         val bytes = (
             "<!--" + "comment ".repeat(100) + "-->" +
                 "<tt><body><p begin=\"0s\" dur=\"1s\">Line</p></body></tt>"
             ).toByteArray()
-        val selected = selectReadableLyricsCandidate(listOf(uri to 3), read = { bytes })
-        assertEquals(uri to 3, selected)
-        val lyrics = LyricsResolver.resolve(selected?.first, "Embedded", { bytes })
+        val summary = LyricsResolver.inspectBytes(bytes, fileFormatHint = LyricsFileFormat.TTML)
+        assertEquals(LyricsFileFormat.TTML, summary?.detectedFormat)
+        assertEquals("Line", summary?.lines?.single()?.primaryText)
+
+        val lyrics = LyricsResolver.resolve(uri, "Embedded", { bytes })
         assertEquals(LyricsSource.EXTERNAL_TTML, lyrics.info.source)
         assertEquals("Line", lyrics.lines.single().primaryText)
+
+        val lines = LyricsResolver.resolveLines(uri, "Embedded", { bytes })
+        assertEquals("Line", lines.single().primaryText)
     }
 
     @Test

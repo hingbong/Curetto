@@ -51,6 +51,7 @@ import app.curetto.player.core.model.LyricsFileFormat
 import app.curetto.player.core.model.LyricsSaveResult
 import app.curetto.player.core.model.siblingLyricsFileName
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 private val DIALOG_FORMAT_OPTIONS = listOf(
@@ -88,8 +89,10 @@ fun LyricsBadge(
 @Composable
 fun LyricsEditorDialog(
     audioFileName: String,
-    initialText: String,
-    initialFormat: LyricsFileFormat,
+    text: String,
+    onTextChange: (String) -> Unit,
+    selectedFormat: LyricsFileFormat,
+    onFormatChange: (LyricsFileFormat) -> Unit,
     existingExternalNames: Set<String>,
     writeAccess: LyricsDirectoryWriteAccess,
     isSaving: Boolean,
@@ -100,8 +103,6 @@ fun LyricsEditorDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var text by remember(initialText) { mutableStateOf(initialText) }
-    var selectedFormat by remember(initialFormat) { mutableStateOf(initialFormat) }
     val existingNamesLower = remember(existingExternalNames) {
         existingExternalNames.mapTo(HashSet()) { it.lowercase(Locale.ROOT) }
     }
@@ -127,7 +128,7 @@ fun LyricsEditorDialog(
                 LyricsFormatChips(
                     selectedFormat = selectedFormat,
                     enabled = !isSaving,
-                    onSelect = { selectedFormat = it }
+                    onSelect = onFormatChange
                 )
                 Text(
                     text = stringResource(R.string.lyrics_editor_target_file, targetFileName),
@@ -158,7 +159,7 @@ fun LyricsEditorDialog(
                         onClick = {
                             val pasted = readClipboardText(context)
                             if (!pasted.isNullOrEmpty()) {
-                                text = pasted
+                                onTextChange(pasted)
                             }
                         }
                     ) {
@@ -172,14 +173,14 @@ fun LyricsEditorDialog(
                     }
                     TextButton(
                         enabled = !isSaving && text.isNotEmpty(),
-                        onClick = { text = "" }
+                        onClick = { onTextChange("") }
                     ) {
                         Text(stringResource(R.string.lyrics_editor_clear))
                     }
                 }
                 OutlinedTextField(
                     value = text,
-                    onValueChange = { text = it },
+                    onValueChange = onTextChange,
                     enabled = !isSaving,
                     label = { Text(stringResource(R.string.lyrics_editor_text_label)) },
                     textStyle = MaterialTheme.typography.bodySmall.copy(
@@ -231,6 +232,8 @@ fun LyricsEditorDialog(
 @Composable
 fun LyricsImportConfirmDialog(
     preview: ImportedLyricsPreview,
+    state: LyricsImportDialogState,
+    onStateChange: (LyricsImportDialogState) -> Unit,
     audioFileName: String,
     existingExternalNames: Set<String>,
     writeAccess: LyricsDirectoryWriteAccess,
@@ -245,14 +248,11 @@ fun LyricsImportConfirmDialog(
     onSaved: (String) -> Unit
 ) {
     val currentResources by rememberUpdatedState(LocalResources.current)
+    val currentState by rememberUpdatedState(state)
+    val currentOnStateChange by rememberUpdatedState(onStateChange)
     val scope = rememberCoroutineScope()
-    var selectedFormat by remember(preview.sourceUri, preview.suggestedFormat) {
-        mutableStateOf(preview.suggestedFormat)
-    }
+    val selectedFormat = state.selectedFormat
     var isSaving by remember { mutableStateOf(false) }
-    var pendingConflictFile by remember { mutableStateOf<String?>(null) }
-    var pendingPermissionPath by remember { mutableStateOf<String?>(null) }
-    var errorMessage by remember(preview.sourceUri) { mutableStateOf<String?>(null) }
 
     val existingNamesLower = remember(existingExternalNames) {
         existingExternalNames.mapTo(HashSet()) { it.lowercase(Locale.ROOT) }
@@ -265,30 +265,48 @@ fun LyricsImportConfirmDialog(
 
     fun performSave(overwrite: Boolean) {
         if (isSaving) return
+        val formatAtStart = currentState.selectedFormat
         isSaving = true
-        errorMessage = null
+        currentOnStateChange(currentState.copy(errorMessage = null))
         scope.launch {
             val result = try {
-                onSave(preview.rawText, selectedFormat, overwrite)
+                onSave(preview.rawText, formatAtStart, overwrite)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LyricsSaveResult.Error(e.message.orEmpty())
             } finally {
                 isSaving = false
             }
             when (result) {
                 is LyricsSaveResult.Saved -> {
-                    pendingConflictFile = null
-                    pendingPermissionPath = null
+                    currentOnStateChange(
+                        currentState.copy(
+                            pendingConflictFile = null,
+                            pendingPermissionPath = null,
+                            errorMessage = null
+                        )
+                    )
                     onSaved(result.fileName)
                 }
                 is LyricsSaveResult.Conflict -> {
-                    pendingConflictFile = result.existingFileName
+                    currentOnStateChange(
+                        currentState.copy(pendingConflictFile = result.existingFileName)
+                    )
                 }
                 is LyricsSaveResult.WritePermissionRequired -> {
-                    pendingPermissionPath = result.relativePath
+                    currentOnStateChange(
+                        currentState.copy(pendingPermissionPath = result.relativePath)
+                    )
                 }
                 is LyricsSaveResult.Error -> {
-                    errorMessage = currentResources.getString(
-                        R.string.lyrics_manager_save_failed,
-                        result.message
+                    currentOnStateChange(
+                        currentState.copy(
+                            errorMessage = currentResources.getString(
+                                R.string.lyrics_manager_save_failed,
+                                result.message
+                            )
+                        )
                     )
                 }
             }
@@ -324,7 +342,7 @@ fun LyricsImportConfirmDialog(
                 LyricsFormatChips(
                     selectedFormat = selectedFormat,
                     enabled = !isSaving,
-                    onSelect = { selectedFormat = it }
+                    onSelect = { onStateChange(state.copy(selectedFormat = it)) }
                 )
                 Text(
                     text = stringResource(R.string.lyrics_editor_target_file, targetFileName),
@@ -338,9 +356,9 @@ fun LyricsImportConfirmDialog(
                         color = MaterialTheme.colorScheme.error
                     )
                 }
-                if (errorMessage != null) {
+                if (state.errorMessage != null) {
                     Text(
-                        text = errorMessage.orEmpty(),
+                        text = state.errorMessage,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -403,32 +421,32 @@ fun LyricsImportConfirmDialog(
         }
     )
 
-    val conflictFile = pendingConflictFile
+    val conflictFile = state.pendingConflictFile
     if (conflictFile != null) {
         LyricsConflictDialog(
             existingFileName = conflictFile,
             onConfirm = {
-                pendingConflictFile = null
+                onStateChange(state.copy(pendingConflictFile = null))
                 performSave(overwrite = true)
             },
-            onDismiss = { pendingConflictFile = null }
+            onDismiss = { onStateChange(state.copy(pendingConflictFile = null)) }
         )
     }
 
-    val permissionPath = pendingPermissionPath
+    val permissionPath = state.pendingPermissionPath
     if (permissionPath != null) {
         LyricsWritePermissionDialog(
             relativePath = permissionPath,
-            allowExport = true,
+            action = LyricsWritePermissionAction.SAVE,
             onGrantAccess = {
-                pendingPermissionPath = null
+                onStateChange(state.copy(pendingPermissionPath = null))
                 onRequestDirectoryWriteAccess()
             },
             onExport = {
-                pendingPermissionPath = null
+                onStateChange(state.copy(pendingPermissionPath = null))
                 onExport(targetFileName, preview.rawText)
             },
-            onDismiss = { pendingPermissionPath = null }
+            onDismiss = { onStateChange(state.copy(pendingPermissionPath = null)) }
         )
     }
 }
@@ -543,23 +561,32 @@ internal fun LyricsConflictDialog(
     )
 }
 
+internal enum class LyricsWritePermissionAction {
+    SAVE,
+    DELETE,
+    WRITE_OFFSET
+}
+
 @Composable
 internal fun LyricsWritePermissionDialog(
     relativePath: String,
-    allowExport: Boolean,
+    action: LyricsWritePermissionAction,
     onGrantAccess: () -> Unit,
     onExport: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val messageRes = if (allowExport) {
-        R.string.lyrics_permission_dialog_save_message
-    } else {
-        R.string.lyrics_permission_dialog_delete_message
+    val allowExport = action == LyricsWritePermissionAction.SAVE
+    val titleRes = when (action) {
+        LyricsWritePermissionAction.SAVE -> R.string.lyrics_permission_dialog_save_title
+        LyricsWritePermissionAction.DELETE -> R.string.lyrics_permission_dialog_delete_title
+        LyricsWritePermissionAction.WRITE_OFFSET ->
+            R.string.lyrics_permission_dialog_write_offset_title
     }
-    val titleRes = if (allowExport) {
-        R.string.lyrics_permission_dialog_save_title
-    } else {
-        R.string.lyrics_permission_dialog_delete_title
+    val messageRes = when (action) {
+        LyricsWritePermissionAction.SAVE -> R.string.lyrics_permission_dialog_save_message
+        LyricsWritePermissionAction.DELETE -> R.string.lyrics_permission_dialog_delete_message
+        LyricsWritePermissionAction.WRITE_OFFSET ->
+            R.string.lyrics_permission_dialog_write_offset_message
     }
     AlertDialog(
         onDismissRequest = onDismiss,
