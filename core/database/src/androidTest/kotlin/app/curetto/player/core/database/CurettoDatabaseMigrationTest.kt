@@ -42,10 +42,31 @@ class CurettoDatabaseMigrationTest {
     fun version1OpensAndMatchesExportedSchema() = runTest {
         val connection = helper.createDatabase(CURETTO_DATABASE_VERSION)
         try {
-            val hasTracksTable = connection.prepare(
-                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'tracks'"
-            ).use { statement -> statement.step() }
-            assertTrue("Expected the version 1 schema to contain the tracks table", hasTracksTable)
+            val expectedTables = listOf(
+                "tracks",
+                "track_external_lyrics",
+                "track_lyrics_preferences"
+            )
+            for (tableName in expectedTables) {
+                val exists = connection.prepare(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = '$tableName'"
+                ).use { statement -> statement.step() }
+                assertTrue("Expected the version 1 schema to contain the $tableName table", exists)
+            }
+            val trackColumns = HashSet<String>()
+            connection.prepare("PRAGMA table_info(tracks)").use { statement ->
+                while (statement.step()) {
+                    trackColumns.add(statement.getText(1))
+                }
+            }
+            assertTrue(
+                "Expected tracks table to contain hasEmbeddedLyrics column",
+                "hasEmbeddedLyrics" in trackColumns
+            )
+            assertTrue(
+                "Expected tracks table to contain embeddedLyricsTimed column",
+                "embeddedLyricsTimed" in trackColumns
+            )
         } finally {
             connection.close()
         }
