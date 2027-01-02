@@ -46,10 +46,10 @@ class SafLyricsFileManager @Inject constructor(
     suspend fun getDirectoryWriteAccess(relativePath: String): LyricsDirectoryWriteAccess =
         withContext(Dispatchers.IO) {
             val safTrees = readSafTreeUrisSafely()
-            val best = resolveBestSafTree(relativePath, safTrees)
-                ?: return@withContext LyricsDirectoryWriteAccess.NO_SAF_GRANT
             val persisted = context.contentResolver.persistedUriPermissions
-            checkTreeWriteAccess(best.second, persisted)
+            resolveBestSafTreeWithAccess(relativePath, safTrees) { treeUri ->
+                checkTreeWriteAccess(treeUri, persisted)
+            }?.access ?: LyricsDirectoryWriteAccess.NO_SAF_GRANT
         }
 
     suspend fun getWhitelistWriteAccessMap(
@@ -60,12 +60,9 @@ class SafLyricsFileManager @Inject constructor(
         val persisted = context.contentResolver.persistedUriPermissions
         val result = LinkedHashMap<String, LyricsDirectoryWriteAccess>(whitelistPaths.size)
         for (path in whitelistPaths) {
-            val best = resolveBestSafTree(path, safTrees)
-            result[path] = if (best == null) {
-                LyricsDirectoryWriteAccess.NO_SAF_GRANT
-            } else {
-                checkTreeWriteAccess(best.second, persisted)
-            }
+            result[path] = resolveBestSafTreeWithAccess(path, safTrees) { treeUri ->
+                checkTreeWriteAccess(treeUri, persisted)
+            }?.access ?: LyricsDirectoryWriteAccess.NO_SAF_GRANT
         }
         result
     }
@@ -134,7 +131,8 @@ class SafLyricsFileManager @Inject constructor(
                 parentDocId = dir.parentDocId,
                 targetFileName = targetFileName,
                 format = format,
-                payloadBytes = payloadBytes
+                payloadBytes = payloadBytes,
+                relativePath = relativePath
             )
         }
     }
@@ -176,7 +174,10 @@ class SafLyricsFileManager @Inject constructor(
 
     private suspend fun resolveWritableDirectory(relativePath: String): WritableDirectoryResult {
         val safTrees = readSafTreeUrisSafely()
-        val best = resolveBestSafTree(relativePath, safTrees)
+        val persisted = context.contentResolver.persistedUriPermissions
+        val best = resolveBestSafTreeWithAccess(relativePath, safTrees) { treeUri ->
+            checkTreeWriteAccess(treeUri, persisted)
+        }
             ?: return WritableDirectoryResult.Failed(
                 SafSaveOutcome(
                     LyricsSaveResult.WritePermissionRequired(
@@ -185,9 +186,9 @@ class SafLyricsFileManager @Inject constructor(
                     )
                 )
             )
-        val (rootPrefix, treeUriString) = best
-        val persisted = context.contentResolver.persistedUriPermissions
-        val access = checkTreeWriteAccess(treeUriString, persisted)
+        val rootPrefix = best.rootPrefix
+        val treeUriString = best.treeUri
+        val access = best.access
         if (access != LyricsDirectoryWriteAccess.WRITABLE) {
             return WritableDirectoryResult.Failed(
                 SafSaveOutcome(
@@ -246,16 +247,19 @@ class SafLyricsFileManager @Inject constructor(
         displayName: String
     ): SafDeleteOutcome = withContext(Dispatchers.IO) {
         val safTrees = readSafTreeUrisSafely()
-        val best = resolveBestSafTree(relativePath, safTrees)
+        val persisted = context.contentResolver.persistedUriPermissions
+        val best = resolveBestSafTreeWithAccess(relativePath, safTrees) { treeUri ->
+            checkTreeWriteAccess(treeUri, persisted)
+        }
             ?: return@withContext SafDeleteOutcome(
                 LyricsDeleteResult.WritePermissionRequired(
                     access = LyricsDirectoryWriteAccess.NO_SAF_GRANT,
                     relativePath = relativePath
                 )
             )
-        val (rootPrefix, treeUriString) = best
-        val persisted = context.contentResolver.persistedUriPermissions
-        val access = checkTreeWriteAccess(treeUriString, persisted)
+        val rootPrefix = best.rootPrefix
+        val treeUriString = best.treeUri
+        val access = best.access
         if (access != LyricsDirectoryWriteAccess.WRITABLE) {
             return@withContext SafDeleteOutcome(
                 LyricsDeleteResult.WritePermissionRequired(
@@ -299,7 +303,8 @@ class SafLyricsFileManager @Inject constructor(
                         originalUri = existing.uri.toString(),
                         displayName = existing.displayName,
                         format = format,
-                        bytes = bytes
+                        bytes = bytes,
+                        relativePath = relativePath
                     )
                 }
             )
@@ -369,7 +374,8 @@ class SafLyricsFileManager @Inject constructor(
         parentDocId: String,
         targetFileName: String,
         format: LyricsFileFormat,
-        payloadBytes: ByteArray
+        payloadBytes: ByteArray,
+        relativePath: String
     ): SafSaveOutcome {
         val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
         val createdUri = try {
@@ -381,9 +387,12 @@ class SafLyricsFileManager @Inject constructor(
             )
         } catch (e: CancellationException) {
             throw e
-        } catch (e: SecurityException) {
+        } catch (_: SecurityException) {
             return SafSaveOutcome(
-                LyricsSaveResult.Error(e.message ?: "Permission denied while creating lyrics file")
+                LyricsSaveResult.WritePermissionRequired(
+                    access = LyricsDirectoryWriteAccess.READ_ONLY,
+                    relativePath = relativePath
+                )
             )
         } catch (e: Exception) {
             return SafSaveOutcome(
@@ -438,6 +447,21 @@ class SafLyricsFileManager @Inject constructor(
         } catch (e: CancellationException) {
             bestEffortDelete(finalUri)
             throw e
+        } catch (e: SecurityException) {
+            val deleted = bestEffortDelete(finalUri)
+            if (deleted) {
+                SafSaveOutcome(
+                    LyricsSaveResult.WritePermissionRequired(
+                        access = LyricsDirectoryWriteAccess.READ_ONLY,
+                        relativePath = relativePath
+                    )
+                )
+            } else {
+                val baseMsg = e.message ?: "Permission denied while writing lyrics file"
+                SafSaveOutcome(
+                    LyricsSaveResult.Error("$baseMsg (failed to delete the empty file)")
+                )
+            }
         } catch (e: Exception) {
             bestEffortDelete(finalUri)
             SafSaveOutcome(LyricsSaveResult.Error(e.message ?: "Failed to write lyrics file"))
@@ -582,7 +606,8 @@ class SafLyricsFileManager @Inject constructor(
         originalUri: String,
         displayName: String,
         format: LyricsFileFormat,
-        bytes: ByteArray
+        bytes: ByteArray,
+        relativePath: String
     ): suspend () -> Boolean = {
         withContext(Dispatchers.IO) {
             val outcome = createAndWriteDocument(
@@ -590,7 +615,8 @@ class SafLyricsFileManager @Inject constructor(
                 parentDocId = parentDocId,
                 targetFileName = displayName,
                 format = format,
-                payloadBytes = bytes
+                payloadBytes = bytes,
+                relativePath = relativePath
             )
             isDeletedDocumentRestoreComplete(outcome.result, originalUri)
         }
@@ -635,16 +661,21 @@ class SafLyricsFileManager @Inject constructor(
         persistedPermissions: List<UriPermission>
     ): LyricsDirectoryWriteAccess {
         val targetPrefix = safTreePrefix(treeUriString)
-        val matched = persistedPermissions.firstOrNull { permission ->
+        var hasRead = false
+        var hasWrite = false
+        for (permission in persistedPermissions) {
             val permUri = permission.uri.toString()
-            permUri == treeUriString ||
+            val matches = permUri == treeUriString ||
                 (targetPrefix != null && safTreePrefix(permUri) == targetPrefix)
-        } ?: return LyricsDirectoryWriteAccess.NO_SAF_GRANT
-        return when {
-            matched.isReadPermission && matched.isWritePermission ->
-                LyricsDirectoryWriteAccess.WRITABLE
-            matched.isReadPermission -> LyricsDirectoryWriteAccess.READ_ONLY
-            else -> LyricsDirectoryWriteAccess.NO_SAF_GRANT
+            if (!matches) continue
+            if (permission.isReadPermission) hasRead = true
+            if (permission.isWritePermission) hasWrite = true
+            if (hasRead && hasWrite) return LyricsDirectoryWriteAccess.WRITABLE
+        }
+        return if (hasRead) {
+            LyricsDirectoryWriteAccess.READ_ONLY
+        } else {
+            LyricsDirectoryWriteAccess.NO_SAF_GRANT
         }
     }
 
@@ -662,6 +693,48 @@ class SafLyricsFileManager @Inject constructor(
     companion object {
         private const val MAX_BACKUP_BYTES = 2 * 1024 * 1024
     }
+}
+
+internal data class ResolvedSafTreeAccess(
+    val rootPrefix: String,
+    val treeUri: String,
+    val access: LyricsDirectoryWriteAccess
+)
+
+internal fun resolveBestSafTreeWithAccess(
+    relativePath: String,
+    safTreeUris: Map<String, String>,
+    accessForTree: (String) -> LyricsDirectoryWriteAccess
+): ResolvedSafTreeAccess? {
+    val target = WhitelistPathPolicy.normalize(relativePath) ?: return null
+    var best: ResolvedSafTreeAccess? = null
+    for ((rawRoot, rawTreeUri) in safTreeUris) {
+        if (rawTreeUri.isBlank()) continue
+        val rootPrefix = WhitelistPathPolicy.normalize(rawRoot) ?: continue
+        if (!target.startsWith(rootPrefix, ignoreCase = true)) continue
+        val access = accessForTree(rawTreeUri)
+        val currentBest = best
+        if (currentBest == null ||
+            safAccessRank(access) > safAccessRank(currentBest.access) ||
+            (
+                safAccessRank(access) == safAccessRank(currentBest.access) &&
+                    rootPrefix.length > currentBest.rootPrefix.length
+                )
+        ) {
+            best = ResolvedSafTreeAccess(
+                rootPrefix = rootPrefix,
+                treeUri = rawTreeUri,
+                access = access
+            )
+        }
+    }
+    return best
+}
+
+private fun safAccessRank(access: LyricsDirectoryWriteAccess): Int = when (access) {
+    LyricsDirectoryWriteAccess.WRITABLE -> 2
+    LyricsDirectoryWriteAccess.READ_ONLY -> 1
+    LyricsDirectoryWriteAccess.NO_SAF_GRANT -> 0
 }
 
 internal fun resolveBestSafTree(

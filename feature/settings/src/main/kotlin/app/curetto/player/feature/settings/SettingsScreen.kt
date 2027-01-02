@@ -148,8 +148,9 @@ fun SettingsScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
+            val appContext = context.applicationContext
             viewModel.importBackup(uri.toString()) { uris ->
-                releasePersistableReadWriteGrants(context, uris)
+                releasePersistableReadWriteGrants(appContext, uris)
             }
         }
     }
@@ -209,13 +210,15 @@ fun SettingsScreen(
                             launchPickerSafely(viewModel) { directoryPicker.launch(null) }
                         },
                         onRemovePath = { path ->
+                            val appContext = context.applicationContext
                             viewModel.removeWhitelistPath(path) { uris ->
-                                releasePersistableReadWriteGrants(context, uris)
+                                releasePersistableReadWriteGrants(appContext, uris)
                             }
                         },
                         onReset = {
+                            val appContext = context.applicationContext
                             viewModel.resetWhitelist { uris ->
-                                releasePersistableReadWriteGrants(context, uris)
+                                releasePersistableReadWriteGrants(appContext, uris)
                             }
                         },
                         onTriggerScan = { viewModel.triggerScan(forceFull = false) },
@@ -354,11 +357,12 @@ private fun handleGrantWhitelistWriteAccess(
         viewModel.reportError(UiText.StringResource(R.string.whitelist_permission_failed))
         return
     }
+    val appContext = context.applicationContext
     viewModel.grantWhitelistDirectoryWriteAccess(
         targetPath = targetPath,
         treeUri = uri.toString(),
         writeGranted = outcome.writeGranted,
-        onReleaseUris = { uris -> releasePersistableReadWriteGrants(context, uris) }
+        onReleaseUris = { uris -> releasePersistableReadWriteGrants(appContext, uris) }
     )
 }
 
@@ -373,10 +377,11 @@ private fun handlePickedDirectory(context: Context, uri: Uri, viewModel: Setting
         viewModel.reportError(UiText.StringResource(R.string.whitelist_permission_failed))
         return
     }
+    val appContext = context.applicationContext
     viewModel.addWhitelistPath(
         relativePath = relativePath,
         treeUri = uri.toString(),
         writeGranted = outcome.writeGranted,
-        onReleaseUris = { uris -> releasePersistableReadWriteGrants(context, uris) }
+        onReleaseUris = { uris -> releasePersistableReadWriteGrants(appContext, uris) }
     )
 }

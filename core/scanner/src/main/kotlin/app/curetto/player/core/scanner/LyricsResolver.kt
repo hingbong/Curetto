@@ -109,7 +109,8 @@ object LyricsResolver {
 
     fun inspectText(
         rawText: String,
-        preferredLocale: Locale = Locale.getDefault()
+        preferredLocale: Locale = Locale.getDefault(),
+        fileFormatHint: LyricsFileFormat? = null
     ): ParsedLyricsSummary {
         if (rawText.isBlank()) {
             return ParsedLyricsSummary(
@@ -120,7 +121,7 @@ object LyricsResolver {
                 hasTransliteration = false
             )
         }
-        return if (TtmlParser.looksLikeTtml(rawText)) {
+        return if (fileFormatHint != LyricsFileFormat.TXT && TtmlParser.looksLikeTtml(rawText)) {
             summarize(TtmlParser.parse(rawText, preferredLocale), LyricsFileFormat.TTML)
         } else {
             summarize(LrcParser.parse(rawText), LyricsFileFormat.LRC)

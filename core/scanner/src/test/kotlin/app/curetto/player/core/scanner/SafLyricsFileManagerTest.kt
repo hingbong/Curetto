@@ -53,6 +53,58 @@ class SafLyricsFileManagerTest {
     }
 
     @Test
+    fun resolvesBestSafTreeWithAccessPreferringWritableParentOverReadOnlyOrRevokedChild() {
+        val trees = mapOf(
+            "Music/" to "content://provider/tree/primary%3AMusic",
+            "Music/sync/" to "content://provider/tree/primary%3AMusic%2Fsync",
+            "Music/sync/Album/" to "content://provider/tree/primary%3AMusic%2Fsync%2FAlbum"
+        )
+        val accessMap = mapOf(
+            "content://provider/tree/primary%3AMusic" to LyricsDirectoryWriteAccess.WRITABLE,
+            "content://provider/tree/primary%3AMusic%2Fsync" to
+                LyricsDirectoryWriteAccess.READ_ONLY,
+            "content://provider/tree/primary%3AMusic%2Fsync%2FAlbum" to
+                LyricsDirectoryWriteAccess.NO_SAF_GRANT
+        )
+
+        val resolved = resolveBestSafTreeWithAccess(
+            relativePath = "Music/sync/Album/",
+            safTreeUris = trees,
+            accessForTree = { uri -> accessMap[uri] ?: LyricsDirectoryWriteAccess.NO_SAF_GRANT }
+        )
+
+        assertEquals(
+            ResolvedSafTreeAccess(
+                rootPrefix = "Music/",
+                treeUri = "content://provider/tree/primary%3AMusic",
+                access = LyricsDirectoryWriteAccess.WRITABLE
+            ),
+            resolved
+        )
+
+        val bothWritable = resolveBestSafTreeWithAccess(
+            relativePath = "Music/sync/Album/",
+            safTreeUris = trees,
+            accessForTree = { uri ->
+                if (uri.endsWith("Album")) {
+                    LyricsDirectoryWriteAccess.READ_ONLY
+                } else {
+                    LyricsDirectoryWriteAccess.WRITABLE
+                }
+            }
+        )
+
+        assertEquals(
+            ResolvedSafTreeAccess(
+                rootPrefix = "Music/sync/",
+                treeUri = "content://provider/tree/primary%3AMusic%2Fsync",
+                access = LyricsDirectoryWriteAccess.WRITABLE
+            ),
+            bothWritable
+        )
+    }
+
+    @Test
     fun computesRelativeSubdirectorySegments() {
         assertEquals(
             emptyList<String>(),

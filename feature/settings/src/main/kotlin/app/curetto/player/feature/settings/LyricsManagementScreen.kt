@@ -91,7 +91,9 @@ import app.curetto.player.core.model.LyricsSelectionMode
 import app.curetto.player.core.model.LyricsTrackOverview
 import java.util.Locale
 import kotlin.math.abs
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val LYRICS_IMPORT_MIME_TYPES = arrayOf(
     "text/*",
@@ -126,7 +128,7 @@ fun LyricsManagementScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {
         snapshotFlow { searchState.text.toString() }.collect { viewModel.onSearchQueryChange(it) }
     }
 
-    LaunchedEffect(viewModel, snackbarHostState) {
+    LaunchedEffect(viewModel, snackbarHostState, context) {
         viewModel.statusMessage.collect { message ->
             snackbarHostState.showSnackbar(message.resolve(context))
         }
@@ -155,17 +157,21 @@ fun LyricsManagementScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {
         pendingExportDraftName = null
         val inMemory = viewModel.consumePendingExportContent()
         val appContext = context.applicationContext
+        if (uri == null) {
+            coroutineScope.launch {
+                deleteLyricsExportDraft(appContext, draftName)
+            }
+            return@rememberLauncherForActivityResult
+        }
+        if (inMemory != null) {
+            viewModel.exportLyricsToUri(uri.toString(), inMemory)
+            coroutineScope.launch {
+                deleteLyricsExportDraft(appContext, draftName)
+            }
+            return@rememberLauncherForActivityResult
+        }
         coroutineScope.launch {
-            if (uri == null) {
-                deleteLyricsExportDraft(appContext, draftName)
-                return@launch
-            }
-            val content = if (inMemory != null) {
-                deleteLyricsExportDraft(appContext, draftName)
-                inMemory
-            } else {
-                consumeLyricsExportDraft(appContext, draftName)
-            }
+            val content = consumeLyricsExportDraft(appContext, draftName)
             if (content != null) {
                 viewModel.exportLyricsToUri(uri.toString(), content)
             } else {
@@ -191,17 +197,23 @@ fun LyricsManagementScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {
             val appContext = context.applicationContext
             coroutineScope.launch {
                 var draftName: String? = null
+                var launched = false
                 try {
                     viewModel.stageExportContent(content)
                     draftName = stageLyricsExportDraft(appContext, content)
                     pendingExportDraftName = draftName
                     exportPicker.launch(suggestedFileName)
+                    launched = true
                 } catch (_: ActivityNotFoundException) {
-                    viewModel.clearPendingExportContent()
-                    pendingExportDraftName = null
-                    deleteLyricsExportDraft(appContext, draftName)
                     viewModel.reportError(UiText.StringResource(R.string.saf_picker_unavailable))
                 } finally {
+                    if (!launched) {
+                        viewModel.clearPendingExportContent()
+                        pendingExportDraftName = null
+                        withContext(NonCancellable) {
+                            deleteLyricsExportDraft(appContext, draftName)
+                        }
+                    }
                     exportPreparing = false
                 }
             }
@@ -603,11 +615,12 @@ private fun handleGrantedLyricsDirectory(
             viewModel.reportError(UiText.StringResource(R.string.whitelist_permission_failed))
         }
         is SafDirectoryPickResult.Granted -> {
+            val appContext = context.applicationContext
             viewModel.onSafDirectoryGranted(
                 relativePath = result.relativePath,
                 treeUri = result.treeUri,
                 writeGranted = result.writeGranted,
-                onReleaseUris = { uris -> releasePersistableReadWriteGrants(context, uris) }
+                onReleaseUris = { uris -> releasePersistableReadWriteGrants(appContext, uris) }
             )
         }
     }

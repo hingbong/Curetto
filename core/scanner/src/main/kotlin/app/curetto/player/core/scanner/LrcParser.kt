@@ -33,6 +33,7 @@ object LrcParser {
     private val OFFSET_TAG = Regex("^\\[offset\\s*:\\s*([+-]?\\d+)\\s*]$", RegexOption.IGNORE_CASE)
     private val METADATA_TAG = Regex("^\\[[a-zA-Z#]+:[^\\]]*]$")
     private val ELRC_INLINE_TAG = Regex("<\\d{1,3}:\\d{2}(?::\\d{2})?(?:[.:]\\d{1,3})?>")
+    private val LINE_BREAK = Regex("\\r\\n|\\n|\\r")
 
     fun parse(bytes: ByteArray): List<LrcLine> {
         if (bytes.isEmpty() || bytes.size > MAX_LRC_BYTES) return emptyList()
@@ -118,13 +119,18 @@ object LrcParser {
     fun updateOrInsertOffsetTag(rawText: String, deltaOffsetMs: Long): String {
         val cleaned = rawText.removePrefix("\uFEFF")
         val lineSeparator = if (cleaned.contains("\r\n")) "\r\n" else "\n"
-        val lines = cleaned.split(lineSeparator).toMutableList()
+        val lines = cleaned.split(LINE_BREAK).toMutableList()
         val matchIndex = lines.indexOfFirst { OFFSET_TAG.matches(it.trim()) }
         val clampedDelta = deltaOffsetMs.coerceIn(-MAX_OFFSET_MS * 2L, MAX_OFFSET_MS * 2L)
         if (matchIndex >= 0) {
             val match = OFFSET_TAG.matchEntire(lines[matchIndex].trim())
             val existingOffset = parseClampedOffsetValue(match?.groupValues?.get(1).orEmpty())
             val newOffset = (existingOffset + clampedDelta).coerceIn(-MAX_OFFSET_MS, MAX_OFFSET_MS)
+            for (index in lines.lastIndex downTo matchIndex + 1) {
+                if (OFFSET_TAG.matches(lines[index].trim())) {
+                    lines.removeAt(index)
+                }
+            }
             if (newOffset != 0L) {
                 lines[matchIndex] = "[offset:$newOffset]"
             } else {

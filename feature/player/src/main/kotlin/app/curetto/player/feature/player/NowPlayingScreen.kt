@@ -72,8 +72,10 @@ import app.curetto.player.core.designsystem.text.resolve
 import app.curetto.player.core.model.LrcLine
 import app.curetto.player.core.model.PlaybackState
 import kotlin.math.abs
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val PORTRAIT_ARTWORK_MAX_SIZE = 312.dp
 private val IMPORT_LYRICS_MIME_TYPES = arrayOf(
@@ -146,11 +148,14 @@ fun NowPlayingScreen(
                     )
                 }
                 is SafDirectoryPickResult.Granted -> {
+                    val appContext = context.applicationContext
                     viewModel.onSafDirectoryGranted(
                         relativePath = picked.relativePath,
                         treeUri = picked.treeUri,
                         writeGranted = picked.writeGranted,
-                        onReleaseUris = { uris -> releasePersistableReadWriteGrants(context, uris) }
+                        onReleaseUris = { uris ->
+                            releasePersistableReadWriteGrants(appContext, uris)
+                        }
                     )
                 }
             }
@@ -163,17 +168,21 @@ fun NowPlayingScreen(
         pendingExportDraftName = null
         val inMemory = viewModel.consumePendingExportContent()
         val appContext = context.applicationContext
+        if (uri == null) {
+            coroutineScope.launch {
+                deleteLyricsExportDraft(appContext, draftName)
+            }
+            return@rememberLauncherForActivityResult
+        }
+        if (inMemory != null) {
+            viewModel.exportLyricsToUri(uri.toString(), inMemory)
+            coroutineScope.launch {
+                deleteLyricsExportDraft(appContext, draftName)
+            }
+            return@rememberLauncherForActivityResult
+        }
         coroutineScope.launch {
-            if (uri == null) {
-                deleteLyricsExportDraft(appContext, draftName)
-                return@launch
-            }
-            val content = if (inMemory != null) {
-                deleteLyricsExportDraft(appContext, draftName)
-                inMemory
-            } else {
-                consumeLyricsExportDraft(appContext, draftName)
-            }
+            val content = consumeLyricsExportDraft(appContext, draftName)
             if (content != null) {
                 viewModel.exportLyricsToUri(uri.toString(), content)
             } else {
@@ -232,19 +241,25 @@ fun NowPlayingScreen(
                     val appContext = context.applicationContext
                     coroutineScope.launch {
                         var draftName: String? = null
+                        var launched = false
                         try {
                             viewModel.stageExportContent(content)
                             draftName = stageLyricsExportDraft(appContext, content)
                             pendingExportDraftName = draftName
                             exportLyricsLauncher.launch(suggestedFileName)
+                            launched = true
                         } catch (_: ActivityNotFoundException) {
-                            viewModel.clearPendingExportContent()
-                            pendingExportDraftName = null
-                            deleteLyricsExportDraft(appContext, draftName)
                             viewModel.emitLyricsMessage(
                                 UiText.StringResource(DesignR.string.lyrics_picker_unavailable)
                             )
                         } finally {
+                            if (!launched) {
+                                viewModel.clearPendingExportContent()
+                                pendingExportDraftName = null
+                                withContext(NonCancellable) {
+                                    deleteLyricsExportDraft(appContext, draftName)
+                                }
+                            }
                             exportPreparing = false
                         }
                     }

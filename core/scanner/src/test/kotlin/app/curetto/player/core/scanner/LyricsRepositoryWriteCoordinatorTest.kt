@@ -486,4 +486,72 @@ class LyricsRepositoryWriteCoordinatorTest {
         assertTrue(rollbackCalled)
         assertEquals(LyricsSaveResult.Error("Track was removed from library"), result)
     }
+
+    @Test
+    fun runWithFileLockSerializesDeleteLookupAgainstConcurrentSave() = runTest {
+        val events = ArrayList<String>()
+        val saveStarted = CompletableDeferred<Unit>()
+        val allowSaveFinish = CompletableDeferred<Unit>()
+        val invalidated = ArrayList<String>()
+        var savedUri: String? = null
+        val uri = "content://com.example.docs/tree/music/document/song.lrc"
+
+        val coordinator = ExternalLyricsWriteCoordinator(
+            commitMutation = { _, writeBlock -> writeBlock() },
+            invalidateCache = { invalidated.add(it) },
+            bumpScanRevision = {}
+        )
+
+        val saveJob = launch {
+            coordinator.save(
+                fileId = 60L,
+                saveFile = {
+                    events.add("save:file")
+                    saveStarted.complete(Unit)
+                    allowSaveFinish.await()
+                    SafLyricsFileManager.SafSaveOutcome(
+                        result = LyricsSaveResult.Saved(fileName = "song.lrc", uri = uri)
+                    )
+                },
+                upsertInDb = { saved, _ ->
+                    savedUri = saved.uri
+                    events.add("save:db")
+                }
+            )
+        }
+
+        saveStarted.await()
+
+        val deleteJob = launch {
+            coordinator.runWithFileLock(fileId = 60L) {
+                val uriToInvalidate = savedUri
+                events.add("delete:lookup:${uriToInvalidate != null}")
+                coordinator.deleteAlreadyLocked(
+                    fileId = 60L,
+                    deletedUri = uriToInvalidate,
+                    deleteFile = {
+                        events.add("delete:file")
+                        SafLyricsFileManager.SafDeleteOutcome(result = LyricsDeleteResult.Deleted)
+                    },
+                    deleteInDb = {
+                        savedUri = null
+                        events.add("delete:db")
+                    }
+                )
+            }
+        }
+
+        testScheduler.runCurrent()
+        assertFalse("Delete must wait for save lock", "delete:lookup:false" in events)
+
+        allowSaveFinish.complete(Unit)
+        saveJob.join()
+        deleteJob.join()
+
+        assertEquals(
+            listOf("save:file", "save:db", "delete:lookup:true", "delete:file", "delete:db"),
+            events
+        )
+        assertEquals(listOf(uri, uri), invalidated)
+    }
 }

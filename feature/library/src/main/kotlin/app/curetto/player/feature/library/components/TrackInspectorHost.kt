@@ -59,6 +59,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -75,6 +76,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val IMPORT_LYRICS_MIME_TYPES = arrayOf(
     "text/*",
@@ -148,8 +150,8 @@ class TrackInspectorViewModel @Inject constructor(
         onImportSaved = { fileId, fileName ->
             if (lyricsRequest.value?.fileId == fileId) {
                 _pendingImportPreview.value = null
-                emitMessage(UiText.StringResource(DesignR.string.lyrics_manager_saved, fileName))
             }
+            emitMessage(UiText.StringResource(DesignR.string.lyrics_manager_saved, fileName))
         },
         onMutationCommitted = ::refreshTrackDetailIfOpen,
         onMessage = ::emitMessage
@@ -442,25 +444,27 @@ class TrackInspectorViewModel @Inject constructor(
                     )
                     return@launch
                 }
-                safTreeUriStore.putSafTreeUri(targetPath, treeUri)
-                persisted = true
-                val finalUris = try {
-                    safTreeUriStore.getSafTreeUris()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null
-                }
-                if (previousUrisRead && finalUris != null) {
-                    val keptUris = finalUris.values.toSet()
-                    val obsoleteUris = previousUris.values
-                        .filterNot { it in keptUris }
-                        .distinct()
-                    if (obsoleteUris.isNotEmpty()) {
-                        onReleaseUris(obsoleteUris)
+                withContext(NonCancellable) {
+                    safTreeUriStore.putSafTreeUri(targetPath, treeUri)
+                    persisted = true
+                    val finalUris = try {
+                        safTreeUriStore.getSafTreeUris()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
                     }
+                    if (previousUrisRead && finalUris != null) {
+                        val keptUris = finalUris.values.toSet()
+                        val obsoleteUris = previousUris.values
+                            .filterNot { it in keptUris }
+                            .distinct()
+                        if (obsoleteUris.isNotEmpty()) {
+                            onReleaseUris(obsoleteUris)
+                        }
+                    }
+                    lyricsRepository.notifySafPermissionsChanged()
                 }
-                lyricsRepository.notifySafPermissionsChanged()
                 lyricsRequest.value?.fileId?.let(::refreshTrackDetailIfOpen)
                 val messageRes = if (writeGranted) {
                     DesignR.string.lyrics_saf_write_granted
@@ -626,17 +630,21 @@ internal fun TrackInspectorHost(state: TrackInspectorState, snackbarHostState: S
         pendingExportDraftName = null
         val inMemory = viewModel.consumePendingExportContent()
         val appContext = context.applicationContext
+        if (uri == null) {
+            coroutineScope.launch {
+                deleteLyricsExportDraft(appContext, draftName)
+            }
+            return@rememberLauncherForActivityResult
+        }
+        if (inMemory != null) {
+            viewModel.exportLyricsToUri(uri.toString(), inMemory)
+            coroutineScope.launch {
+                deleteLyricsExportDraft(appContext, draftName)
+            }
+            return@rememberLauncherForActivityResult
+        }
         coroutineScope.launch {
-            if (uri == null) {
-                deleteLyricsExportDraft(appContext, draftName)
-                return@launch
-            }
-            val content = if (inMemory != null) {
-                deleteLyricsExportDraft(appContext, draftName)
-                inMemory
-            } else {
-                consumeLyricsExportDraft(appContext, draftName)
-            }
+            val content = consumeLyricsExportDraft(appContext, draftName)
             if (content != null) {
                 viewModel.exportLyricsToUri(uri.toString(), content)
             } else {
@@ -685,19 +693,25 @@ internal fun TrackInspectorHost(state: TrackInspectorState, snackbarHostState: S
                     val appContext = context.applicationContext
                     coroutineScope.launch {
                         var draftName: String? = null
+                        var launched = false
                         try {
                             viewModel.stageExportContent(content)
                             draftName = stageLyricsExportDraft(appContext, content)
                             pendingExportDraftName = draftName
                             exportLyricsLauncher.launch(suggestedFileName)
+                            launched = true
                         } catch (_: ActivityNotFoundException) {
-                            viewModel.clearPendingExportContent()
-                            pendingExportDraftName = null
-                            deleteLyricsExportDraft(appContext, draftName)
                             viewModel.emitMessage(
                                 UiText.StringResource(DesignR.string.lyrics_picker_unavailable)
                             )
                         } finally {
+                            if (!launched) {
+                                viewModel.clearPendingExportContent()
+                                pendingExportDraftName = null
+                                withContext(NonCancellable) {
+                                    deleteLyricsExportDraft(appContext, draftName)
+                                }
+                            }
                             exportPreparing = false
                         }
                     }

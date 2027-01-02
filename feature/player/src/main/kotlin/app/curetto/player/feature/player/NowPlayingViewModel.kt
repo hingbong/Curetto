@@ -29,6 +29,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -46,6 +47,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @HiltViewModel
 class NowPlayingViewModel @Inject constructor(
@@ -457,23 +459,25 @@ class NowPlayingViewModel @Inject constructor(
                     )
                     return@launch
                 }
-                safTreeUriStore.putSafTreeUri(targetPath, treeUri)
-                persisted = true
-                val finalUris = try {
-                    safTreeUriStore.getSafTreeUris()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null
-                }
-                if (previousUrisRead && finalUris != null) {
-                    val keptUris = finalUris.values.toSet()
-                    val released = previousUris.values.filterNot { it in keptUris }.distinct()
-                    if (released.isNotEmpty()) {
-                        onReleaseUris(released)
+                withContext(NonCancellable) {
+                    safTreeUriStore.putSafTreeUri(targetPath, treeUri)
+                    persisted = true
+                    val finalUris = try {
+                        safTreeUriStore.getSafTreeUris()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
                     }
+                    if (previousUrisRead && finalUris != null) {
+                        val keptUris = finalUris.values.toSet()
+                        val released = previousUris.values.filterNot { it in keptUris }.distinct()
+                        if (released.isNotEmpty()) {
+                            onReleaseUris(released)
+                        }
+                    }
+                    lyricsRepository.notifySafPermissionsChanged()
                 }
-                lyricsRepository.notifySafPermissionsChanged()
                 val openFileId = lyricsManagerRequest.value?.fileId
                 val playingFileId = playbackState.value.currentTrack?.fileId
                 openFileId?.let(::refreshTrackDetailIfOpen)

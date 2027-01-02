@@ -97,6 +97,7 @@ fun TrackDetailBottomSheet(
         lyricsInfo.source == LyricsSource.EXTERNAL_TXT
     val lyricsTapToManage = stringResource(R.string.track_detail_lyrics_tap_to_manage)
     val lyricsBaseHint = when {
+        lyricsInfo.isManualSelection -> null
         isExternalLyrics && lyricsInfo.hasEmbeddedLyrics ->
             stringResource(R.string.track_detail_lyrics_external_priority_hint)
         lyricsInfo.source == LyricsSource.EMBEDDED && lyricsInfo.hasExternalLrc ->

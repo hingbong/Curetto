@@ -28,6 +28,7 @@ import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -44,6 +45,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal fun filterLyricsOverviews(
     items: List<LyricsTrackOverview>,
@@ -473,25 +475,27 @@ class LyricsManagementViewModel @Inject constructor(
                     rejectedOutsideWhitelist = true
                     return@runSuspendCatching
                 }
-                safTreeUriStore.putSafTreeUri(targetPath, treeUri)
-                persisted = true
-                val finalUris = try {
-                    safTreeUriStore.getSafTreeUris()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null
-                }
-                if (previousUrisRead && finalUris != null) {
-                    val keptUris = finalUris.values.toSet()
-                    val urisToRelease = previousUris.values
-                        .filterNot { it in keptUris }
-                        .distinct()
-                    if (urisToRelease.isNotEmpty()) {
-                        onReleaseUris(urisToRelease)
+                withContext(NonCancellable) {
+                    safTreeUriStore.putSafTreeUri(targetPath, treeUri)
+                    persisted = true
+                    val finalUris = try {
+                        safTreeUriStore.getSafTreeUris()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
                     }
+                    if (previousUrisRead && finalUris != null) {
+                        val keptUris = finalUris.values.toSet()
+                        val urisToRelease = previousUris.values
+                            .filterNot { it in keptUris }
+                            .distinct()
+                        if (urisToRelease.isNotEmpty()) {
+                            onReleaseUris(urisToRelease)
+                        }
+                    }
+                    lyricsRepository.notifySafPermissionsChanged()
                 }
-                lyricsRepository.notifySafPermissionsChanged()
             }.onSuccess {
                 if (rejectedOutsideWhitelist) {
                     _errorMessage.value = UiText.StringResource(

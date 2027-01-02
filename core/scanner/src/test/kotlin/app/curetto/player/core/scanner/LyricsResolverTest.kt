@@ -312,11 +312,18 @@ class LyricsResolverTest {
         assertTrue(lrc.isTimed)
         assertTrue(lrc.hasTranslation)
 
-        val ttml = LyricsResolver.inspectText(
+        val ttmlSample =
             """<tt xmlns="http://www.w3.org/ns/ttml"><body><p begin="1s">Hi</p></body></tt>"""
-        )
+        val ttml = LyricsResolver.inspectText(ttmlSample)
         assertEquals(LyricsFileFormat.TTML, ttml.detectedFormat)
         assertTrue(ttml.isTimed)
+
+        val txtHintWithXml = LyricsResolver.inspectText(
+            rawText = ttmlSample,
+            fileFormatHint = LyricsFileFormat.TXT
+        )
+        assertEquals(LyricsFileFormat.LRC, txtHintWithXml.detectedFormat)
+        assertFalse(txtHintWithXml.isTimed)
     }
 
     @Test

@@ -299,6 +299,22 @@ class LrcParserTest {
             "[ti:Song]\r\n[offset:-100]\r\n[00:01.00]Line",
             LrcParser.updateOrInsertOffsetTag(crlf, -300L)
         )
+
+        val mixedLineEndings = "[offset:500]\n[00:01.00]First\r\n[00:02.00]Second"
+        assertEquals(
+            "[offset:800]\r\n[00:01.00]First\r\n[00:02.00]Second",
+            LrcParser.updateOrInsertOffsetTag(mixedLineEndings, 300L)
+        )
+
+        val duplicateOffsets = "[offset:500]\n[offset:100]\n[00:01.00]Line"
+        assertEquals(
+            "[00:01.00]Line",
+            LrcParser.updateOrInsertOffsetTag(duplicateOffsets, -500L)
+        )
+        assertEquals(
+            "[offset:700]\n[00:01.00]Line",
+            LrcParser.updateOrInsertOffsetTag(duplicateOffsets, 200L)
+        )
     }
 
     @Test
