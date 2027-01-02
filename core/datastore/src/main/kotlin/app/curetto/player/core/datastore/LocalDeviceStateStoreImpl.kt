@@ -193,7 +193,10 @@ class LocalDeviceStateStoreImpl @Inject constructor(
         val allowedNormalized = allowedPaths
             .mapNotNullTo(HashSet()) { path -> WhitelistPathPolicy.normalize(path) }
         dataStore.updateData { current ->
-            val pruned = current.safTreeUris.filterKeys { key -> key in allowedNormalized }
+            val pruned = current.safTreeUris.filterKeys { key ->
+                val normalizedKey = WhitelistPathPolicy.normalize(key) ?: return@filterKeys false
+                allowedNormalized.any { root -> normalizedKey.startsWith(root, ignoreCase = true) }
+            }
             if (pruned.size == current.safTreeUris.size) return@updateData current
             current.copy(safTreeUris = pruned)
         }

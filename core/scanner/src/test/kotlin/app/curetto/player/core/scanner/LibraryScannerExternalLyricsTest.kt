@@ -453,6 +453,42 @@ class LibraryScannerExternalLyricsTest {
         assertEquals(listOf("scan-start", "scan-end", "repo-start", "repo-end"), events)
     }
 
+    @Test
+    fun coordinatorRunUnderDbLockSerializesWithCommitRepositoryMutation() = runTest {
+        val coordinator = ExternalLyricsSyncCoordinator()
+        val lockEntered = CompletableDeferred<Unit>()
+        val allowLockRelease = CompletableDeferred<Unit>()
+        val events = ArrayList<String>()
+        var repoEntered = false
+
+        val lockJob = async {
+            coordinator.runUnderDbLock {
+                events.add("lock-start")
+                lockEntered.complete(Unit)
+                allowLockRelease.await()
+                events.add("lock-end")
+            }
+        }
+        lockEntered.await()
+
+        val repoJob = async {
+            coordinator.commitRepositoryMutation(fileId = 15L) {
+                repoEntered = true
+                events.add("repo-start")
+                events.add("repo-end")
+            }
+        }
+        testScheduler.runCurrent()
+        assertFalse(repoEntered)
+
+        allowLockRelease.complete(Unit)
+        lockJob.await()
+        repoJob.await()
+
+        assertTrue(repoEntered)
+        assertEquals(listOf("lock-start", "lock-end", "repo-start", "repo-end"), events)
+    }
+
     private fun entity(
         fileId: Long,
         displayName: String,

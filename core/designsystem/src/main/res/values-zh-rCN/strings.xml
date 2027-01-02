@@ -80,6 +80,10 @@
     <string name="lyrics_manager_saved">已保存 %1$s</string>
     <string name="lyrics_manager_deleted">已删除 %1$s</string>
     <string name="lyrics_manager_read_failed">读取歌词文件失败</string>
+    <string name="lyrics_manager_load_failed">加载歌词详情失败</string>
+    <string name="lyrics_manager_missing_selected_title">未找到所选歌词文件</string>
+    <string name="lyrics_manager_missing_selected_body">%1$s 已不可用，当前已按自动模式回退至%2$s。</string>
+    <string name="lyrics_manager_switch_to_auto">切回自动</string>
     <string name="lyrics_manager_save_failed">保存歌词失败：%1$s</string>
     <string name="lyrics_manager_delete_failed">删除歌词失败：%1$s</string>
     <string name="track_view_artist">查看艺人</string>
@@ -126,10 +130,12 @@
     <string name="lyrics_saf_read_only_granted">已授予 %1$s 只读权限</string>
     <string name="lyrics_saf_grant_failed">授予目录权限失败</string>
     <string name="lyrics_saf_unrecognized_dir">无法识别所选目录，暂不支持作为歌词目录</string>
+    <string name="lyrics_saf_outside_whitelist">所选目录不在白名单音乐目录范围内</string>
     <string name="lyrics_picker_unavailable">未找到可用的文件选择应用</string>
     <string name="lyrics_import_read_failed">读取所选歌词文件失败</string>
     <string name="lyrics_exported">歌词已导出</string>
     <string name="lyrics_export_failed">导出歌词失败</string>
+    <string name="lyrics_export_interrupted">导出已中断，请重试</string>
     <string name="lyrics_offset_written">已将偏移写入 %1$s</string>
     <string name="lyrics_operation_failed">歌词操作失败：%1$s</string>
     <string name="track_detail_fingerprint">音频指纹</string>

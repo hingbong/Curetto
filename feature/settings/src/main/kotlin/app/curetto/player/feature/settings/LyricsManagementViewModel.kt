@@ -22,6 +22,7 @@ import app.curetto.player.core.model.LyricsTrackOverview
 import app.curetto.player.core.model.PreferencesRepository
 import app.curetto.player.core.model.SafTreeUriStore
 import app.curetto.player.core.model.TrackLyricsDetail
+import app.curetto.player.core.model.WhitelistPathPolicy
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -34,11 +35,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -105,13 +108,28 @@ class LyricsManagementViewModel @Inject constructor(
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val selectedFileId = MutableStateFlow<Long?>(null)
-    val selectedTrackDetail: StateFlow<TrackLyricsDetail?> = selectedFileId
-        .flatMapLatest { fileId ->
-            if (fileId == null) {
+    private data class LyricsDetailRequest(val fileId: Long, val nonce: Long)
+
+    private val selectedRequest = MutableStateFlow<LyricsDetailRequest?>(null)
+    private var nextLyricsRequestNonce = 0L
+
+    val selectedTrackDetail: StateFlow<TrackLyricsDetail?> = selectedRequest
+        .flatMapLatest { request ->
+            if (request == null) {
                 flowOf(null)
             } else {
-                lyricsRepository.observeTrackLyricsDetail(fileId)
+                lyricsRepository.observeTrackLyricsDetail(request.fileId)
+                    .onStart { emit(null) }
+                    .catch { error ->
+                        if (error is CancellationException) throw error
+                        if (selectedRequest.value == request) {
+                            selectedRequest.value = null
+                            _errorMessage.value = UiText.StringResource(
+                                DesignR.string.lyrics_manager_load_failed
+                            )
+                        }
+                        emit(null)
+                    }
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -146,7 +164,7 @@ class LyricsManagementViewModel @Inject constructor(
         deleteInRepository = ::deleteExternalLyricsForFile,
         writeOffsetInRepository = ::writeOffsetToExternalLrcForFile,
         onImportSaved = { fileId, fileName ->
-            if (selectedFileId.value == fileId) {
+            if (selectedRequest.value?.fileId == fileId) {
                 _pendingImportPreview.value = null
             }
             _statusMessage.tryEmit(
@@ -171,19 +189,22 @@ class LyricsManagementViewModel @Inject constructor(
     }
 
     fun openTrack(fileId: Long) {
-        if (selectedFileId.value != fileId) {
+        if (selectedRequest.value?.fileId != fileId) {
             _pendingImportPreview.value = null
             lyricsActionController.resetForFile(fileId)
             offsetAdjuster.clear()
         }
-        selectedFileId.value = fileId
+        selectedRequest.value = LyricsDetailRequest(
+            fileId = fileId,
+            nonce = ++nextLyricsRequestNonce
+        )
     }
 
     fun dismissTrack() {
         _pendingImportPreview.value = null
         lyricsActionController.resetForFile(null)
         offsetAdjuster.clear()
-        selectedFileId.value = null
+        selectedRequest.value = null
     }
 
     fun updateLyricsDialogState(transform: (LyricsManagerDialogState) -> LyricsManagerDialogState) {
@@ -191,7 +212,7 @@ class LyricsManagementViewModel @Inject constructor(
     }
 
     fun selectLyricsMode(mode: LyricsSelectionMode, selectedFileName: String? = null) {
-        val fileId = selectedFileId.value ?: return
+        val fileId = selectedRequest.value?.fileId ?: return
         viewModelScope.launch {
             runSuspendCatching {
                 lyricsRepository.setTrackLyricsSelection(
@@ -209,7 +230,7 @@ class LyricsManagementViewModel @Inject constructor(
     }
 
     fun adjustLyricsOffset(deltaMs: Long) {
-        val fileId = selectedFileId.value ?: return
+        val fileId = selectedRequest.value?.fileId ?: return
         val currentOffsetMs = selectedTrackDetail.value
             ?.takeIf { it.track.fileId == fileId }
             ?.preference
@@ -219,7 +240,7 @@ class LyricsManagementViewModel @Inject constructor(
     }
 
     fun resetLyricsOffset() {
-        val fileId = selectedFileId.value ?: return
+        val fileId = selectedRequest.value?.fileId ?: return
         offsetAdjuster.reset(fileId)
     }
 
@@ -249,19 +270,13 @@ class LyricsManagementViewModel @Inject constructor(
         LyricsSaveResult.Error(e.message.orEmpty())
     }
 
-    suspend fun writeOffsetToExternalLrc(displayName: String, offsetMs: Long): LyricsSaveResult {
-        val fileId = selectedFileId.value
-            ?: return LyricsSaveResult.Error("No track selected")
-        return writeOffsetToExternalLrcForFile(fileId, displayName, offsetMs)
-    }
-
     fun submitWriteOffsetToExternalLrc(
         displayName: String,
         offsetMs: Long,
         writeAccess: LyricsDirectoryWriteAccess,
         targetDirectory: String
     ) {
-        val fileId = selectedFileId.value ?: return
+        val fileId = selectedRequest.value?.fileId ?: return
         lyricsActionController.writeOffsetToExternalLrc(
             fileId = fileId,
             displayName = displayName,
@@ -301,23 +316,13 @@ class LyricsManagementViewModel @Inject constructor(
         LyricsSaveResult.Error(e.message.orEmpty())
     }
 
-    suspend fun saveExternalLyrics(
-        content: String,
-        format: LyricsFileFormat,
-        overwrite: Boolean
-    ): LyricsSaveResult {
-        val fileId = selectedFileId.value
-            ?: return LyricsSaveResult.Error("No track selected")
-        return saveExternalLyricsForFile(fileId, content, format, overwrite)
-    }
-
     fun submitSaveExternalLyrics(
         audioFileName: String,
         content: String,
         format: LyricsFileFormat,
         overwrite: Boolean
     ) {
-        val fileId = selectedFileId.value ?: return
+        val fileId = selectedRequest.value?.fileId ?: return
         lyricsActionController.saveLyrics(
             fileId = fileId,
             audioFileName = audioFileName,
@@ -338,14 +343,8 @@ class LyricsManagementViewModel @Inject constructor(
         LyricsDeleteResult.Error(e.message.orEmpty())
     }
 
-    suspend fun deleteExternalLyrics(displayName: String): LyricsDeleteResult {
-        val fileId = selectedFileId.value
-            ?: return LyricsDeleteResult.Error("No track selected")
-        return deleteExternalLyricsForFile(fileId, displayName)
-    }
-
     fun submitDeleteExternalLyrics(displayName: String) {
-        val fileId = selectedFileId.value ?: return
+        val fileId = selectedRequest.value?.fileId ?: return
         lyricsActionController.deleteExternalLyrics(
             fileId = fileId,
             displayName = displayName
@@ -353,7 +352,7 @@ class LyricsManagementViewModel @Inject constructor(
     }
 
     fun submitImportLyricsSave(overwrite: Boolean) {
-        val fileId = selectedFileId.value ?: return
+        val fileId = selectedRequest.value?.fileId ?: return
         val preview = _pendingImportPreview.value ?: return
         lyricsActionController.saveImportedLyrics(
             fileId = fileId,
@@ -364,7 +363,7 @@ class LyricsManagementViewModel @Inject constructor(
     }
 
     fun updateImportDialogState(transform: (LyricsImportDialogState) -> LyricsImportDialogState) {
-        val fileId = selectedFileId.value ?: return
+        val fileId = selectedRequest.value?.fileId ?: return
         val defaultFormat = _pendingImportPreview.value?.suggestedFormat ?: LyricsFileFormat.LRC
         lyricsActionController.updateImportDialogState(
             fileId = fileId,
@@ -374,14 +373,14 @@ class LyricsManagementViewModel @Inject constructor(
     }
 
     fun importLyricsFromUri(uri: String) {
-        val targetFileId = selectedFileId.value ?: return
+        val targetFileId = selectedRequest.value?.fileId ?: return
         viewModelScope.launch {
             val result = runSuspendCatching {
                 lyricsRepository.inspectExternalLyricsFile(uri)
             }.getOrElse { error -> Result.failure(error) }
             result
                 .onSuccess { preview ->
-                    if (selectedFileId.value == targetFileId) {
+                    if (selectedRequest.value?.fileId == targetFileId) {
                         _pendingImportPreview.value = preview
                         lyricsActionController.openImportDialog(
                             fileId = targetFileId,
@@ -449,6 +448,7 @@ class LyricsManagementViewModel @Inject constructor(
             var previousUris: Map<String, String> = emptyMap()
             var previousUrisRead = false
             var persisted = false
+            var rejectedOutsideWhitelist = false
             runSuspendCatching {
                 previousUris = try {
                     safTreeUriStore.getSafTreeUris().also { previousUrisRead = true }
@@ -458,10 +458,22 @@ class LyricsManagementViewModel @Inject constructor(
                     emptyMap()
                 }
                 val whitelistPaths = preferencesRepository.readPreferences().whitelistPaths
-                val keyPath = whitelistPaths.firstOrNull { candidate ->
-                    candidate.equals(normalized, ignoreCase = true)
-                } ?: normalized
-                safTreeUriStore.putSafTreeUri(keyPath, treeUri)
+                val whitelistNormalized = whitelistPaths.mapNotNull(WhitelistPathPolicy::normalize)
+                val targetPath = whitelistNormalized
+                    .firstOrNull { it.equals(normalized, ignoreCase = true) }
+                    ?: normalized.takeIf { candidate ->
+                        whitelistNormalized.any { root ->
+                            candidate.startsWith(root, ignoreCase = true)
+                        }
+                    }
+                if (targetPath == null) {
+                    if (previousUrisRead && treeUri !in previousUris.values) {
+                        onReleaseUris(listOf(treeUri))
+                    }
+                    rejectedOutsideWhitelist = true
+                    return@runSuspendCatching
+                }
+                safTreeUriStore.putSafTreeUri(targetPath, treeUri)
                 persisted = true
                 val finalUris = try {
                     safTreeUriStore.getSafTreeUris()
@@ -481,12 +493,18 @@ class LyricsManagementViewModel @Inject constructor(
                 }
                 lyricsRepository.notifySafPermissionsChanged()
             }.onSuccess {
-                val messageRes = if (writeGranted) {
-                    R.string.lyrics_management_write_access_granted
+                if (rejectedOutsideWhitelist) {
+                    _errorMessage.value = UiText.StringResource(
+                        DesignR.string.lyrics_saf_outside_whitelist
+                    )
                 } else {
-                    R.string.whitelist_readonly_notice
+                    val messageRes = if (writeGranted) {
+                        R.string.lyrics_management_write_access_granted
+                    } else {
+                        R.string.whitelist_readonly_notice
+                    }
+                    _statusMessage.tryEmit(UiText.StringResource(messageRes))
                 }
-                _statusMessage.tryEmit(UiText.StringResource(messageRes))
             }.onFailure { error ->
                 if (!persisted && previousUrisRead && treeUri !in previousUris.values) {
                     onReleaseUris(listOf(treeUri))

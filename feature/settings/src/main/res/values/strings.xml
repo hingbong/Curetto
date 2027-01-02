@@ -18,6 +18,7 @@
     <string name="whitelist_access_read_only">Read-only</string>
     <string name="whitelist_access_no_grant">No folder grant</string>
     <string name="whitelist_grant_write_button">Grant write access</string>
+    <string name="whitelist_grant_folder_mismatch">Please select %1$s to grant write access</string>
     <string name="saf_picker_unavailable">No system file picker is available on this device</string>
     <string name="whitelist_read_failed">Failed to read whitelist folders</string>
     <string name="whitelist_updated">Whitelist updated; rescanning library</string>

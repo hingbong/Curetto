@@ -45,6 +45,54 @@ class Mp4TagReaderLyricsTest {
     }
 
     @Test
+    fun readsUtf16LeAndBeWithBomAndStripsUtf8Bom() {
+        val lyrics = "[00:05.00]星が降る夜"
+        val utf16LeBom = byteArrayOf(0xFF.toByte(), 0xFE.toByte()) +
+            lyrics.toByteArray(StandardCharsets.UTF_16LE)
+        val utf16BeBom = byteArrayOf(0xFE.toByte(), 0xFF.toByte()) +
+            lyrics.toByteArray(StandardCharsets.UTF_16BE)
+        val utf8Bom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) +
+            lyrics.toByteArray(StandardCharsets.UTF_8)
+
+        val leFile = mp4WithMeta(
+            metaWithVersionFlags = false,
+            ilstPayload = lyricsItem(typeIndicator = 2, payload = utf16LeBom)
+        )
+        val beFile = mp4WithMeta(
+            metaWithVersionFlags = false,
+            ilstPayload = lyricsItem(typeIndicator = 2, payload = utf16BeBom)
+        )
+        val utf8File = mp4WithMeta(
+            metaWithVersionFlags = true,
+            ilstPayload = lyricsItem(typeIndicator = 1, payload = utf8Bom)
+        )
+
+        val leTags = Mp4TagReader.read(ByteArrayInputStream(leFile), leFile.size.toLong())
+        val beTags = Mp4TagReader.read(ByteArrayInputStream(beFile), beFile.size.toLong())
+        val utf8Tags = Mp4TagReader.read(ByteArrayInputStream(utf8File), utf8File.size.toLong())
+
+        assertEquals(lyrics, leTags?.lyrics)
+        assertEquals(lyrics, beTags?.lyrics)
+        assertEquals(lyrics, utf8Tags?.lyrics)
+    }
+
+    @Test
+    fun ignoresBomOnlyLyricsPayloads() {
+        val bomPayloads = listOf(
+            2 to byteArrayOf(0xFF.toByte(), 0xFE.toByte()),
+            2 to byteArrayOf(0xFE.toByte(), 0xFF.toByte()),
+            1 to byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())
+        )
+        for ((typeIndicator, payload) in bomPayloads) {
+            val file = mp4WithMeta(
+                metaWithVersionFlags = true,
+                ilstPayload = lyricsItem(typeIndicator = typeIndicator, payload = payload)
+            )
+            assertNull(Mp4TagReader.read(ByteArrayInputStream(file), file.size.toLong()))
+        }
+    }
+
+    @Test
     fun readsAlacMetadataAlongsideLyrics() {
         val lyrics = "[00:02.00]ALAC line"
         val alacConfig = ByteArray(24).apply {

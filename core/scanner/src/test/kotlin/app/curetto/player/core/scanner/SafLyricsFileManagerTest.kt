@@ -99,10 +99,18 @@ class SafLyricsFileManagerTest {
                 onOutputOpened()
                 diskBytes = updated
             },
-            restoreBackup = { bytes -> diskBytes = bytes },
+            restoreBackup = { bytes ->
+                diskBytes = bytes
+                true
+            },
             queryMetadata = { updated.size.toLong() to 123L },
             nowSeconds = { 99L },
-            buildRestoreAction = { bytes -> { diskBytes = bytes } }
+            buildRestoreAction = { bytes ->
+                {
+                    diskBytes = bytes
+                    true
+                }
+            }
         )
 
         assertEquals(
@@ -117,7 +125,7 @@ class SafLyricsFileManagerTest {
         assertArrayEquals(updated, diskBytes)
         assertNotNull(outcome.rollbackAction)
 
-        outcome.rollbackAction?.invoke()
+        assertEquals(true, outcome.rollbackAction?.invoke())
         assertArrayEquals(original, diskBytes)
     }
 
@@ -142,16 +150,42 @@ class SafLyricsFileManagerTest {
                 restoreBackup = { bytes ->
                     restoreCount++
                     diskBytes = bytes
+                    true
                 },
                 queryMetadata = { null },
                 nowSeconds = { 99L },
-                buildRestoreAction = { {} }
+                buildRestoreAction = { { true } }
             )
 
             assertEquals(LyricsSaveResult.Error(failure.message.orEmpty()), outcome.result)
             assertEquals(1, restoreCount)
             assertArrayEquals(original, diskBytes)
         }
+    }
+
+    @Test
+    fun overwriteDocumentWithBackup_appendsWarningWhenRestoreFailsAfterOpen() {
+        val original = "before".toByteArray(Charsets.UTF_8)
+        val expectedMessage =
+            "io fail (original file could not be restored; please verify or rescan)"
+
+        val outcome = overwriteDocumentWithBackup(
+            displayName = "song.lrc",
+            uriString = "content://provider/tree/music/document/song.lrc",
+            relativePath = "Music/",
+            payloadSizeBytes = 10L,
+            readBackup = { original.copyOf() },
+            writePayload = { onOutputOpened ->
+                onOutputOpened()
+                throw IOException("io fail")
+            },
+            restoreBackup = { false },
+            queryMetadata = { null },
+            nowSeconds = { 99L },
+            buildRestoreAction = { { false } }
+        )
+
+        assertEquals(LyricsSaveResult.Error(expectedMessage), outcome.result)
     }
 
     @Test
@@ -166,10 +200,13 @@ class SafLyricsFileManagerTest {
             payloadSizeBytes = 10L,
             readBackup = { original.copyOf() },
             writePayload = { throw SecurityException("read only") },
-            restoreBackup = { restoreCalled = true },
+            restoreBackup = {
+                restoreCalled = true
+                true
+            },
             queryMetadata = { null },
             nowSeconds = { 99L },
-            buildRestoreAction = { {} }
+            buildRestoreAction = { { true } }
         )
 
         assertEquals(
@@ -197,10 +234,10 @@ class SafLyricsFileManagerTest {
                 onOutputOpened()
                 diskBytes = updated
             },
-            restoreBackup = {},
+            restoreBackup = { true },
             queryMetadata = { null },
             nowSeconds = { 99L },
-            buildRestoreAction = { {} }
+            buildRestoreAction = { { true } }
         )
 
         assertTrue(outcome.result is LyricsSaveResult.Saved)
@@ -222,14 +259,19 @@ class SafLyricsFileManagerTest {
                 diskBytes = null
                 true
             },
-            buildRestoreAction = { bytes -> { diskBytes = bytes } }
+            buildRestoreAction = { bytes ->
+                {
+                    diskBytes = bytes
+                    true
+                }
+            }
         )
 
         assertEquals(LyricsDeleteResult.Deleted, withBackup.result)
         assertNull(diskBytes)
         assertNotNull(withBackup.rollbackAction)
 
-        withBackup.rollbackAction?.invoke()
+        assertEquals(true, withBackup.rollbackAction?.invoke())
         assertArrayEquals(original, diskBytes)
 
         val withoutBackup = deleteDocumentWithBackup(
@@ -240,11 +282,20 @@ class SafLyricsFileManagerTest {
                 diskBytes = null
                 true
             },
-            buildRestoreAction = { {} }
+            buildRestoreAction = { { true } }
         )
 
         assertEquals(LyricsDeleteResult.Deleted, withoutBackup.result)
         assertNull(withoutBackup.rollbackAction)
         assertNull(diskBytes)
+    }
+
+    @Test
+    fun isCreatedDocumentNameAcceptable_acceptsExactCaseInsensitiveAndNullOnly() {
+        assertTrue(isCreatedDocumentNameAcceptable("song.lrc", "song.lrc"))
+        assertTrue(isCreatedDocumentNameAcceptable("song.lrc", "SONG.LRC"))
+        assertTrue(isCreatedDocumentNameAcceptable("song.lrc", null))
+        assertFalse(isCreatedDocumentNameAcceptable("song.lrc", "song (1).lrc"))
+        assertFalse(isCreatedDocumentNameAcceptable("song.lrc", "song.lrc.txt"))
     }
 }

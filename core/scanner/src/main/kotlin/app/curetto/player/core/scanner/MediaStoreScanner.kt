@@ -193,8 +193,10 @@ class MediaStoreScanner @Inject constructor(
             rawCandidates = rawCandidates,
             stamps = stamps,
             bypassValidationCache = bypassValidationCache,
-            getCached = ::getCachedLyricsInspection,
-            putCached = ::putCachedLyricsInspection,
+            getCached = { uri, stamp, format -> getCachedLyricsInspection(uri, stamp, format) },
+            putCached = { uri, stamp, format, readable, isTimed ->
+                putCachedLyricsInspection(uri, stamp, format, readable, isTimed)
+            },
             readBytes = ::readBoundedExternalLyricsBytes
         )
         return ExternalLyricsMultiScanResult(
@@ -317,18 +319,31 @@ class MediaStoreScanner @Inject constructor(
                 incompleteTreePrefixes = emptySet()
             )
         }
+        val normalizedTrees = safTrees.entries
+            .mapNotNull { (rawRoot, rawTreeUri) ->
+                val rootPrefix = LibraryPathMatcher.normalizeDirectoryPrefix(rawRoot)
+                    ?: return@mapNotNull null
+                val overlapsWhitelist = prefixes.any { prefix ->
+                    prefix.isEmpty() ||
+                        rootPrefix.startsWith(prefix, ignoreCase = true) ||
+                        prefix.startsWith(rootPrefix, ignoreCase = true)
+                }
+                if (!overlapsWhitelist) null else rootPrefix to rawTreeUri
+            }
+            .sortedBy { it.first.length }
         val visitedDocs = HashSet<String>()
         val budget = SafTraversalBudget()
         val incompleteTreePrefixes = HashSet<String>()
-        for ((rawRoot, rawTreeUri) in safTrees) {
+        val completedRoots = ArrayList<String>()
+        for ((rootPrefix, rawTreeUri) in normalizedTrees) {
             currentCoroutineContext().ensureActive()
-            val rootPrefix = LibraryPathMatcher.normalizeDirectoryPrefix(rawRoot) ?: continue
-            val overlapsWhitelist = prefixes.any { prefix ->
-                prefix.isEmpty() ||
-                    rootPrefix.startsWith(prefix, ignoreCase = true) ||
-                    prefix.startsWith(rootPrefix, ignoreCase = true)
+            if (completedRoots.any { parent ->
+                    rootPrefix.startsWith(parent, ignoreCase = true) &&
+                        parent.length < rootPrefix.length
+                }
+            ) {
+                continue
             }
-            if (!overlapsWhitelist) continue
             val treePrefix = safTreePrefix(rawTreeUri)
             if (budget.remainingVisited <= 0 || budget.remainingLyrics <= 0) {
                 if (treePrefix != null) {
@@ -371,6 +386,8 @@ class MediaStoreScanner @Inject constructor(
                 if (effectivePrefix != null) {
                     incompleteTreePrefixes.add(effectivePrefix)
                 }
+            } else {
+                completedRoots.add(rootPrefix)
             }
         }
         return SafLyricsScanStatus(
@@ -663,11 +680,23 @@ class MediaStoreScanner @Inject constructor(
     private fun getCachedLyricsInspection(
         uri: String,
         currentStamp: LyricsFileStamp?,
-        format: LyricsFileFormat
+        format: LyricsFileFormat,
+        nowMs: Long = System.currentTimeMillis()
     ): CachedLyricsInspection? {
         if (currentStamp == null) return null
-        val cached = synchronized(lyricsInspectionLock) { lyricsInspectionCache[uri] }
-            ?: return null
+        val cached = synchronized(lyricsInspectionLock) {
+            val entry = lyricsInspectionCache[uri] ?: return null
+            val ttlMs = if (entry.readable) {
+                POSITIVE_LYRICS_CACHE_TTL_MS
+            } else {
+                NEGATIVE_LYRICS_CACHE_TTL_MS
+            }
+            if ((nowMs - entry.cachedAtMs) !in 0L..ttlMs) {
+                lyricsInspectionCache.remove(uri)
+                return null
+            }
+            entry
+        }
         return if (cached.stamp == currentStamp && cached.format == format) cached else null
     }
 
@@ -676,14 +705,16 @@ class MediaStoreScanner @Inject constructor(
         stamp: LyricsFileStamp,
         format: LyricsFileFormat,
         readable: Boolean,
-        isTimed: Boolean
+        isTimed: Boolean,
+        nowMs: Long = System.currentTimeMillis()
     ) {
         synchronized(lyricsInspectionLock) {
             lyricsInspectionCache[uri] = CachedLyricsInspection(
                 stamp = stamp,
                 format = format,
                 readable = readable,
-                isTimed = isTimed
+                isTimed = isTimed,
+                cachedAtMs = nowMs
             )
         }
     }
@@ -706,6 +737,8 @@ class MediaStoreScanner @Inject constructor(
         private const val MAX_SAF_LYRICS_FILES = 25_000
         private const val MAX_EXTERNAL_LYRICS_VALIDATION_BYTES = 2 * 1024 * 1024
         private const val MAX_LYRICS_VALIDATION_CACHE_SIZE = 8_192
+        private const val POSITIVE_LYRICS_CACHE_TTL_MS = 5L * 60_000L
+        private const val NEGATIVE_LYRICS_CACHE_TTL_MS = 15_000L
     }
 }
 
@@ -715,7 +748,8 @@ internal data class CachedLyricsInspection(
     val stamp: LyricsFileStamp,
     val format: LyricsFileFormat,
     val readable: Boolean,
-    val isTimed: Boolean
+    val isTimed: Boolean,
+    val cachedAtMs: Long = 0L
 )
 
 internal suspend fun assembleExternalLyricsByTrackKey(

@@ -35,7 +35,7 @@ abstract class TrackLyricsPreferenceDao {
 
     @Query(
         "SELECT * FROM track_lyrics_preferences WHERE semanticKey = :semanticKey " +
-            "ORDER BY updatedAtMs DESC LIMIT 1"
+            "ORDER BY updatedAtMs DESC, trackFingerprint DESC LIMIT 1"
     )
     abstract suspend fun findBySemanticKey(semanticKey: String): TrackLyricsPreferenceEntity?
 
@@ -54,7 +54,9 @@ abstract class TrackLyricsPreferenceDao {
     /**
      * Imports normalized lyrics preferences in one transaction. When [protectNewer] is true,
      * incoming timestamps above [System.currentTimeMillis] are clamped to now and rows older than
-     * an existing fingerprint or semantic-key entry are skipped.
+     * an existing entry with the same fingerprint are skipped (no cross-fingerprint semantic-key
+     * dropping). Duplicate fingerprints in the same batch are deduplicated so the returned count
+     * reflects unique upserted fingerprints.
      */
     @Transaction
     open suspend fun importPreferences(
@@ -64,8 +66,7 @@ abstract class TrackLyricsPreferenceDao {
         if (entries.isEmpty()) return 0
         val now = System.currentTimeMillis()
         val stored = loadByFingerprints(entries)
-        val latestSemanticTimestamps = HashMap<String, Long>()
-        val toUpsert = ArrayList<TrackLyricsPreferenceEntity>(entries.size)
+        val toUpsert = LinkedHashMap<String, TrackLyricsPreferenceEntity>(entries.size)
         for (entry in entries) {
             val normalized = normalizeLyricsPreferenceEntity(entry, now, protectNewer) ?: continue
             val existing = stored[normalized.trackFingerprint]
@@ -76,30 +77,16 @@ abstract class TrackLyricsPreferenceDao {
                 continue
             }
             val semanticKey = normalized.semanticKey.ifEmpty { existing?.semanticKey.orEmpty() }
-            if (protectNewer && semanticKey.isNotEmpty()) {
-                val existingSemanticMs = latestSemanticTimestamps[semanticKey]
-                    ?: findBySemanticKey(semanticKey)?.updatedAtMs
-                if (existingSemanticMs != null) {
-                    latestSemanticTimestamps[semanticKey] = existingSemanticMs
-                    if (existingSemanticMs > normalized.updatedAtMs) {
-                        continue
-                    }
-                }
-            }
             val merged = if (semanticKey == normalized.semanticKey) {
                 normalized
             } else {
                 normalized.copy(semanticKey = semanticKey)
             }
             stored[merged.trackFingerprint] = merged
-            toUpsert.add(merged)
-            if (semanticKey.isNotEmpty()) {
-                val previous = latestSemanticTimestamps[semanticKey]
-                latestSemanticTimestamps[semanticKey] = maxOf(previous ?: 0L, merged.updatedAtMs)
-            }
+            toUpsert[merged.trackFingerprint] = merged
         }
         if (toUpsert.isNotEmpty()) {
-            upsertAll(toUpsert)
+            upsertAll(toUpsert.values.toList())
         }
         return toUpsert.size
     }

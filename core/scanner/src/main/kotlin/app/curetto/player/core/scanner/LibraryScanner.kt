@@ -76,6 +76,9 @@ class LibraryScanner @Inject constructor(
         writeTransaction: suspend () -> T
     ): T = externalLyricsSync.commitRepositoryMutation(fileId, writeTransaction)
 
+    internal suspend fun <T> runUnderExternalLyricsDbLock(block: suspend () -> T): T =
+        externalLyricsSync.runUnderDbLock(block)
+
     /**
      * Runs one incremental scan (or a full re-parse when [forceFull] is true). Returns true when
      * the scan completed; failures are reported through [ScanProgress.lastScanError].
@@ -115,7 +118,10 @@ class LibraryScanner @Inject constructor(
                         }
                         return@withLock ScanOutcome.SUCCESS
                     }
-                    if (identityManager.ensureIdentityMigrated()) fullScan = true
+                    val migrated = identityManager.ensureIdentityMigrated { block ->
+                        externalLyricsSync.runUnderDbLock(block)
+                    }
+                    if (migrated) fullScan = true
                     val rows = withContext(Dispatchers.IO) {
                         mediaStoreScanner.queryTracks(whitelist)
                     }
@@ -395,12 +401,14 @@ class LibraryScanner @Inject constructor(
     }
 
     private suspend fun clearEmptySelection(): Boolean {
-        val deletedCount = database.withWriteTransaction {
-            if (preferencesRepairState.readScanFolders()?.isEmpty() != true) {
-                return@withWriteTransaction -1
+        val deletedCount = externalLyricsSync.runUnderDbLock {
+            database.withWriteTransaction {
+                if (preferencesRepairState.readScanFolders()?.isEmpty() != true) {
+                    return@withWriteTransaction -1
+                }
+                trackExternalLyricsDao.deleteAll()
+                trackDao.deleteAll()
             }
-            trackExternalLyricsDao.deleteAll()
-            trackDao.deleteAll()
         }
         if (deletedCount < 0) return false
         if (deletedCount > 0) {
@@ -873,6 +881,8 @@ internal class ExternalLyricsSyncCoordinator(
     private val tracker: ExternalLyricsMutationTracker = ExternalLyricsMutationTracker()
 ) {
     private val dbMutex = Mutex()
+
+    suspend fun <T> runUnderDbLock(block: suspend () -> T): T = dbMutex.withLock { block() }
 
     suspend fun <T> readScanSnapshot(readExisting: suspend () -> T): Pair<Long, T> =
         dbMutex.withLock {

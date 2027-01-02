@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -59,15 +60,20 @@ import app.curetto.player.core.designsystem.component.lyrics.LyricsImportDialogS
 import app.curetto.player.core.designsystem.component.lyrics.TrackLyricsManagerSheet
 import app.curetto.player.core.designsystem.image.CurettoArtwork
 import app.curetto.player.core.designsystem.saf.SafDirectoryPickResult
+import app.curetto.player.core.designsystem.saf.bestEffortDeleteExportDocument
 import app.curetto.player.core.designsystem.saf.buildInitialDocumentTreeUri
+import app.curetto.player.core.designsystem.saf.consumeLyricsExportDraft
+import app.curetto.player.core.designsystem.saf.deleteLyricsExportDraft
 import app.curetto.player.core.designsystem.saf.handlePickedSafDirectory
 import app.curetto.player.core.designsystem.saf.releasePersistableReadWriteGrants
+import app.curetto.player.core.designsystem.saf.stageLyricsExportDraft
 import app.curetto.player.core.designsystem.text.UiText
 import app.curetto.player.core.designsystem.text.resolve
 import app.curetto.player.core.model.LrcLine
 import app.curetto.player.core.model.PlaybackState
 import kotlin.math.abs
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val PORTRAIT_ARTWORK_MAX_SIZE = 312.dp
 private val IMPORT_LYRICS_MIME_TYPES = arrayOf(
@@ -102,7 +108,9 @@ fun NowPlayingScreen(
 ) {
     val viewModel: NowPlayingViewModel = hiltViewModel()
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    var pendingExportDraftName by rememberSaveable { mutableStateOf<String?>(null) }
     val state by viewModel.playbackState.collectAsStateWithLifecycle()
     val lyrics by viewModel.lyrics.collectAsStateWithLifecycle()
     val trackDetail by viewModel.trackDetail.collectAsStateWithLifecycle()
@@ -150,9 +158,29 @@ fun NowPlayingScreen(
     val exportLyricsLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
-        val content = viewModel.consumePendingExportContent()
-        if (uri != null && content != null) {
-            viewModel.exportLyricsToUri(uri.toString(), content)
+        val draftName = pendingExportDraftName
+        pendingExportDraftName = null
+        val inMemory = viewModel.consumePendingExportContent()
+        val appContext = context.applicationContext
+        coroutineScope.launch {
+            if (uri == null) {
+                deleteLyricsExportDraft(appContext, draftName)
+                return@launch
+            }
+            val content = if (inMemory != null) {
+                deleteLyricsExportDraft(appContext, draftName)
+                inMemory
+            } else {
+                consumeLyricsExportDraft(appContext, draftName)
+            }
+            if (content != null) {
+                viewModel.exportLyricsToUri(uri.toString(), content)
+            } else {
+                bestEffortDeleteExportDocument(appContext, uri)
+                viewModel.emitLyricsMessage(
+                    UiText.StringResource(DesignR.string.lyrics_export_interrupted)
+                )
+            }
         }
     }
 
@@ -195,19 +223,27 @@ fun NowPlayingScreen(
                 }
             }
         }
-    val onExportLyrics: (String, String) -> Unit = remember(exportLyricsLauncher, viewModel) {
-        { suggestedFileName, content ->
-            viewModel.stageExportContent(content)
-            try {
-                exportLyricsLauncher.launch(suggestedFileName)
-            } catch (_: ActivityNotFoundException) {
-                viewModel.clearPendingExportContent()
-                viewModel.emitLyricsMessage(
-                    UiText.StringResource(DesignR.string.lyrics_picker_unavailable)
-                )
+    val onExportLyrics: (String, String) -> Unit =
+        remember(exportLyricsLauncher, viewModel, coroutineScope, context) {
+            { suggestedFileName, content ->
+                val appContext = context.applicationContext
+                coroutineScope.launch {
+                    viewModel.stageExportContent(content)
+                    val draftName = stageLyricsExportDraft(appContext, content)
+                    pendingExportDraftName = draftName
+                    try {
+                        exportLyricsLauncher.launch(suggestedFileName)
+                    } catch (_: ActivityNotFoundException) {
+                        viewModel.clearPendingExportContent()
+                        pendingExportDraftName = null
+                        deleteLyricsExportDraft(appContext, draftName)
+                        viewModel.emitLyricsMessage(
+                            UiText.StringResource(DesignR.string.lyrics_picker_unavailable)
+                        )
+                    }
+                }
             }
         }
-    }
     val onViewArtist: (TrackArtistTargets) -> Unit = remember {
         { targets ->
             when {

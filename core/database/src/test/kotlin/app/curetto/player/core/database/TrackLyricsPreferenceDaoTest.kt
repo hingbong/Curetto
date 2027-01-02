@@ -152,53 +152,117 @@ class TrackLyricsPreferenceDaoTest {
     }
 
     @Test
-    fun importPreferencesProtectsNewerSemanticKeyAcrossStoreAndBatch() = runBlocking {
+    fun importPreferencesKeepsDistinctFingerprintsWithSameSemanticKeyRegardlessOfOrder() =
+        runBlocking {
+            val entryA = TrackLyricsPreferenceEntity(
+                trackFingerprint = "fp-a",
+                semanticKey = "sem-1",
+                selectionMode = LyricsSelectionMode.NONE.name,
+                selectedFileName = null,
+                offsetMs = 0L,
+                updatedAtMs = 200L
+            )
+            val entryB = TrackLyricsPreferenceEntity(
+                trackFingerprint = "fp-b",
+                semanticKey = "sem-1",
+                selectionMode = LyricsSelectionMode.EXTERNAL_FILE.name,
+                selectedFileName = "alt.lrc",
+                offsetMs = -100L,
+                updatedAtMs = 150L
+            )
+            val existingNewer = TrackLyricsPreferenceEntity(
+                trackFingerprint = "fp-local",
+                semanticKey = "sem-1",
+                selectionMode = LyricsSelectionMode.EMBEDDED.name,
+                selectedFileName = null,
+                offsetMs = 50L,
+                updatedAtMs = 300L
+            )
+
+            val daoAB = FakeTrackLyricsPreferenceDao(listOf(existingNewer))
+            val countAB = daoAB.importPreferences(listOf(entryA, entryB), protectNewer = true)
+            val daoBA = FakeTrackLyricsPreferenceDao(listOf(existingNewer))
+            val countBA = daoBA.importPreferences(listOf(entryB, entryA), protectNewer = true)
+
+            assertEquals(2, countAB)
+            assertEquals(2, countBA)
+            val expected = listOf(existingNewer, entryA, entryB).associateBy { it.trackFingerprint }
+            assertEquals(expected, daoAB.getAll().associateBy { it.trackFingerprint })
+            assertEquals(expected, daoBA.getAll().associateBy { it.trackFingerprint })
+            assertEquals(existingNewer, daoAB.findBySemanticKey("sem-1"))
+        }
+
+    @Test
+    fun importPreferencesProtectsNewerFingerprintAndDeduplicatesBatch() = runBlocking {
         val now = System.currentTimeMillis()
-        val local = TrackLyricsPreferenceEntity(
-            trackFingerprint = "fp-local",
+        val storedNewer = TrackLyricsPreferenceEntity(
+            trackFingerprint = "fp-stored",
             semanticKey = "sem-1",
             selectionMode = LyricsSelectionMode.EMBEDDED.name,
             selectedFileName = null,
             offsetMs = 0L,
+            updatedAtMs = now - 500L
+        )
+        val dao = FakeTrackLyricsPreferenceDao(listOf(storedNewer))
+
+        val olderBatchRow = TrackLyricsPreferenceEntity(
+            trackFingerprint = "fp-batch",
+            semanticKey = "sem-2",
+            selectionMode = LyricsSelectionMode.NONE.name,
+            selectedFileName = null,
+            offsetMs = 0L,
             updatedAtMs = now - 2_000L
         )
-        val dao = FakeTrackLyricsPreferenceDao(listOf(local))
+        val newerBatchRow = TrackLyricsPreferenceEntity(
+            trackFingerprint = "fp-batch",
+            semanticKey = "",
+            selectionMode = LyricsSelectionMode.EXTERNAL_FILE.name,
+            selectedFileName = "new.lrc",
+            offsetMs = -100L,
+            updatedAtMs = now - 1_000L
+        )
+        val staleAfterNewer = newerBatchRow.copy(
+            selectionMode = LyricsSelectionMode.NONE.name,
+            selectedFileName = null,
+            updatedAtMs = now - 1_500L
+        )
 
         val imported = dao.importPreferences(
             entries = listOf(
-                TrackLyricsPreferenceEntity(
-                    trackFingerprint = "fp-older",
-                    semanticKey = "sem-1",
+                storedNewer.copy(
                     selectionMode = LyricsSelectionMode.NONE.name,
-                    selectedFileName = null,
-                    offsetMs = 0L,
-                    updatedAtMs = now - 5_000L
+                    updatedAtMs = now - 3_000L
                 ),
-                TrackLyricsPreferenceEntity(
-                    trackFingerprint = "fp-newer",
-                    semanticKey = "sem-1",
-                    selectionMode = LyricsSelectionMode.EXTERNAL_FILE.name,
-                    selectedFileName = "new.lrc",
-                    offsetMs = -100L,
-                    updatedAtMs = now - 500L
-                ),
-                TrackLyricsPreferenceEntity(
-                    trackFingerprint = "fp-stale-in-batch",
-                    semanticKey = "sem-1",
-                    selectionMode = LyricsSelectionMode.NONE.name,
-                    selectedFileName = null,
-                    offsetMs = 0L,
-                    updatedAtMs = now - 1_000L
-                )
+                olderBatchRow,
+                newerBatchRow,
+                staleAfterNewer
             ),
             protectNewer = true
         )
 
         assertEquals(1, imported)
-        assertEquals(listOf("fp-newer"), dao.upsertedEntities.map { it.trackFingerprint })
-        assertEquals(local, dao.findByFingerprint("fp-local"))
-        assertNull(dao.findByFingerprint("fp-older"))
-        assertNull(dao.findByFingerprint("fp-stale-in-batch"))
+        assertEquals(listOf("fp-batch"), dao.upsertedEntities.map { it.trackFingerprint })
+        assertEquals(storedNewer, dao.findByFingerprint("fp-stored"))
+        assertEquals(
+            newerBatchRow.copy(semanticKey = "sem-2"),
+            dao.findByFingerprint("fp-batch")
+        )
+    }
+
+    @Test
+    fun findBySemanticKeyBreaksTimestampTiesByDescendingFingerprint() = runBlocking {
+        val low = TrackLyricsPreferenceEntity(
+            trackFingerprint = "fp-a",
+            semanticKey = "sem-tie",
+            selectionMode = LyricsSelectionMode.NONE.name,
+            selectedFileName = null,
+            offsetMs = 0L,
+            updatedAtMs = 500L
+        )
+        val high = low.copy(trackFingerprint = "fp-b")
+        val dao = FakeTrackLyricsPreferenceDao(listOf(low, high))
+
+        assertEquals(high, dao.findBySemanticKey("sem-tie"))
     }
 
     @Test
@@ -256,7 +320,10 @@ class TrackLyricsPreferenceDaoTest {
         override suspend fun findBySemanticKey(semanticKey: String): TrackLyricsPreferenceEntity? =
             rows.values
                 .filter { it.semanticKey == semanticKey }
-                .maxByOrNull { it.updatedAtMs }
+                .maxWithOrNull(
+                    compareBy<TrackLyricsPreferenceEntity> { it.updatedAtMs }
+                        .thenBy { it.trackFingerprint }
+                )
 
         override suspend fun upsert(entity: TrackLyricsPreferenceEntity) {
             rows[entity.trackFingerprint] = entity

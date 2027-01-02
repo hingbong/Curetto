@@ -243,36 +243,49 @@ class LyricsRepositoryImpl @Inject constructor(
         selectedFileName: String?
     ) {
         withContext(Dispatchers.IO) {
-            val entity = trackDao.getEntity(fileId) ?: return@withContext
-            val cleanedName = if (mode == LyricsSelectionMode.EXTERNAL_FILE) {
-                selectedFileName?.trim()?.takeIf { it.isNotEmpty() }
-            } else {
-                null
+            externalLyricsWriteCoordinator.runWithFileLock(fileId) {
+                val entity = trackDao.getEntity(fileId) ?: return@runWithFileLock
+                val cleanedName = if (mode == LyricsSelectionMode.EXTERNAL_FILE) {
+                    selectedFileName?.trim()?.takeIf { it.isNotEmpty() }
+                } else {
+                    null
+                }
+                val effectiveMode = if (
+                    mode == LyricsSelectionMode.EXTERNAL_FILE && cleanedName == null
+                ) {
+                    LyricsSelectionMode.AUTO
+                } else {
+                    mode
+                }
+                val updated = scanner.runUnderExternalLyricsDbLock {
+                    database.withWriteTransaction {
+                        if (effectiveMode == LyricsSelectionMode.EXTERNAL_FILE) {
+                            val exists = trackExternalLyricsDao.getByFileId(fileId).any {
+                                it.displayName.equals(cleanedName, ignoreCase = true)
+                            }
+                            if (!exists) return@withWriteTransaction false
+                        }
+                        val existing = findEffectivePreferenceInDb(
+                            entity.trackFingerprint,
+                            entity.semanticKey
+                        )
+                        trackLyricsPreferenceDao.upsert(
+                            TrackLyricsPreferenceEntity(
+                                trackFingerprint = entity.trackFingerprint,
+                                semanticKey = entity.semanticKey,
+                                selectionMode = effectiveMode.name,
+                                selectedFileName = cleanedName,
+                                offsetMs = existing?.offsetMs ?: 0L,
+                                updatedAtMs = System.currentTimeMillis()
+                            )
+                        )
+                        true
+                    }
+                }
+                if (updated) {
+                    scanner.bumpScanRevision()
+                }
             }
-            val effectiveMode = if (
-                mode == LyricsSelectionMode.EXTERNAL_FILE && cleanedName == null
-            ) {
-                LyricsSelectionMode.AUTO
-            } else {
-                mode
-            }
-            database.withWriteTransaction {
-                val existing = findEffectivePreferenceInDb(
-                    entity.trackFingerprint,
-                    entity.semanticKey
-                )
-                trackLyricsPreferenceDao.upsert(
-                    TrackLyricsPreferenceEntity(
-                        trackFingerprint = entity.trackFingerprint,
-                        semanticKey = entity.semanticKey,
-                        selectionMode = effectiveMode.name,
-                        selectedFileName = cleanedName,
-                        offsetMs = existing?.offsetMs ?: 0L,
-                        updatedAtMs = System.currentTimeMillis()
-                    )
-                )
-            }
-            scanner.bumpScanRevision()
         }
     }
 
@@ -483,28 +496,80 @@ class LyricsRepositoryImpl @Inject constructor(
         displayName: String,
         offsetMs: Long
     ): LyricsSaveResult = withContext(Dispatchers.IO) {
-        val row = trackExternalLyricsDao.getByFileId(fileId).firstOrNull {
-            it.displayName.equals(displayName, ignoreCase = true)
-        } ?: return@withContext LyricsSaveResult.Error("Lyrics file not found: $displayName")
-        if (parseLyricsFileFormat(row.format) != LyricsFileFormat.LRC) {
-            return@withContext LyricsSaveResult.Error(
-                "Only .lrc files support writing an [offset:N] tag"
+        externalLyricsWriteCoordinator.runWithFileLock(fileId) {
+            val entity = trackDao.getEntity(fileId)
+                ?: return@runWithFileLock LyricsSaveResult.Error("Track not found")
+            val row = trackExternalLyricsDao.getByFileId(fileId).firstOrNull {
+                it.displayName.equals(displayName, ignoreCase = true)
+            } ?: return@runWithFileLock LyricsSaveResult.Error(
+                "Lyrics file not found: $displayName"
+            )
+            if (parseLyricsFileFormat(row.format) != LyricsFileFormat.LRC) {
+                return@runWithFileLock LyricsSaveResult.Error(
+                    "Only .lrc files support writing an [offset:N] tag"
+                )
+            }
+            val raw = readExternalLyricsText(row.uri).getOrElse { error ->
+                return@runWithFileLock LyricsSaveResult.Error(
+                    error.message ?: "Unable to read lyrics file"
+                )
+            }
+            val updated = LrcParser.updateOrInsertOffsetTag(raw, offsetMs)
+            if (updated.toByteArray(Charsets.UTF_8).size > LrcParser.MAX_LRC_BYTES) {
+                return@runWithFileLock LyricsSaveResult.Error(
+                    "Lyrics content exceeds the maximum supported size of 2 MB"
+                )
+            }
+            val summary = LyricsResolver.inspectText(updated, effectiveAppLocale())
+            val isTimed = summary.isTimed
+            val priority = LyricsResolver.autoLyricsTier(
+                isTimed = isTimed,
+                format = LyricsFileFormat.LRC,
+                isEmbedded = false
+            ) * 2 + 1
+            externalLyricsWriteCoordinator.saveAlreadyLocked(
+                fileId = fileId,
+                saveFile = {
+                    safLyricsFileManager.overwriteSiblingLyricsByName(
+                        relativePath = entity.relativePath,
+                        displayName = row.displayName,
+                        content = updated
+                    )
+                },
+                upsertInDb = { saved, outcome ->
+                    trackExternalLyricsDao.upsert(
+                        TrackExternalLyricsEntity(
+                            fileId = fileId,
+                            displayNameLower = saved.fileName.lowercase(Locale.ROOT),
+                            displayName = saved.fileName,
+                            uri = saved.uri,
+                            format = LyricsFileFormat.LRC.name,
+                            isTimed = isTimed,
+                            sizeBytes = outcome.sizeBytes,
+                            dateModifiedSec = outcome.dateModifiedSec,
+                            priority = priority
+                        )
+                    )
+                    val topUri = trackExternalLyricsDao.getByFileId(fileId).firstOrNull()?.uri
+                    trackDao.setExternalLrcUri(fileId, topUri)
+                    val existing = findEffectivePreferenceInDb(
+                        entity.trackFingerprint,
+                        entity.semanticKey
+                    )
+                    trackLyricsPreferenceDao.upsert(
+                        TrackLyricsPreferenceEntity(
+                            trackFingerprint = entity.trackFingerprint,
+                            semanticKey = entity.semanticKey,
+                            selectionMode = existing?.selectionMode
+                                ?: LyricsSelectionMode.AUTO.name,
+                            selectedFileName = existing?.selectedFileName,
+                            offsetMs = 0L,
+                            updatedAtMs = System.currentTimeMillis()
+                        )
+                    )
+                }
             )
         }
-        val raw = readExternalLyricsText(row.uri).getOrElse { error ->
-            return@withContext LyricsSaveResult.Error(
-                error.message ?: "Unable to read lyrics file"
-            )
-        }
-        val updated = LrcParser.updateOrInsertOffsetTag(raw, offsetMs)
-        saveExternalLyricsInternal(
-            fileId = fileId,
-            content = updated,
-            format = LyricsFileFormat.LRC,
-            overwrite = true,
-            selectAfterSave = false,
-            resetOffset = true
-        )
     }
 
     override suspend fun exportLyricsToUri(outputUri: String, content: String): Result<Unit> =
@@ -589,6 +654,9 @@ internal class ExternalLyricsWriteCoordinator(
 
     private class FileLockEntry(val mutex: Mutex = Mutex(), var waiters: Int = 0)
 
+    suspend fun <T> runWithFileLock(fileId: Long, block: suspend () -> T): T =
+        withFileLock(fileId, block)
+
     suspend fun save(
         fileId: Long,
         saveFile: suspend () -> SafLyricsFileManager.SafSaveOutcome,
@@ -597,31 +665,48 @@ internal class ExternalLyricsWriteCoordinator(
             outcome: SafLyricsFileManager.SafSaveOutcome
         ) -> Unit
     ): LyricsSaveResult = withFileLock(fileId) {
-        withContext(NonCancellable) {
-            val outcome = saveFile()
-            val result = outcome.result
-            if (result !is LyricsSaveResult.Saved) {
-                return@withContext result
-            }
-            var finalResult: LyricsSaveResult = result
-            try {
-                commitMutation(fileId) {
-                    upsertInDb(result, outcome)
-                }
-            } catch (e: CancellationException) {
-                runBestEffortRollback(outcome.rollbackAction)
-                throw e
-            } catch (e: Exception) {
-                runBestEffortRollback(outcome.rollbackAction)
-                finalResult = LyricsSaveResult.Error(
-                    e.message ?: "Failed to update lyrics index"
-                )
-            } finally {
-                invalidateCache(result.uri)
-                bumpScanRevision()
-            }
-            finalResult
+        saveAlreadyLocked(
+            fileId = fileId,
+            saveFile = saveFile,
+            upsertInDb = upsertInDb
+        )
+    }
+
+    suspend fun saveAlreadyLocked(
+        fileId: Long,
+        saveFile: suspend () -> SafLyricsFileManager.SafSaveOutcome,
+        upsertInDb: suspend (
+            saved: LyricsSaveResult.Saved,
+            outcome: SafLyricsFileManager.SafSaveOutcome
+        ) -> Unit
+    ): LyricsSaveResult = withContext(NonCancellable) {
+        val outcome = saveFile()
+        val result = outcome.result
+        if (result !is LyricsSaveResult.Saved) {
+            return@withContext result
         }
+        var finalResult: LyricsSaveResult = result
+        try {
+            commitMutation(fileId) {
+                upsertInDb(result, outcome)
+            }
+        } catch (e: CancellationException) {
+            runBestEffortRollback(outcome.rollbackAction)
+            throw e
+        } catch (e: Exception) {
+            val rolledBack = runBestEffortRollback(outcome.rollbackAction)
+            val baseMsg = e.message ?: "Failed to update lyrics index"
+            val message = if (!rolledBack) {
+                "$baseMsg (disk change could not be reverted; please rescan library)"
+            } else {
+                baseMsg
+            }
+            finalResult = LyricsSaveResult.Error(message)
+        } finally {
+            invalidateCache(result.uri)
+            bumpScanRevision()
+        }
+        finalResult
     }
 
     suspend fun delete(
@@ -645,10 +730,14 @@ internal class ExternalLyricsWriteCoordinator(
                 runBestEffortRollback(outcome.rollbackAction)
                 throw e
             } catch (e: Exception) {
-                runBestEffortRollback(outcome.rollbackAction)
-                finalResult = LyricsDeleteResult.Error(
-                    e.message ?: "Failed to update lyrics index"
-                )
+                val rolledBack = runBestEffortRollback(outcome.rollbackAction)
+                val baseMsg = e.message ?: "Failed to update lyrics index"
+                val message = if (!rolledBack) {
+                    "$baseMsg (disk change could not be reverted; please rescan library)"
+                } else {
+                    baseMsg
+                }
+                finalResult = LyricsDeleteResult.Error(message)
             } finally {
                 if (deletedUri != null) {
                     invalidateCache(deletedUri)
@@ -675,12 +764,12 @@ internal class ExternalLyricsWriteCoordinator(
         }
     }
 
-    private suspend fun runBestEffortRollback(rollbackAction: (suspend () -> Unit)?) {
-        if (rollbackAction == null) return
-        try {
+    private suspend fun runBestEffortRollback(rollbackAction: (suspend () -> Boolean)?): Boolean {
+        if (rollbackAction == null) return false
+        return try {
             rollbackAction()
         } catch (_: Exception) {
-            // Best-effort rollback only.
+            false
         }
     }
 }

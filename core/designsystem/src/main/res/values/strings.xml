@@ -82,6 +82,10 @@
     <string name="lyrics_manager_saved">Saved %1$s</string>
     <string name="lyrics_manager_deleted">Deleted %1$s</string>
     <string name="lyrics_manager_read_failed">Failed to read lyrics file</string>
+    <string name="lyrics_manager_load_failed">Failed to load lyrics details</string>
+    <string name="lyrics_manager_missing_selected_title">Selected lyrics file not found</string>
+    <string name="lyrics_manager_missing_selected_body">%1$s is no longer available. Falling back to %2$s.</string>
+    <string name="lyrics_manager_switch_to_auto">Switch to Auto</string>
     <string name="lyrics_manager_save_failed">Failed to save lyrics: %1$s</string>
     <string name="lyrics_manager_delete_failed">Failed to delete lyrics: %1$s</string>
     <string name="track_view_artist">View artist</string>
@@ -129,10 +133,12 @@
     <string name="lyrics_saf_read_only_granted">Read-only access granted for %1$s</string>
     <string name="lyrics_saf_grant_failed">Failed to grant folder access</string>
     <string name="lyrics_saf_unrecognized_dir">Selected folder is not supported for lyrics storage</string>
+    <string name="lyrics_saf_outside_whitelist">Selected folder is outside your whitelisted music folders</string>
     <string name="lyrics_picker_unavailable">No file picker app available</string>
     <string name="lyrics_import_read_failed">Failed to read selected lyrics file</string>
     <string name="lyrics_exported">Lyrics exported</string>
     <string name="lyrics_export_failed">Failed to export lyrics</string>
+    <string name="lyrics_export_interrupted">Export was interrupted; please try again</string>
     <string name="lyrics_offset_written">Offset written to %1$s</string>
     <string name="lyrics_operation_failed">Lyrics operation failed: %1$s</string>
     <string name="track_detail_fingerprint">Audio fingerprint</string>

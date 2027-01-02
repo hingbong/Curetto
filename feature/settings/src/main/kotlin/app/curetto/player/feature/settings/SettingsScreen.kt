@@ -57,6 +57,7 @@ import app.curetto.player.core.designsystem.text.UiText
 import app.curetto.player.core.designsystem.text.asString
 import app.curetto.player.core.designsystem.text.resolve
 import app.curetto.player.core.designsystem.theme.LocalMiniPlayerPadding
+import app.curetto.player.core.model.WhitelistPathPolicy
 
 private val IMPORT_MIME_TYPES = arrayOf(
     "application/json",
@@ -92,6 +93,7 @@ fun SettingsScreen(
 
     var ruleTestText by rememberSaveable { mutableStateOf("") }
     var showAddRuleDialog by rememberSaveable { mutableStateOf(false) }
+    var pendingGrantTargetPath by rememberSaveable { mutableStateOf<String?>(null) }
     var hasImagesPermission by remember { mutableStateOf(hasReadMediaImagesPermission(context)) }
 
     val imagesPermissionLauncher = rememberLauncherForActivityResult(
@@ -124,6 +126,15 @@ fun SettingsScreen(
     ) { uri ->
         if (uri != null) {
             handlePickedDirectory(context, uri, viewModel)
+        }
+    }
+    val grantWriteAccessPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        val targetPath = pendingGrantTargetPath
+        pendingGrantTargetPath = null
+        if (uri != null && targetPath != null) {
+            handleGrantWhitelistWriteAccess(context, targetPath, uri, viewModel)
         }
     }
     val exportPicker = rememberLauncherForActivityResult(
@@ -211,8 +222,12 @@ fun SettingsScreen(
                         onTriggerFullScan = { viewModel.triggerScan(forceFull = true) },
                         writeAccessMap = whitelistWriteAccess,
                         onGrantDirectoryWriteAccess = { path ->
-                            launchPickerSafely(viewModel) {
-                                directoryPicker.launch(buildInitialDocumentTreeUri(path))
+                            pendingGrantTargetPath = path
+                            launchPickerSafely(
+                                viewModel = viewModel,
+                                onUnavailable = { pendingGrantTargetPath = null }
+                            ) {
+                                grantWriteAccessPicker.launch(buildInitialDocumentTreeUri(path))
                             }
                         },
                         whitelistMutationsEnabled =
@@ -302,12 +317,49 @@ private fun hasReadMediaImagesPermission(context: Context): Boolean = context.ch
     Manifest.permission.READ_MEDIA_IMAGES
 ) == PackageManager.PERMISSION_GRANTED
 
-private fun launchPickerSafely(viewModel: SettingsViewModel, launch: () -> Unit) {
+private fun launchPickerSafely(
+    viewModel: SettingsViewModel,
+    onUnavailable: () -> Unit = {},
+    launch: () -> Unit
+) {
     try {
         launch()
     } catch (_: ActivityNotFoundException) {
+        onUnavailable()
         viewModel.reportError(UiText.StringResource(R.string.saf_picker_unavailable))
     }
+}
+
+private fun handleGrantWhitelistWriteAccess(
+    context: Context,
+    targetPath: String,
+    uri: Uri,
+    viewModel: SettingsViewModel
+) {
+    val relativePath = relativePathFromExternalTreeUri(uri)
+    if (relativePath == null) {
+        viewModel.reportError(UiText.StringResource(R.string.unrecognized_directory))
+        return
+    }
+    val picked = WhitelistPathPolicy.normalize(relativePath)
+    val expected = WhitelistPathPolicy.normalize(targetPath)
+    if (picked == null || expected == null || !picked.equals(expected, ignoreCase = true)) {
+        viewModel.reportError(
+            UiText.StringResource(R.string.whitelist_grant_folder_mismatch, targetPath)
+        )
+        return
+    }
+    val outcome = takePersistableReadWriteGrant(context, uri)
+    if (!outcome.readGranted) {
+        viewModel.reportError(UiText.StringResource(R.string.whitelist_permission_failed))
+        return
+    }
+    viewModel.grantWhitelistDirectoryWriteAccess(
+        targetPath = targetPath,
+        treeUri = uri.toString(),
+        writeGranted = outcome.writeGranted,
+        onReleaseUris = { uris -> releasePersistableReadWriteGrants(context, uris) }
+    )
 }
 
 private fun handlePickedDirectory(context: Context, uri: Uri, viewModel: SettingsViewModel) {

@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -116,6 +117,12 @@ fun TrackLyricsManagerSheet(
         detail.externalFiles.any { it.isTimed } ||
         detail.embedded?.isTimed == true
     val showOffsetSection = hasAnyTimedSource || displayedOffsetMs != 0L
+    val missingSelectedFileName = detail.preference.selectedFileName
+        ?.takeIf {
+            detail.preference.selectionMode == LyricsSelectionMode.EXTERNAL_FILE &&
+                it.isNotBlank() &&
+                detail.externalFiles.none { file -> file.displayName.equals(it, ignoreCase = true) }
+        }
 
     var isReading by remember { mutableStateOf(false) }
     val controlsBusy = scopedDialogState.isBusy || isReading
@@ -247,6 +254,17 @@ fun TrackLyricsManagerSheet(
                 )
             }
 
+            if (missingSelectedFileName != null) {
+                item(key = "missing_selected_banner") {
+                    MissingSelectedLyricsBanner(
+                        missingFileName = missingSelectedFileName,
+                        fallbackSourceLabel = activeSourceLabel(detail.activeInfo),
+                        enabled = !controlsBusy,
+                        onSwitchToAuto = { onSelectMode(LyricsSelectionMode.AUTO, null) }
+                    )
+                }
+            }
+
             item(key = "source_auto") {
                 val autoSummary = stringResource(
                     R.string.lyrics_manager_mode_auto_summary,
@@ -256,6 +274,7 @@ fun TrackLyricsManagerSheet(
                     title = stringResource(R.string.lyrics_manager_mode_auto),
                     subtitle = autoSummary,
                     selected = detail.preference.selectionMode == LyricsSelectionMode.AUTO,
+                    enabled = !controlsBusy,
                     onClick = { onSelectMode(LyricsSelectionMode.AUTO, null) }
                 )
             }
@@ -359,6 +378,7 @@ fun TrackLyricsManagerSheet(
                     title = stringResource(R.string.lyrics_manager_mode_none),
                     subtitle = stringResource(R.string.lyrics_manager_mode_none_summary),
                     selected = detail.preference.selectionMode == LyricsSelectionMode.NONE,
+                    enabled = !controlsBusy,
                     onClick = { onSelectMode(LyricsSelectionMode.NONE, null) }
                 )
             }
@@ -566,6 +586,48 @@ private fun WriteAccessWarningCard(
 }
 
 @Composable
+private fun MissingSelectedLyricsBanner(
+    missingFileName: String,
+    fallbackSourceLabel: String,
+    enabled: Boolean,
+    onSwitchToAuto: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.lyrics_manager_missing_selected_title),
+                style = MaterialTheme.typography.titleSmall
+            )
+            Text(
+                text = stringResource(
+                    R.string.lyrics_manager_missing_selected_body,
+                    missingFileName,
+                    fallbackSourceLabel
+                ),
+                style = MaterialTheme.typography.bodySmall
+            )
+            TextButton(
+                onClick = onSwitchToAuto,
+                enabled = enabled,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                )
+            ) {
+                Text(stringResource(R.string.lyrics_manager_switch_to_auto))
+            }
+        }
+    }
+}
+
+@Composable
 private fun QuickActionsRow(
     enabled: Boolean,
     onPasteAndSave: () -> Unit,
@@ -612,9 +674,10 @@ private fun SimpleSourceRow(
     title: String,
     subtitle: String,
     selected: Boolean,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    SourceRowContainer(selected = selected, onClick = onClick) {
+    SourceRowContainer(selected = selected, enabled = enabled, onClick = onClick) {
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -654,7 +717,7 @@ private fun ExternalLyricsSourceRow(
     val context = LocalContext.current
     var menuExpanded by remember { mutableStateOf(false) }
 
-    SourceRowContainer(selected = selected, onClick = onSelect) {
+    SourceRowContainer(selected = selected, enabled = actionsEnabled, onClick = onSelect) {
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -806,7 +869,7 @@ private fun EmbeddedLyricsSourceRow(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
-    SourceRowContainer(selected = selected, onClick = onSelect) {
+    SourceRowContainer(selected = selected, enabled = actionsEnabled, onClick = onSelect) {
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -927,6 +990,7 @@ private fun EmbeddedLyricsSourceRow(
 @Composable
 private fun SourceRowContainer(
     selected: Boolean,
+    enabled: Boolean = true,
     onClick: () -> Unit,
     content: @Composable RowScope.() -> Unit
 ) {
@@ -939,7 +1003,7 @@ private fun SourceRowContainer(
         },
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
     ) {
         Row(
             modifier = Modifier

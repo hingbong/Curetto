@@ -48,7 +48,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,9 +75,13 @@ import app.curetto.player.core.designsystem.component.lyrics.TrackLyricsManagerS
 import app.curetto.player.core.designsystem.format.formatArtistsLocalized
 import app.curetto.player.core.designsystem.image.CurettoArtwork
 import app.curetto.player.core.designsystem.saf.SafDirectoryPickResult
+import app.curetto.player.core.designsystem.saf.bestEffortDeleteExportDocument
 import app.curetto.player.core.designsystem.saf.buildInitialDocumentTreeUri
+import app.curetto.player.core.designsystem.saf.consumeLyricsExportDraft
+import app.curetto.player.core.designsystem.saf.deleteLyricsExportDraft
 import app.curetto.player.core.designsystem.saf.handlePickedSafDirectory
 import app.curetto.player.core.designsystem.saf.releasePersistableReadWriteGrants
+import app.curetto.player.core.designsystem.saf.stageLyricsExportDraft
 import app.curetto.player.core.designsystem.text.UiText
 import app.curetto.player.core.designsystem.text.asString
 import app.curetto.player.core.designsystem.text.resolve
@@ -83,6 +91,7 @@ import app.curetto.player.core.model.LyricsSelectionMode
 import app.curetto.player.core.model.LyricsTrackOverview
 import java.util.Locale
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 private val LYRICS_IMPORT_MIME_TYPES = arrayOf(
     "text/*",
@@ -106,7 +115,9 @@ fun LyricsManagementScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {
     val optimisticLyricsOffset by viewModel.optimisticLyricsOffset.collectAsStateWithLifecycle()
     val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    var pendingExportDraftName by rememberSaveable { mutableStateOf<String?>(null) }
     val searchState = rememberTextFieldState(searchQuery)
     val hasQuery = searchState.text.isNotEmpty()
 
@@ -139,9 +150,29 @@ fun LyricsManagementScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {
     val exportPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
-        val content = viewModel.consumePendingExportContent()
-        if (uri != null && content != null) {
-            viewModel.exportLyricsToUri(uri.toString(), content)
+        val draftName = pendingExportDraftName
+        pendingExportDraftName = null
+        val inMemory = viewModel.consumePendingExportContent()
+        val appContext = context.applicationContext
+        coroutineScope.launch {
+            if (uri == null) {
+                deleteLyricsExportDraft(appContext, draftName)
+                return@launch
+            }
+            val content = if (inMemory != null) {
+                deleteLyricsExportDraft(appContext, draftName)
+                inMemory
+            } else {
+                consumeLyricsExportDraft(appContext, draftName)
+            }
+            if (content != null) {
+                viewModel.exportLyricsToUri(uri.toString(), content)
+            } else {
+                bestEffortDeleteExportDocument(appContext, uri)
+                viewModel.reportError(
+                    UiText.StringResource(DesignR.string.lyrics_export_interrupted)
+                )
+            }
         }
     }
 
@@ -154,12 +185,19 @@ fun LyricsManagementScreen(modifier: Modifier = Modifier, onBack: () -> Unit = {
         }
     }
     val launchExportPicker: (String, String) -> Unit = { suggestedFileName, content ->
-        viewModel.stageExportContent(content)
-        launchLyricsPickerSafely(
-            viewModel = viewModel,
-            onUnavailable = viewModel::clearPendingExportContent
-        ) {
-            exportPicker.launch(suggestedFileName)
+        val appContext = context.applicationContext
+        coroutineScope.launch {
+            viewModel.stageExportContent(content)
+            val draftName = stageLyricsExportDraft(appContext, content)
+            pendingExportDraftName = draftName
+            try {
+                exportPicker.launch(suggestedFileName)
+            } catch (_: ActivityNotFoundException) {
+                viewModel.clearPendingExportContent()
+                pendingExportDraftName = null
+                deleteLyricsExportDraft(appContext, draftName)
+                viewModel.reportError(UiText.StringResource(R.string.saf_picker_unavailable))
+            }
         }
     }
 

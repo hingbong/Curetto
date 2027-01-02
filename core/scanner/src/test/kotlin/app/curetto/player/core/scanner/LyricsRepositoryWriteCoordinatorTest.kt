@@ -36,7 +36,10 @@ class LyricsRepositoryWriteCoordinatorTest {
                     result = LyricsSaveResult.Saved(fileName = "song.lrc", uri = savedUri),
                     sizeBytes = 42L,
                     dateModifiedSec = 100L,
-                    rollbackAction = { rollbackCalled = true }
+                    rollbackAction = {
+                        rollbackCalled = true
+                        true
+                    }
                 )
             },
             upsertInDb = { saved, _ -> upsertedUri = saved.uri }
@@ -70,7 +73,10 @@ class LyricsRepositoryWriteCoordinatorTest {
             saveFile = {
                 SafLyricsFileManager.SafSaveOutcome(
                     result = LyricsSaveResult.Saved(fileName = "new.lrc", uri = createdUri),
-                    rollbackAction = { deletedCreatedFile = true }
+                    rollbackAction = {
+                        deletedCreatedFile = true
+                        true
+                    }
                 )
             },
             upsertInDb = { _, _ -> }
@@ -83,7 +89,10 @@ class LyricsRepositoryWriteCoordinatorTest {
                         fileName = "existing.lrc",
                         uri = overwriteUri
                     ),
-                    rollbackAction = { restoredOriginalBytes = true }
+                    rollbackAction = {
+                        restoredOriginalBytes = true
+                        true
+                    }
                 )
             },
             upsertInDb = { _, _ -> }
@@ -116,7 +125,10 @@ class LyricsRepositoryWriteCoordinatorTest {
             deleteFile = {
                 SafLyricsFileManager.SafDeleteOutcome(
                     result = LyricsDeleteResult.Deleted,
-                    rollbackAction = { restoredDeletedFile = true }
+                    rollbackAction = {
+                        restoredDeletedFile = true
+                        true
+                    }
                 )
             },
             deleteInDb = {}
@@ -157,7 +169,10 @@ class LyricsRepositoryWriteCoordinatorTest {
                 fileContent = updatedContent
                 SafLyricsFileManager.SafSaveOutcome(
                     result = LyricsSaveResult.Saved(fileName = "song.lrc", uri = uri),
-                    rollbackAction = { fileContent = backup }
+                    rollbackAction = {
+                        fileContent = backup
+                        true
+                    }
                 )
             },
             upsertInDb = { _, _ ->
@@ -199,7 +214,10 @@ class LyricsRepositoryWriteCoordinatorTest {
                     allowSaveFinish.await()
                     SafLyricsFileManager.SafSaveOutcome(
                         result = LyricsSaveResult.Saved(fileName = "song.lrc", uri = uri),
-                        rollbackAction = { rollbackCalled = true }
+                        rollbackAction = {
+                            rollbackCalled = true
+                            true
+                        }
                     )
                 },
                 upsertInDb = { _, _ -> dbCommitted = true }
@@ -312,5 +330,123 @@ class LyricsRepositoryWriteCoordinatorTest {
         )
         assertEquals("second", fileContent)
         assertEquals("second", dbContent)
+    }
+
+    @Test
+    fun rollbackReturningFalseOrNullAppendsDiskNotRevertedWarning() = runTest {
+        val warning = " (disk change could not be reverted; please rescan library)"
+        val uri = "content://com.example.docs/tree/music/document/song.lrc"
+        val coordinator = ExternalLyricsWriteCoordinator(
+            commitMutation = { _, _ -> throw IllegalStateException("DB failed") },
+            invalidateCache = {},
+            bumpScanRevision = {}
+        )
+
+        val saveRollbackFalse = coordinator.save(
+            fileId = 30L,
+            saveFile = {
+                SafLyricsFileManager.SafSaveOutcome(
+                    result = LyricsSaveResult.Saved(fileName = "song.lrc", uri = uri),
+                    rollbackAction = { false }
+                )
+            },
+            upsertInDb = { _, _ -> }
+        )
+        val saveNoRollback = coordinator.save(
+            fileId = 31L,
+            saveFile = {
+                SafLyricsFileManager.SafSaveOutcome(
+                    result = LyricsSaveResult.Saved(fileName = "song.lrc", uri = uri),
+                    rollbackAction = null
+                )
+            },
+            upsertInDb = { _, _ -> }
+        )
+        val deleteRollbackFalse = coordinator.delete(
+            fileId = 32L,
+            deletedUri = uri,
+            deleteFile = {
+                SafLyricsFileManager.SafDeleteOutcome(
+                    result = LyricsDeleteResult.Deleted,
+                    rollbackAction = { false }
+                )
+            },
+            deleteInDb = {}
+        )
+        val deleteNoRollback = coordinator.delete(
+            fileId = 33L,
+            deletedUri = uri,
+            deleteFile = {
+                SafLyricsFileManager.SafDeleteOutcome(
+                    result = LyricsDeleteResult.Deleted,
+                    rollbackAction = null
+                )
+            },
+            deleteInDb = {}
+        )
+
+        assertEquals(LyricsSaveResult.Error("DB failed$warning"), saveRollbackFalse)
+        assertEquals(LyricsSaveResult.Error("DB failed$warning"), saveNoRollback)
+        assertEquals(LyricsDeleteResult.Error("DB failed$warning"), deleteRollbackFalse)
+        assertEquals(LyricsDeleteResult.Error("DB failed$warning"), deleteNoRollback)
+    }
+
+    @Test
+    fun runWithFileLockSerializesReadModifyWriteAgainstConcurrentSave() = runTest {
+        val events = ArrayList<String>()
+        val readStarted = CompletableDeferred<Unit>()
+        val allowWrite = CompletableDeferred<Unit>()
+        val uri = "content://com.example.docs/tree/music/document/song.lrc"
+
+        val coordinator = ExternalLyricsWriteCoordinator(
+            commitMutation = { _, writeBlock -> writeBlock() },
+            invalidateCache = {},
+            bumpScanRevision = {}
+        )
+
+        val rmwJob = launch {
+            coordinator.runWithFileLock(fileId = 40L) {
+                events.add("rmw:read")
+                readStarted.complete(Unit)
+                allowWrite.await()
+                coordinator.saveAlreadyLocked(
+                    fileId = 40L,
+                    saveFile = {
+                        events.add("rmw:write")
+                        SafLyricsFileManager.SafSaveOutcome(
+                            result = LyricsSaveResult.Saved(fileName = "song.lrc", uri = uri)
+                        )
+                    },
+                    upsertInDb = { _, _ -> events.add("rmw:db") }
+                )
+            }
+        }
+
+        readStarted.await()
+
+        val concurrentSaveJob = launch {
+            coordinator.save(
+                fileId = 40L,
+                saveFile = {
+                    events.add("save:write")
+                    SafLyricsFileManager.SafSaveOutcome(
+                        result = LyricsSaveResult.Saved(fileName = "song.lrc", uri = uri)
+                    )
+                },
+                upsertInDb = { _, _ -> events.add("save:db") }
+            )
+        }
+
+        testScheduler.runCurrent()
+        assertFalse("Concurrent save must wait for runWithFileLock", "save:write" in events)
+
+        allowWrite.complete(Unit)
+        rmwJob.join()
+        concurrentSaveJob.join()
+
+        assertEquals(
+            listOf("rmw:read", "rmw:write", "rmw:db", "save:write", "save:db"),
+            events
+        )
     }
 }

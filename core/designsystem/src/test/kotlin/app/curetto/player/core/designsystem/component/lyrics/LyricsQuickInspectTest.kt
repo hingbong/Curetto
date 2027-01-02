@@ -178,4 +178,40 @@ class LyricsQuickInspectTest {
         assertFalse(preview.hasTranslation)
         assertFalse(preview.hasTransliteration)
     }
+
+    @Test
+    fun stripXmlComments_stripsSingleMultipleAndMultilineComments() {
+        val input = "a<!--one-->b<!--two\nthree-->c<!---->d"
+        assertEquals("abcd", stripXmlComments(input))
+    }
+
+    @Test
+    fun stripXmlComments_leavesUnclosedCommentIntact() {
+        val unclosedOnly = "prefix<!-- unclosed comment"
+        val afterValid = "a<!--ok-->b<!--unclosed"
+
+        assertEquals(unclosedOnly, stripXmlComments(unclosedOnly))
+        assertEquals("ab<!--unclosed", stripXmlComments(afterValid))
+    }
+
+    @Test
+    fun quickInspectRawLyrics_handlesLargeMalformedInputsQuickly() {
+        val repeatedUnclosedComments = "<!--".repeat(25_000)
+        val repeatedOpenAngles = "<".repeat(100_000)
+        val combined = "<?xml version=\"1.0\"?>$repeatedOpenAngles$repeatedUnclosedComments"
+
+        val startNs = System.nanoTime()
+        val commentPreview = quickInspectRawLyrics(repeatedUnclosedComments, "bad-comment.ttml")
+        val anglePreview = quickInspectRawLyrics(combined, "bad-angles.ttml")
+        val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+
+        assertEquals(LyricsFileFormat.TTML, commentPreview.suggestedFormat)
+        assertFalse(commentPreview.isTimed)
+        assertEquals(LyricsFileFormat.TTML, anglePreview.suggestedFormat)
+        assertFalse(anglePreview.isTimed)
+        assertTrue(
+            "Expected inspection to finish in under 2000ms, took ${elapsedMs}ms",
+            elapsedMs < 2_000L
+        )
+    }
 }

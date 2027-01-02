@@ -1,6 +1,9 @@
 package app.curetto.player.core.scanner
 
+import androidx.room3.withWriteTransaction
+import app.curetto.player.core.database.CurettoDatabase
 import app.curetto.player.core.database.dao.TrackDao
+import app.curetto.player.core.database.dao.TrackExternalLyricsDao
 import app.curetto.player.core.datastore.LocalDeviceStateStore
 import java.util.UUID
 import javax.inject.Inject
@@ -26,7 +29,9 @@ import kotlinx.coroutines.sync.withLock
 @Singleton
 class DeviceIdentityManager @Inject constructor(
     private val localDeviceStateStore: LocalDeviceStateStore,
-    private val trackDao: TrackDao
+    private val database: CurettoDatabase,
+    private val trackDao: TrackDao,
+    private val trackExternalLyricsDao: TrackExternalLyricsDao
 ) {
     private val mutex = Mutex()
 
@@ -34,7 +39,9 @@ class DeviceIdentityManager @Inject constructor(
      * Returns true when a new device identity was created, which forces the caller into a full
      * scan. The tracks table is cleared only when the previous identity was genuinely absent.
      */
-    suspend fun ensureIdentityMigrated(): Boolean = mutex.withLock {
+    suspend fun ensureIdentityMigrated(
+        runUnderDbLock: suspend (suspend () -> Unit) -> Unit = { it() }
+    ): Boolean = mutex.withLock {
         // An unreadable store throws instead of reporting "no identity", so a transient DataStore
         // error can never clear the library. Read both keys from one snapshot.
         val state = localDeviceStateStore.readIdentityState()
@@ -47,7 +54,12 @@ class DeviceIdentityManager @Inject constructor(
         }
         // Rows are dropped before the identity is persisted: a kill in between only repeats an
         // idempotent delete, while the reverse order would strand foreign-device rows forever.
-        trackDao.deleteAll()
+        runUnderDbLock {
+            database.withWriteTransaction {
+                trackExternalLyricsDao.deleteAll()
+                trackDao.deleteAll()
+            }
+        }
         localDeviceStateStore.setDeviceInstanceId(UUID.randomUUID().toString())
         true
     }

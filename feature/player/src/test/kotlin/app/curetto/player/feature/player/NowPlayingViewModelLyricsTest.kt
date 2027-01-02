@@ -1,6 +1,8 @@
 package app.curetto.player.feature.player
 
 import androidx.paging.PagingData
+import app.curetto.player.core.designsystem.R as DesignR
+import app.curetto.player.core.designsystem.text.UiText
 import app.curetto.player.core.model.AlbumSortField
 import app.curetto.player.core.model.AlbumSummary
 import app.curetto.player.core.model.AppThemeMode
@@ -48,6 +50,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -170,6 +173,94 @@ class NowPlayingViewModelLyricsTest {
             advanceUntilIdle()
 
             assertEquals(listOf("content://tree/new"), released)
+        }
+
+    @Test
+    fun lyricsDetailRecoversFromErrorAndReopeningSameTrackResubscribes() = runTest(testDispatcher) {
+        val trackA = testTrack(fileId = 1L, fileName = "trackA.flac")
+        val playerGateway = FakePlayerGateway(PlaybackState(currentTrack = trackA))
+        val lyricsRepo = FakeLyricsRepository(mapOf(1L to trackA)).apply {
+            failNextDetailObserve = true
+        }
+        val viewModel = createViewModel(
+            playerGateway = playerGateway,
+            lyricsRepository = lyricsRepo
+        )
+        val messages = mutableListOf<UiText>()
+        val detailJob = backgroundScope.launch { viewModel.lyricsDetail.collect {} }
+        val messageJob = backgroundScope.launch {
+            viewModel.lyricsStatusMessage.collect { messages.add(it) }
+        }
+
+        viewModel.openLyricsManager()
+        advanceUntilIdle()
+
+        assertNull(viewModel.lyricsDetail.value)
+        assertEquals(
+            listOf(UiText.StringResource(DesignR.string.lyrics_manager_load_failed)),
+            messages
+        )
+
+        viewModel.openLyricsManager()
+        advanceUntilIdle()
+
+        assertEquals(1L, viewModel.lyricsDetail.value?.track?.fileId)
+        assertEquals(2, lyricsRepo.detailObserveCount)
+
+        detailJob.cancel()
+        messageJob.cancel()
+    }
+
+    @Test
+    fun onSafDirectoryGrantedAcceptsWhitelistedSubdirectoryAndRejectsOutsideWhitelist() =
+        runTest(testDispatcher) {
+            val store = FakeSafTreeUriStore()
+            val prefs = FakePreferencesRepository(
+                UserPreferences(whitelistPaths = listOf("Music/sync/"))
+            )
+            val viewModel = createViewModel(
+                safTreeUriStore = store,
+                preferencesRepository = prefs
+            )
+            val released = mutableListOf<String>()
+            val messages = mutableListOf<UiText>()
+            val messageJob = backgroundScope.launch {
+                viewModel.lyricsStatusMessage.collect { messages.add(it) }
+            }
+
+            viewModel.onSafDirectoryGranted(
+                relativePath = "Music/sync/Albums/",
+                treeUri = "content://tree/sub",
+                writeGranted = true,
+                onReleaseUris = { released.addAll(it) }
+            )
+            advanceUntilIdle()
+
+            assertEquals(
+                mapOf("Music/sync/Albums/" to "content://tree/sub"),
+                store.getSafTreeUris()
+            )
+            assertTrue(released.isEmpty())
+
+            viewModel.onSafDirectoryGranted(
+                relativePath = "Music/outside/",
+                treeUri = "content://tree/outside",
+                writeGranted = true,
+                onReleaseUris = { released.addAll(it) }
+            )
+            advanceUntilIdle()
+
+            assertEquals(
+                mapOf("Music/sync/Albums/" to "content://tree/sub"),
+                store.getSafTreeUris()
+            )
+            assertEquals(listOf("content://tree/outside"), released)
+            assertTrue(
+                messages.contains(
+                    UiText.StringResource(DesignR.string.lyrics_saf_outside_whitelist)
+                )
+            )
+            messageJob.cancel()
         }
 
     private fun createViewModel(
@@ -388,12 +479,20 @@ class NowPlayingViewModelLyricsTest {
         val selectionCalls = mutableListOf<Pair<Long, LyricsSelectionMode>>()
         val adjustedDeltas = mutableListOf<Pair<Long, Long>>()
         val savedFileIds = mutableListOf<Long>()
+        var failNextDetailObserve = false
+        var detailObserveCount = 0
 
         override fun observeLibraryLyricsOverview(): Flow<List<LyricsTrackOverview>> =
             flowOf(emptyList())
 
-        override fun observeTrackLyricsDetail(fileId: Long): Flow<TrackLyricsDetail?> =
-            details.map { it[fileId] }
+        override fun observeTrackLyricsDetail(fileId: Long): Flow<TrackLyricsDetail?> {
+            detailObserveCount++
+            if (failNextDetailObserve) {
+                failNextDetailObserve = false
+                return flow { throw RuntimeException("load boom") }
+            }
+            return details.map { it[fileId] }
+        }
 
         override suspend fun readExternalLyricsText(uri: String): Result<String> =
             Result.success("")
@@ -515,8 +614,9 @@ class NowPlayingViewModelLyricsTest {
         }
     }
 
-    private class FakePreferencesRepository : PreferencesRepository {
-        private val preferences = MutableStateFlow(UserPreferences())
+    private class FakePreferencesRepository(initial: UserPreferences = UserPreferences()) :
+        PreferencesRepository {
+        private val preferences = MutableStateFlow(initial)
 
         override fun observePreferences(): Flow<UserPreferences> = preferences.asStateFlow()
 

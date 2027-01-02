@@ -41,10 +41,61 @@ class LocalDeviceStateStoreImplTest {
         }
     }
 
-    private class FakeLocalDeviceStateDataStore(override val data: Flow<LocalDeviceStateData>) :
-        DataStore<LocalDeviceStateData> {
+    @Test
+    fun pruneSafTreeUrisKeepsSubdirectoryUnderAllowedRootAndDropsUnrelatedOrSibling() = runTest {
+        val musicSubUri =
+            "content://com.android.externalstorage.documents/tree/primary%3AMusic%2FSub"
+        val music2Uri = "content://com.android.externalstorage.documents/tree/primary%3AMusic2"
+        val downloadsUri =
+            "content://com.android.externalstorage.documents/tree/primary%3ADownloads"
+        val state = MutableStateFlow(
+            LocalDeviceStateData(
+                safTreeUris = mapOf(
+                    "Music/Sub/" to musicSubUri,
+                    "Music2/" to music2Uri,
+                    "Downloads/" to downloadsUri
+                )
+            )
+        )
+        val store = LocalDeviceStateStoreImpl(FakeLocalDeviceStateDataStore(state))
+
+        store.pruneSafTreeUris(setOf("Music/"))
+
+        assertEquals(mapOf("Music/Sub/" to musicSubUri), store.getSafTreeUris())
+    }
+
+    @Test
+    fun pruneSafTreeUrisRemovesSubdirectoryWhenRootIsRemoved() = runTest {
+        val musicSubUri =
+            "content://com.android.externalstorage.documents/tree/primary%3AMusic%2FSub"
+        val state = MutableStateFlow(
+            LocalDeviceStateData(
+                safTreeUris = mapOf("Music/Sub/" to musicSubUri)
+            )
+        )
+        val store = LocalDeviceStateStoreImpl(FakeLocalDeviceStateDataStore(state))
+
+        store.pruneSafTreeUris(emptySet())
+
+        assertEquals(emptyMap<String, String>(), store.getSafTreeUris())
+    }
+
+    private class FakeLocalDeviceStateDataStore(
+        override val data: Flow<LocalDeviceStateData>,
+        private val state: MutableStateFlow<LocalDeviceStateData>? = null
+    ) : DataStore<LocalDeviceStateData> {
+        constructor(state: MutableStateFlow<LocalDeviceStateData>) : this(
+            data = state,
+            state = state
+        )
+
         override suspend fun updateData(
             transform: suspend (t: LocalDeviceStateData) -> LocalDeviceStateData
-        ): LocalDeviceStateData = throw UnsupportedOperationException("Not used in test")
+        ): LocalDeviceStateData {
+            val backingState = state ?: throw UnsupportedOperationException("Not used in test")
+            val updated = transform(backingState.value)
+            backingState.value = updated
+            return updated
+        }
     }
 }

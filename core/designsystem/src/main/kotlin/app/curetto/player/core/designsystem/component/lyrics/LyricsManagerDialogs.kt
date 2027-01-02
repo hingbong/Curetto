@@ -26,7 +26,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -45,6 +50,9 @@ import app.curetto.player.core.model.LyricsDirectoryWriteAccess
 import app.curetto.player.core.model.LyricsFileFormat
 import app.curetto.player.core.model.siblingLyricsFileName
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 private val DIALOG_FORMAT_OPTIONS = listOf(
     LyricsFileFormat.LRC,
@@ -102,8 +110,20 @@ fun LyricsEditorDialog(
         siblingLyricsFileName(audioFileName, selectedFormat)
     }
     val willOverwrite = targetFileName.lowercase(Locale.ROOT) in existingNamesLower
-    val preview = remember(text, targetFileName) {
-        if (text.isBlank()) null else onInspectRawLyrics(text, targetFileName)
+    val currentInspect by rememberUpdatedState(onInspectRawLyrics)
+    var preview by remember { mutableStateOf<ImportedLyricsPreview?>(null) }
+    LaunchedEffect(text, targetFileName) {
+        if (text.isBlank()) {
+            preview = null
+        } else {
+            if (preview != null) {
+                delay(120L)
+            }
+            val inspect = currentInspect
+            preview = withContext(Dispatchers.Default) {
+                inspect(text, targetFileName)
+            }
+        }
     }
     val isWritable = writeAccess == LyricsDirectoryWriteAccess.WRITABLE
 

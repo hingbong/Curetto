@@ -180,6 +180,85 @@ class SettingsViewModel @Inject constructor(
         ) { listOf(DEFAULT_WHITELIST_PATH) }
     }
 
+    fun grantWhitelistDirectoryWriteAccess(
+        targetPath: String,
+        treeUri: String,
+        writeGranted: Boolean,
+        onReleaseUris: (List<String>) -> Unit = {}
+    ) {
+        val normalizedTarget = normalizeWhitelistPath(targetPath)
+        if (normalizedTarget == null) {
+            onReleaseUris(listOf(treeUri))
+            _errorMessage.value = UiText.StringResource(R.string.unrecognized_directory)
+            return
+        }
+        viewModelScope.launch {
+            whitelistMutex.withLock {
+                var previousUrisRead = false
+                var previousUris: Map<String, String> = emptyMap()
+                var persisted = false
+                try {
+                    previousUris = try {
+                        safTreeUriStore.getSafTreeUris().also { previousUrisRead = true }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        emptyMap()
+                    }
+                    val currentPaths = preferencesRepository.readPreferences().whitelistPaths
+                    val matchedPath = currentPaths
+                        .mapNotNull(WhitelistPathPolicy::normalize)
+                        .firstOrNull { it.equals(normalizedTarget, ignoreCase = true) }
+                    if (matchedPath == null) {
+                        if (previousUrisRead && treeUri !in previousUris.values) {
+                            onReleaseUris(listOf(treeUri))
+                        }
+                        _errorMessage.value = UiText.StringResource(
+                            R.string.whitelist_grant_folder_mismatch,
+                            targetPath
+                        )
+                        return@withLock
+                    }
+                    withContext(NonCancellable) {
+                        safTreeUriStore.putSafTreeUri(matchedPath, treeUri)
+                        persisted = true
+                        val finalUris = try {
+                            safTreeUriStore.getSafTreeUris()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            null
+                        }
+                        if (previousUrisRead && finalUris != null) {
+                            val keptUris = finalUris.values.toSet()
+                            val releasedUris = previousUris.values
+                                .filterNot { uri -> uri in keptUris }
+                                .distinct()
+                            if (releasedUris.isNotEmpty()) {
+                                onReleaseUris(releasedUris)
+                            }
+                        }
+                        lyricsRepository.notifySafPermissionsChanged()
+                        updateWhitelistWriteAccess(currentPaths)
+                    }
+                    val statusRes = if (writeGranted) {
+                        R.string.lyrics_management_write_access_granted
+                    } else {
+                        R.string.whitelist_readonly_notice
+                    }
+                    _statusMessage.tryEmit(UiText.StringResource(statusRes))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    if (!persisted && previousUrisRead && treeUri !in previousUris.values) {
+                        onReleaseUris(listOf(treeUri))
+                    }
+                    _errorMessage.value = failureMessage(R.string.whitelist_update_failed, error)
+                }
+            }
+        }
+    }
+
     fun triggerScan(forceFull: Boolean = false) {
         if (scanProgress.value.isScanning) return
         viewModelScope.launch {
@@ -483,9 +562,15 @@ class SettingsViewModel @Inject constructor(
                                 }
                             }
                             if (rollbackSucceeded && treeUriToSave == null) {
-                                val previousPathsSet = previousPaths.toSet()
+                                val previousPathsNormalized =
+                                    previousPaths.mapNotNull(WhitelistPathPolicy::normalize)
                                 previousUris.forEach { (path, uri) ->
-                                    if (path in previousPathsSet) {
+                                    val normalizedKey = WhitelistPathPolicy.normalize(path)
+                                    if (normalizedKey != null &&
+                                        previousPathsNormalized.any { root ->
+                                            normalizedKey.startsWith(root, ignoreCase = true)
+                                        }
+                                    ) {
                                         try {
                                             safTreeUriStore.putSafTreeUri(path, uri)
                                         } catch (_: Exception) {

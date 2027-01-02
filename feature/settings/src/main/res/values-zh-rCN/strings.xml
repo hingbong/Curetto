@@ -18,6 +18,7 @@
     <string name="whitelist_access_read_only">仅只读</string>
     <string name="whitelist_access_no_grant">未授权目录访问</string>
     <string name="whitelist_grant_write_button">授予写入权限</string>
+    <string name="whitelist_grant_folder_mismatch">请选择 %1$s 以授予写入权限</string>
     <string name="saf_picker_unavailable">当前设备没有可用的系统文件选择器</string>
     <string name="whitelist_read_failed">读取白名单目录失败</string>
     <string name="whitelist_updated">白名单已更新，正在重新扫描曲库</string>

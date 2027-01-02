@@ -420,8 +420,8 @@ object Mp4TagReader {
                 if (textStart < boxEnd) {
                     val textBytes = data.copyOfRange(textStart, boxEnd)
                     val decoded = when (typeIndicator) {
-                        1 -> String(textBytes, StandardCharsets.UTF_8)
-                        2 -> String(textBytes, StandardCharsets.UTF_16BE)
+                        1 -> String(textBytes, StandardCharsets.UTF_8).removePrefix("\uFEFF")
+                        2 -> String(textBytes, StandardCharsets.UTF_16).removePrefix("\uFEFF")
                         0, 3, 4, 5, 6, 7 -> SafeCharsetDecoder.decode(textBytes)
                         else -> null
                     }?.trim()?.takeIf { it.isNotEmpty() }
